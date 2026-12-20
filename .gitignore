@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.streamlit/secrets.toml
+# Real transcripts stay on your machine. Put them here or anywhere outside the repo.
+private/
+*.transcript.txt

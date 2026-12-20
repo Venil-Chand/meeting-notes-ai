@@ -1,0 +1,150 @@
+# Rehearsal batch: seven representative tasks and one reserve.
+# Runs only on rehearsal/* branches. These commits never reach main and are not
+# counted toward the 182 development commits.
+date = "rehearsal"
+theme = "Representative day: small, independently useful features with tests."
+
+[[tasks]]
+id = "R-01"
+title = "Keep relative deadlines such as Friday as written"
+why = "Action items must keep the deadline the speaker actually said. Turning 'by Friday' into a guessed calendar date would invent information, and a missing deadline must read 'Not specified'."
+deliverable = "normalize_deadline(text) in meeting_notes/deadlines.py, with tests."
+files = ["meeting_notes/deadlines.py", "tests/test_deadlines.py"]
+test = "tests/test_deadlines.py"
+check = '''
+from meeting_notes.deadlines import normalize_deadline
+assert normalize_deadline("Friday") == "Friday"
+assert normalize_deadline("by Friday") == "Friday"
+assert normalize_deadline("next Friday") == "next Friday"
+assert normalize_deadline("By next Friday") == "next Friday"
+assert normalize_deadline(None) == "Not specified"
+assert normalize_deadline("   ") == "Not specified"
+'''
+
+[[tasks]]
+id = "R-02"
+title = "Use Unassigned when an action item has no clear owner"
+why = "A task with a vague owner such as 'someone' or 'we' is easy to drop. Showing 'Unassigned' makes the gap visible so the team can fix it."
+deliverable = "normalize_owner(name) in meeting_notes/owners.py, with tests."
+files = ["meeting_notes/owners.py", "tests/test_owners.py"]
+test = "tests/test_owners.py"
+check = '''
+from meeting_notes.owners import normalize_owner
+assert normalize_owner("Priya") == "Priya"
+assert normalize_owner("  Priya ") == "Priya"
+for value in (None, "", "someone", "Someone", "we", "the team", "TBD", "unknown"):
+    assert normalize_owner(value) == "Unassigned", value
+'''
+
+[[tasks]]
+id = "R-03"
+title = "Check that a supporting quote appears in the transcript"
+why = "Every action item cites the words that support it. A quote that is not in the transcript means the model invented evidence, so the app must be able to detect it."
+deliverable = "quote_in_transcript(quote, transcript) in meeting_notes/quotes.py, tolerant of case, spacing and curly quotes, with tests."
+files = ["meeting_notes/quotes.py", "tests/test_quotes.py"]
+test = "tests/test_quotes.py"
+check = '''
+from meeting_notes.quotes import quote_in_transcript
+t = 'Alex: "Maybe we should redesign the website."\nPriya: “I’ll check the pricing page by Friday.”'
+assert quote_in_transcript("I'll check the pricing page by Friday.", t)
+assert quote_in_transcript("i’ll  check the pricing\npage", t)
+assert not quote_in_transcript("I'll redesign the website", t)
+assert not quote_in_transcript("", t)
+'''
+
+[[tasks]]
+id = "R-04"
+title = "Validate action items with a Pydantic model"
+why = "Model output is untrusted. A validated ActionItem with safe defaults stops blank tasks and fills missing owners and deadlines consistently."
+deliverable = "ActionItem model in meeting_notes/models.py, with tests."
+files = ["meeting_notes/models.py", "tests/test_models.py"]
+test = "tests/test_models.py"
+check = '''
+import pydantic
+from meeting_notes.models import ActionItem
+item = ActionItem(task="Check the pricing page", owner="Priya", deadline="Friday", quote="I'll check the pricing page by Friday.")
+assert (item.owner, item.deadline) == ("Priya", "Friday")
+d = ActionItem(task="Send the notes")
+assert (d.owner, d.deadline, d.quote) == ("Unassigned", "Not specified", "")
+blank = ActionItem(task="Book a room", owner="  ", deadline="")
+assert (blank.owner, blank.deadline) == ("Unassigned", "Not specified")
+try:
+    ActionItem(task="   ")
+except pydantic.ValidationError:
+    pass
+else:
+    raise AssertionError("a blank task must be rejected")
+'''
+
+[[tasks]]
+id = "R-05"
+title = "Export action items as spreadsheet-safe CSV"
+why = "People open exported action items in spreadsheets. Commas, quotes and line breaks must survive, and cells starting with = + - @ must not run as formulas."
+deliverable = "action_items_to_csv(items) in meeting_notes/export_csv.py, with tests."
+files = ["meeting_notes/export_csv.py", "tests/test_export_csv.py"]
+test = "tests/test_export_csv.py"
+check = '''
+import csv, io
+from meeting_notes.export_csv import action_items_to_csv
+text = action_items_to_csv([
+    {"task": "Check pricing, page", "owner": "Priya", "deadline": "Friday", "quote": 'She said "yes"\nthen left'},
+    {"task": "=SUM(A1)", "owner": "Unassigned", "deadline": "Not specified", "quote": ""},
+])
+rows = list(csv.reader(io.StringIO(text)))
+assert rows[0] == ["Task", "Owner", "Deadline", "Quote"]
+assert rows[1] == ["Check pricing, page", "Priya", "Friday", 'She said "yes"\nthen left']
+assert rows[2][0] == "'=SUM(A1)"
+'''
+
+[[tasks]]
+id = "R-06"
+title = "Decode uploaded transcripts as UTF-8 with clear errors"
+why = "Uploaded files arrive as bytes. The app must accept UTF-8 (with or without a byte-order mark), normalise line endings, and explain clearly when a file is empty or not UTF-8."
+deliverable = "decode_transcript(data) in meeting_notes/uploads.py, raising ValueError for bad input, with tests."
+files = ["meeting_notes/uploads.py", "tests/test_uploads.py"]
+test = "tests/test_uploads.py"
+check = '''
+from meeting_notes.uploads import decode_transcript
+assert decode_transcript("Alex: Hi\r\nPriya: Hello".encode()) == "Alex: Hi\nPriya: Hello"
+assert decode_transcript("﻿María: ¿Listo?".encode("utf-8")) == "María: ¿Listo?"
+for bad in (b"\xff\xfe\x00A", b"", b"  \n "):
+    try:
+        decode_transcript(bad)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError(bad)
+'''
+
+[[tasks]]
+id = "R-07"
+title = "Split a transcript into speaker turns"
+why = "Owners come from who said what. Splitting 'Name: words' lines into turns, and joining wrapped lines to the previous turn, gives later steps reliable speaker context."
+deliverable = "split_turns(text) in meeting_notes/speakers.py returning (speaker, text) pairs, with tests."
+files = ["meeting_notes/speakers.py", "tests/test_speakers.py"]
+test = "tests/test_speakers.py"
+check = '''
+from meeting_notes.speakers import split_turns
+t = 'Alex: "Maybe we should redesign the website."\nPriya: "I\'ll check the pricing page by Friday."\nand the FAQ too.\nAlex: "Let\'s decide about the redesign after that."'
+turns = split_turns(t)
+assert [s for s, _ in turns] == ["Alex", "Priya", "Alex"], turns
+assert turns[1][1] == '"I\'ll check the pricing page by Friday." and the FAQ too.', turns[1]
+assert split_turns("") == []
+'''
+
+[[tasks]]
+id = "R-08"
+reserve = true
+title = "Export meeting notes as Markdown"
+why = "People share notes by pasting them into chat or docs. Markdown with fixed headings, and an explicit '_None_' for empty sections, keeps the output predictable."
+deliverable = "notes_to_markdown(summary, decisions, action_items, questions) in meeting_notes/export_md.py, with tests."
+files = ["meeting_notes/export_md.py", "tests/test_export_md.py"]
+test = "tests/test_export_md.py"
+check = '''
+from meeting_notes.export_md import notes_to_markdown
+md = notes_to_markdown("Pricing review.", [], [{"task": "Check the pricing page", "owner": "Priya", "deadline": "Friday", "quote": "I'll check the pricing page by Friday."}], ["Redesign the website?"])
+for h in ("## Summary", "## Decisions", "## Action items", "## Open questions"):
+    assert h in md, h
+assert md.index("## Decisions") < md.index("_None_") < md.index("## Action items")
+assert "Priya" in md and "Friday" in md and "Redesign the website?" in md
+'''

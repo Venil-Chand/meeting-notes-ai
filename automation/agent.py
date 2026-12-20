@@ -1,0 +1,306 @@
+"""Develop backlog tasks with a local Ollama model, one tested commit per task.
+
+Runs in the read-only workflow job: there are no repository credentials here.
+The model sees only the files a task lists. Checks and tests run with a
+minimal environment, so nothing secret can reach model-written code.
+"""
+import argparse
+import datetime as dt
+import json
+import os
+import platform
+import re
+import subprocess
+import sys
+import tempfile
+import textwrap
+import time
+import urllib.request
+from pathlib import Path
+
+import ops
+
+ROOT = ops.ROOT
+OLLAMA = "http://127.0.0.1:11434"
+PY = sys.executable
+MAX_ATTEMPTS = 3
+ENV = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "LANG", "SYSTEMROOT", "TEMP", "TMP", "OLLAMA_MODEL")}
+ENV.update(PYTHONPATH=str(ROOT), PYTHONDONTWRITEBYTECODE="1", OLLAMA_HOST="127.0.0.1:11434")
+
+SYSTEM = """You are a careful Python developer on "Meeting Notes AI", a Streamlit app that turns a pasted
+meeting transcript into a summary, confirmed decisions, action items and open questions, using a
+locally installed Ollama model. Python 3.12. Libraries available: the standard library, streamlit,
+pydantic (v2), requests, pytest. Nothing else.
+
+Rules:
+- Write only the files listed under "Files you may write". Always write each file in full.
+- Keep existing behaviour and existing public functions unless the task says otherwise.
+- Tests use pytest, are deterministic and never call a real model or the network (use fakes).
+- Use only fictional people and meetings. Never log or print transcript text.
+- Reply with one block per file, exactly like this, and nothing else:
+
+FILE: path/to/file.py
+```python
+<entire file content>
+```
+"""
+
+
+def run(cmd, timeout=900):
+    try:
+        p = subprocess.run(cmd, cwd=ROOT, env=ENV, capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=timeout)
+        return p.returncode, (p.stdout + p.stderr).strip()[-3500:]
+    except subprocess.TimeoutExpired:
+        return 124, f"timed out after {timeout}s"
+
+
+def pytest(*paths):
+    return run([PY, "-m", "pytest", "-q", "-p", "no:cacheprovider", *paths])
+
+
+def acceptance(task):
+    fd, path = tempfile.mkstemp(suffix=".py")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(textwrap.dedent(task["check"]))
+    try:
+        return run([PY, path], timeout=600)
+    finally:
+        os.unlink(path)
+
+
+def chat(model, prompt, timeout=1800):
+    body = {"model": model, "stream": False, "keep_alive": "60m",
+            "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}],
+            "options": {"temperature": 0.2, "num_ctx": 16384, "num_predict": 6144, "seed": 7}}
+    req = urllib.request.Request(f"{OLLAMA}/api/chat", json.dumps(body).encode(), {"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        data = json.load(r)
+    return data["message"]["content"], data
+
+
+def parse_files(text):
+    """FILE: path headers, each followed by a fenced block; the last fence closes it (allows nested fences)."""
+    files = {}
+    parts = re.split(r"^[#*>\s]*FILE:\s*[`*]*([\w./-]+?)[`*]*\s*$", text, flags=re.M)
+    for path, chunk in zip(parts[1::2], parts[2::2]):
+        lines = chunk.splitlines()
+        fences = [i for i, line in enumerate(lines) if line.strip().startswith("```")]
+        if len(fences) >= 2:
+            files[path] = "\n".join(lines[fences[0] + 1:fences[-1]]).rstrip() + "\n"
+    return files
+
+
+def read(path):
+    p = ROOT / path
+    return p.read_text(encoding="utf-8") if p.exists() else None
+
+
+def write_all(files):
+    for path, content in files.items():
+        p = ROOT / path
+        if content is None:
+            p.unlink(missing_ok=True)
+        else:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(content, encoding="utf-8", newline="\n")
+
+
+def project_listing():
+    names = ops.git("ls-files", "meeting_notes", "tests", "docs", "evaluation", "app.py").splitlines()
+    return "\n".join(names) or "(no project files yet)"
+
+
+def build_prompt(task, feedback):
+    parts = [f"# Task {task['id']}: {task['title']}", f"Why: {task['why']}", f"Deliverable: {task['deliverable']}"]
+    if task.get("test"):
+        parts.append(f"Write tests in {task['test']}. They must fail without your implementation and pass with it.")
+    parts.append("Acceptance check. It fails now and must pass after your change:\n```python\n"
+                 + textwrap.dedent(task["check"]).strip() + "\n```")
+    parts.append("Project files (names only):\n" + project_listing())
+    for path in task["context"]:
+        parts.append(f"Read-only file {path}:\n```\n{read(path) or '(missing)'}\n```")
+    for path in task["files"]:
+        current = read(path)
+        parts.append(f"File you may write: {path}\n" + ("(new file)" if current is None else f"```\n{current}\n```"))
+    if feedback:
+        parts.append("Your previous answer did not work. Fix it.\n" + feedback)
+    parts.append("Files you may write: " + ", ".join(task["files"]))
+    return "\n\n".join(parts)
+
+
+def develop(task, model, stats):
+    """Try a task up to MAX_ATTEMPTS times. Returns (status, detail, written files)."""
+    rc, out = acceptance(task)
+    if rc == 0:
+        return "blocked", "acceptance check already passes before any change, so there is nothing meaningful to commit", {}
+    before = {p: read(p) for p in task["files"]}
+    feedback = ""
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        write_all(before)
+        stats["attempts"] = attempt
+        t0 = time.time()
+        try:
+            text, meta = chat(stats["model"], build_prompt(task, feedback))
+        except Exception as e:  # noqa: BLE001 - any model failure is retried and reported
+            feedback = f"(model call failed: {e})"
+            stats["log"].append(f"attempt {attempt}: model call failed: {e}")
+            continue
+        stats["model_seconds"] += time.time() - t0
+        stats["prompt_tokens"] += meta.get("prompt_eval_count", 0)
+        stats["output_tokens"] += meta.get("eval_count", 0)
+        stats["eval_seconds"] += meta.get("eval_duration", 0) / 1e9
+        files = parse_files(text)
+        stray = sorted(set(files) - set(task["files"]))
+        files = {p: c for p, c in files.items() if p in task["files"]}
+        problem = None
+        if not files:
+            problem = "No usable FILE blocks were found. Use the exact reply format."
+        elif task.get("test") and task["test"] not in files:
+            problem = f"You must write the test file {task['test']}."
+        else:
+            write_all(files)
+            rc, out = acceptance(task)
+            if rc:
+                problem = "The acceptance check failed:\n" + out
+            else:
+                impl = {p: before[p] for p in files if p != task.get("test")}
+                if task.get("test") and impl:
+                    write_all(impl)  # put the old implementation back and run only the new test
+                    rc, out = pytest(task["test"])
+                    write_all({p: files[p] for p in impl})
+                    if rc in (0, 5):
+                        problem = (f"Your test {task['test']} still passes without your implementation, so it does not "
+                                   "detect the missing behaviour. Test the behaviour the task asks for.")
+                    else:
+                        stats["red_green"] = "new test fails on the old code and passes on the new code"
+                if not problem:
+                    rc, out = pytest()
+                    if rc not in (0, 5):
+                        problem = "The full test suite failed:\n" + out
+                    else:
+                        stats["tests"] = out.splitlines()[-1] if out else "no tests"
+        if problem is None:
+            return "done", f"passed on attempt {attempt}", files
+        stats["log"].append(f"attempt {attempt}: {problem.splitlines()[0][:200]}")
+        if stray:
+            problem += f"\n(Ignored files you may not write: {', '.join(stray)})"
+        shown = "\n".join(f"FILE: {p}\n```\n{c}\n```" for p, c in files.items())[:6000]
+        feedback = f"{problem}\n\nYour previous files were:\n{shown}" if shown else problem
+    write_all(before)
+    return "blocked", f"still failing after {MAX_ATTEMPTS} attempts: {stats['log'][-1] if stats['log'] else 'unknown'}", {}
+
+
+def commit(task, files, stats, model, run_url):
+    ops.git("add", "--", *files)
+    why = textwrap.fill(task["why"], 72)
+    msg = (f"{task['id']}: {task['title']}\n\n{why}\n\nDeliverable: {task['deliverable']}\n"
+           f"Acceptance check: failed before this change and passes after it.\n"
+           + (f"Test check: {stats['red_green']}.\n" if stats.get("red_green") else "")
+           + f"Tests: {stats.get('tests', 'not run')}\n\n"
+           f"Task-ID: {task['id']}\nModel: {model} (Ollama, local CPU inference)\nAutomated-by: {run_url}\n")
+    env = {**os.environ, "GIT_AUTHOR_NAME": ops.AUTHOR[0], "GIT_AUTHOR_EMAIL": ops.AUTHOR[1],
+           "GIT_COMMITTER_NAME": ops.BOT[0], "GIT_COMMITTER_EMAIL": ops.BOT[1]}
+    subprocess.run(["git", "commit", "-q", "-F", "-"], cwd=ROOT, input=msg, text=True, encoding="utf-8",
+                   env=env, check=True)
+    return ops.git("rev-parse", "HEAD")
+
+
+def candidates(backlog, earlier):
+    """Today's main tasks, then unfinished main tasks from earlier dates, then reserves."""
+    today = backlog["tasks"]
+    old = [t for b in earlier for t in b["tasks"]]
+    return ([t for t in today if not t["reserve"]] + [t for t in old if not t["reserve"]]
+            + [t for t in today if t["reserve"]] + [t for t in old if t["reserve"]])
+
+
+def environment(model):
+    try:
+        with urllib.request.urlopen(f"{OLLAMA}/api/version", timeout=10) as r:
+            version = json.load(r).get("version", "?")
+    except OSError:
+        version = "unreachable"
+    cpu = platform.processor() or "?"
+    if Path("/proc/cpuinfo").exists():
+        m = re.search(r"model name\s*:\s*(.+)", Path("/proc/cpuinfo").read_text())
+        cpu = m.group(1) if m else cpu
+    mem = ""
+    if Path("/proc/meminfo").exists():
+        kb = int(re.search(r"MemTotal:\s+(\d+)", Path("/proc/meminfo").read_text()).group(1))
+        mem = f", {kb / 1048576:.1f} GiB RAM"
+    return f"model `{model}`, Ollama {version}, {os.cpu_count()} CPUs ({cpu}){mem}, {platform.platform()}"
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--backlog", required=True)
+    p.add_argument("--date", required=True)
+    p.add_argument("--model", required=True)
+    p.add_argument("--earlier-dir", default="", help="backlog folder for carry-over tasks (scheduled mode)")
+    p.add_argument("--max-tasks", type=int, default=ops.TARGET, help="stop after this many new commits")
+    p.add_argument("--budget-minutes", type=float, default=230, help="start no new task after this")
+    p.add_argument("--out", default="")
+    a = p.parse_args()
+    started = time.time()
+    day = dt.date.fromisoformat(a.date)
+    backlog = ops.load_backlog(ROOT / a.backlog)
+    earlier = []
+    if a.earlier_dir:
+        earlier = [ops.load_backlog(f) for f in sorted((ROOT / a.earlier_dir).glob("*.toml"))
+                   if dt.date.fromisoformat(f.stem) < day]
+    known = {t["id"] for b in [backlog, *earlier] for t in b["tasks"]}
+    run_url = os.environ.get("RUN_URL", "local run")
+    done = ops.done_ids("HEAD")
+    count = len(ops.qualifying("HEAD", day, known))
+    pending = [t for t in candidates(backlog, earlier) if t["id"] not in done]
+    results, made = [], 0
+    env_line = environment(a.model)
+    print(f"Environment: {env_line}\nAlready done today: {count}", flush=True)
+    progress = True
+    while progress and count < ops.TARGET and made < a.max_tasks:
+        progress = False
+        for task in list(pending):
+            if count >= ops.TARGET or made >= a.max_tasks:
+                break
+            if (time.time() - started) / 60 > a.budget_minutes:
+                results.append({"id": task["id"], "status": "not started", "detail": "time budget used up"})
+                progress = False
+                break
+            if any(n not in done for n in task["needs"]):
+                continue
+            pending.remove(task)
+            stats = {"model": a.model, "attempts": 0, "model_seconds": 0.0, "eval_seconds": 0.0,
+                     "prompt_tokens": 0, "output_tokens": 0, "log": []}
+            t0 = time.time()
+            print(f"--- {task['id']}: {task['title']}", flush=True)
+            status, detail, files = develop(task, a.model, stats)
+            row = {"id": task["id"], "title": task["title"], "status": status, "detail": detail,
+                   "seconds": round(time.time() - t0), **{k: v for k, v in stats.items() if k != "model"}}
+            if status == "done":
+                row["sha"] = commit(task, files, stats, a.model, run_url)
+                done.add(task["id"])
+                count += 1
+                made += 1
+                progress = True
+            print(json.dumps(row), flush=True)
+            results.append(row)
+    for task in pending:
+        missing = [n for n in task["needs"] if n not in done]
+        if missing and not task["reserve"] and task["date"] == backlog["date"]:
+            results.append({"id": task["id"], "status": "blocked", "detail": f"waiting on {', '.join(missing)}"})
+    elapsed = time.time() - started
+    if a.out:
+        Path(a.out).write_text(json.dumps({"environment": env_line, "minutes": round(elapsed / 60, 1),
+                                           "count": count, "results": results}, indent=2), encoding="utf-8")
+    lines = [f"### Development run for {day}", f"Environment: {env_line}",
+             f"Wall time: {elapsed / 60:.1f} min. Qualifying commits for {day} on this branch: {count} (target {ops.TARGET}).",
+             "", "| Task | Result | Attempts | Minutes | Output tokens | tok/s | Detail |", "|---|---|---|---|---|---|---|"]
+    for r in results:
+        tps = r["output_tokens"] / r["eval_seconds"] if r.get("eval_seconds") else 0
+        lines.append(f"| {r['id']} | {r['status']} {r.get('sha', '')[:7]} | {r.get('attempts', '')} | "
+                     f"{r.get('seconds', 0) / 60:.1f} | {r.get('output_tokens', '')} | {tps:.1f} | {r['detail'][:150]} |")
+    ops.summary("\n".join(lines))
+
+
+if __name__ == "__main__":
+    main()

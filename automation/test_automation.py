@@ -1,0 +1,114 @@
+"""Tests for the workflow helpers. Run: python -m pytest automation/test_automation.py"""
+import datetime as dt
+import os
+import subprocess
+import textwrap
+
+import pytest
+
+import agent
+import ops
+
+
+def git(repo, *args, env=None):
+    subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, env={**os.environ, **(env or {})})
+
+
+def make_commit(repo, path, text, msg, when="2027-01-20T14:30:00+13:00", author=ops.AUTHOR, committer=ops.BOT):
+    (repo / path).parent.mkdir(parents=True, exist_ok=True)
+    (repo / path).write_text(text)
+    git(repo, "add", path)
+    git(repo, "commit", "-q", "-m", msg, env={
+        "GIT_AUTHOR_NAME": author[0], "GIT_AUTHOR_EMAIL": author[1], "GIT_AUTHOR_DATE": when,
+        "GIT_COMMITTER_NAME": committer[0], "GIT_COMMITTER_EMAIL": committer[1], "GIT_COMMITTER_DATE": when})
+
+
+@pytest.fixture
+def repo(tmp_path, monkeypatch):
+    git(tmp_path, "init", "-q", "-b", "main")
+    make_commit(tmp_path, "README.md", "x", "setup", author=("Owner", "o@example.com"), committer=("Owner", "o@example.com"))
+    monkeypatch.setattr(ops, "ROOT", tmp_path)
+    monkeypatch.setattr(agent, "ROOT", tmp_path)
+    monkeypatch.setitem(agent.ENV, "PYTHONPATH", str(tmp_path))
+    return tmp_path
+
+
+def test_window_is_inclusive():
+    assert ops.in_window(dt.date(2027, 1, 20)) and ops.in_window(dt.date(2027, 2, 14))
+    assert not ops.in_window(dt.date(2027, 1, 19)) and not ops.in_window(dt.date(2027, 2, 15))
+    assert not ops.in_window(dt.date(2028, 1, 25))
+
+
+def test_qualifying_counts_unique_ids_on_the_auckland_date(repo):
+    make_commit(repo, "meeting_notes/a.py", "1", "T1\n\nTask-ID: T0120-01")
+    make_commit(repo, "meeting_notes/a.py", "2", "again\n\nTask-ID: T0120-01")  # duplicate ID counts once
+    make_commit(repo, "meeting_notes/b.py", "3", "status update")  # no Task-ID
+    make_commit(repo, "meeting_notes/c.py", "4", "T2\n\nTask-ID: T0120-02", when="2027-01-20T23:59:00+13:00")
+    make_commit(repo, "meeting_notes/d.py", "5", "late\n\nTask-ID: T0120-03", when="2027-01-21T00:01:00+13:00")
+    make_commit(repo, "meeting_notes/e.py", "6", "utc\n\nTask-ID: T0120-04", when="2027-01-20T10:00:00+00:00")  # 23:00 NZDT
+    rows = ops.qualifying("HEAD", dt.date(2027, 1, 20))
+    assert [r["ids"][0] for r in rows] == ["T0120-01", "T0120-02", "T0120-04"]
+    assert [r["ids"][0] for r in ops.qualifying("HEAD", dt.date(2027, 1, 21))] == ["T0120-03"]
+    assert len(ops.qualifying("HEAD", dt.date(2027, 1, 20), known_ids={"T0120-02"})) == 1
+
+
+def test_validate_rejects_protected_paths_and_wrong_identity(repo):
+    base = subprocess.run(["git", "rev-parse", "HEAD"], cwd=repo, capture_output=True, text=True).stdout.strip()
+    make_commit(repo, "meeting_notes/ok.py", "x", "ok\n\nTask-ID: R-01")
+    assert ops.validate(base, "HEAD", {"R-01"}) == []
+    make_commit(repo, "automation/ops.py", "evil", "bad\n\nTask-ID: R-01")
+    make_commit(repo, "tests/t.py", "x", "who\n\nTask-ID: R-01", author=("Someone", "s@example.com"))
+    make_commit(repo, "tests/u.py", "x", "no id")
+    problems = "\n".join(ops.validate(base, "HEAD", {"R-01"}))
+    assert "protected path automation/ops.py" in problems
+    assert "unexpected author" in problems
+    assert "Task-ID" in problems
+
+
+def test_parse_files_handles_headers_and_nested_fences():
+    text = textwrap.dedent('''\
+        Here you go.
+        **FILE: `docs/guide.md`**
+        ```markdown
+        # Guide
+        ```bash
+        streamlit run app.py
+        ```
+        ```
+        FILE: meeting_notes/x.py
+        ```python
+        X = 1
+        ```
+        ''')
+    files = agent.parse_files(text)
+    assert files["meeting_notes/x.py"] == "X = 1\n"
+    assert "streamlit run app.py" in files["docs/guide.md"] and files["docs/guide.md"].startswith("# Guide")
+
+
+TASK = {"id": "R-99", "title": "Add double", "why": "w", "deliverable": "d", "context": [], "needs": [],
+        "files": ["meeting_notes/calc.py", "tests/test_calc.py"], "test": "tests/test_calc.py",
+        "check": "from meeting_notes.calc import double\nassert double(2) == 4\n"}
+GOOD = ("FILE: meeting_notes/calc.py\n```python\ndef double(x):\n    return 2 * x\n```\n"
+        "FILE: tests/test_calc.py\n```python\nfrom meeting_notes.calc import double\n\ndef test_double():\n    assert double(3) == 6\n```\n")
+WEAK = GOOD.replace("from meeting_notes.calc import double\n\ndef test_double():\n    assert double(3) == 6",
+                    "def test_nothing():\n    assert True")
+
+
+def test_develop_commits_only_after_red_green(repo, monkeypatch):
+    answers = iter([WEAK, GOOD])  # first answer's test cannot detect anything, so it is retried
+    monkeypatch.setattr(agent, "chat", lambda model, prompt: (next(answers), {"eval_count": 10}))
+    stats = {"model": "fake", "attempts": 0, "model_seconds": 0.0, "eval_seconds": 0.0,
+             "prompt_tokens": 0, "output_tokens": 0, "log": []}
+    status, detail, files = agent.develop(TASK, "fake", stats)
+    assert status == "done" and stats["attempts"] == 2, (detail, stats["log"])
+    assert "does not detect the missing behaviour" in stats["log"][0]
+    assert stats["red_green"].startswith("new test fails on the old code")
+    sha = agent.commit(TASK, files, stats, "fake", "local run")
+    body = subprocess.run(["git", "log", "-1", "--format=%an|%ce|%B", sha], cwd=repo, capture_output=True, text=True).stdout
+    assert body.startswith(f"{ops.AUTHOR[0]}|{ops.BOT[1]}|R-99: Add double") and "Task-ID: R-99" in body
+
+
+def test_develop_blocks_when_check_already_passes(repo, monkeypatch):
+    task = {**TASK, "check": "assert True\n"}
+    status, detail, _ = agent.develop(task, "fake", {"log": []})
+    assert status == "blocked" and "already passes" in detail
