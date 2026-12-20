@@ -1,0 +1,185 @@
+date = "2027-01-22"
+theme = "Define and test structured models for summaries, decisions, action items, evidence, and questions."
+
+[[tasks]]
+id = "T0122-01"
+title = "Validate action items with a Pydantic model"
+why = "Model output is untrusted. A validated ActionItem rejects blank tasks and fills a missing owner with 'Unassigned' and a missing deadline with 'Not specified', the same way every time."
+deliverable = "ActionItem in meeting_notes/models.py, with tests."
+files = ["meeting_notes/models.py", "tests/test_models_action_item.py"]
+test = "tests/test_models_action_item.py"
+check = '''
+import pydantic
+from meeting_notes.models import ActionItem
+item = ActionItem(task=" Check the pricing page ", owner="Priya", deadline="Friday", quote="I'll check the pricing page by Friday.")
+assert (item.task, item.owner, item.deadline) == ("Check the pricing page", "Priya", "Friday")
+d = ActionItem(task="Send the notes")
+assert (d.owner, d.deadline, d.quote) == ("Unassigned", "Not specified", "")
+n = ActionItem(task="Book a room", owner=None, deadline="  ", quote=None)
+assert (n.owner, n.deadline, n.quote) == ("Unassigned", "Not specified", "")
+try:
+    ActionItem(task="   ")
+except pydantic.ValidationError:
+    pass
+else:
+    raise AssertionError("a blank task must be rejected")
+'''
+
+[[tasks]]
+id = "T0122-02"
+title = "Model decisions and open questions with their evidence"
+why = "Decisions and open questions are only trustworthy with the words that support them, so each carries its text and a supporting quote."
+deliverable = "Decision and OpenQuestion models (text, quote) in meeting_notes/models.py, with tests."
+files = ["meeting_notes/models.py", "tests/test_models_decision_question.py"]
+test = "tests/test_models_decision_question.py"
+needs = ["T0122-01"]
+check = '''
+import pydantic
+from meeting_notes.models import Decision, OpenQuestion, ActionItem
+d = Decision(text=" Launch on Tuesday ", quote="We'll launch on Tuesday.")
+assert (d.text, d.quote) == ("Launch on Tuesday", "We'll launch on Tuesday.")
+assert OpenQuestion(text="Redesign the website?").quote == ""
+for cls in (Decision, OpenQuestion):
+    try:
+        cls(text="  ")
+    except pydantic.ValidationError:
+        pass
+    else:
+        raise AssertionError(cls.__name__)
+assert ActionItem(task="x").owner == "Unassigned"
+'''
+
+[[tasks]]
+id = "T0122-03"
+title = "Collect the whole result in a MeetingNotes model"
+why = "One container for the summary, decisions, action items and open questions gives the UI, the exports and the tests a single shape to rely on."
+deliverable = "MeetingNotes(summary, decisions, action_items, open_questions) in meeting_notes/models.py with empty defaults, with tests."
+files = ["meeting_notes/models.py", "tests/test_models_meeting_notes.py"]
+test = "tests/test_models_meeting_notes.py"
+needs = ["T0122-02"]
+check = '''
+from meeting_notes.models import MeetingNotes, ActionItem
+empty = MeetingNotes()
+assert (empty.summary, empty.decisions, empty.action_items, empty.open_questions) == ("", [], [], [])
+n = MeetingNotes(summary=" Pricing review. ", action_items=[{"task": "Check the pricing page", "owner": "Priya"}],
+                 decisions=[{"text": "Keep the price", "quote": "We keep it."}], open_questions=[{"text": "Redesign?"}])
+assert n.summary == "Pricing review."
+assert isinstance(n.action_items[0], ActionItem) and n.action_items[0].deadline == "Not specified"
+assert n.model_dump()["open_questions"] == [{"text": "Redesign?", "quote": ""}]
+'''
+
+[[tasks]]
+id = "T0122-04"
+title = "Parse the model's JSON answer into MeetingNotes"
+why = "Local models often wrap JSON in code fences or add a sentence before it. Parsing tolerantly, and failing with one clear message otherwise, turns raw text into validated notes."
+deliverable = "parse_notes(raw) in meeting_notes/parsing.py accepting a JSON string (possibly fenced or with surrounding prose) or a dict, raising ValueError on invalid input, with tests."
+files = ["meeting_notes/parsing.py", "tests/test_parsing.py"]
+test = "tests/test_parsing.py"
+context = ["meeting_notes/models.py"]
+needs = ["T0122-03"]
+check = '''
+from meeting_notes.parsing import parse_notes
+raw = 'Here are the notes:\n```json\n{"summary": "Pricing.", "decisions": [], "action_items": [{"task": "Check the pricing page", "owner": "Priya", "deadline": "Friday", "quote": "I\'ll check the pricing page by Friday."}], "open_questions": []}\n```'
+n = parse_notes(raw)
+assert n.action_items[0].owner == "Priya" and n.summary == "Pricing."
+assert parse_notes({"summary": "x"}).summary == "x"
+for bad in ("no json here", '{"action_items": [{"task": ""}]}', "[1, 2]"):
+    try:
+        parse_notes(bad)
+    except ValueError as e:
+        assert "meeting notes" in str(e).lower(), str(e)
+    else:
+        raise AssertionError(bad)
+'''
+
+[[tasks]]
+id = "T0122-05"
+title = "Accept plain strings and nulls from the model"
+why = "Small models often return decisions as plain strings or null owners. Coercing these common shapes keeps good answers instead of rejecting them."
+deliverable = "parse_notes in meeting_notes/parsing.py coercing string items in decisions and open_questions, null fields, and a missing summary, with tests."
+files = ["meeting_notes/parsing.py", "tests/test_parsing_coercion.py"]
+test = "tests/test_parsing_coercion.py"
+context = ["meeting_notes/models.py"]
+needs = ["T0122-04"]
+check = '''
+from meeting_notes.parsing import parse_notes
+n = parse_notes('{"decisions": ["Ship v2 on Monday"], "open_questions": ["Who owns QA?"], "action_items": [{"task": "Write tests", "owner": null, "deadline": null, "quote": null}]}')
+assert n.summary == ""
+assert n.decisions[0].text == "Ship v2 on Monday" and n.decisions[0].quote == ""
+assert n.open_questions[0].text == "Who owns QA?"
+assert (n.action_items[0].owner, n.action_items[0].deadline) == ("Unassigned", "Not specified")
+assert parse_notes('{"action_items": null, "decisions": null}').action_items == []
+'''
+
+[[tasks]]
+id = "T0122-06"
+title = "Describe the expected answer as a JSON schema"
+why = "Ollama can constrain output to a JSON schema. Generating the schema from MeetingNotes keeps the model's instructions and the validator from drifting apart."
+deliverable = "notes_json_schema() in meeting_notes/parsing.py returning the JSON schema of MeetingNotes, with tests."
+files = ["meeting_notes/parsing.py", "tests/test_parsing_schema.py"]
+test = "tests/test_parsing_schema.py"
+context = ["meeting_notes/models.py"]
+needs = ["T0122-04"]
+check = '''
+import json
+from meeting_notes.parsing import notes_json_schema
+s = notes_json_schema()
+assert s["type"] == "object"
+assert {"summary", "decisions", "action_items", "open_questions"} <= set(s["properties"])
+text = json.dumps(s)
+for field in ("task", "owner", "deadline", "quote", "text"):
+    assert f'"{field}"' in text, field
+'''
+
+[[tasks]]
+id = "T0122-07"
+title = "Validate the hand-written examples with the new models"
+why = "The examples are the reference answers. Running them through MeetingNotes proves the models accept good output and keeps the examples honest as the models evolve."
+deliverable = "example_notes(name) in meeting_notes/examples.py returning a MeetingNotes, with tests covering every sample."
+files = ["meeting_notes/examples.py", "tests/test_examples_models.py"]
+test = "tests/test_examples_models.py"
+context = ["meeting_notes/models.py", "meeting_notes/samples.py"]
+needs = ["T0122-03", "T0120-02"]
+check = '''
+from meeting_notes.examples import example_notes
+from meeting_notes.models import MeetingNotes
+from meeting_notes.samples import sample_names
+for name in sample_names():
+    assert isinstance(example_notes(name), MeetingNotes), name
+n = example_notes("Pricing check-in")
+assert [(a.owner, a.deadline) for a in n.action_items] == [("Priya", "Friday")]
+assert n.decisions == []
+'''
+
+[[tasks]]
+id = "T0122-R1"
+reserve = true
+title = "Give each action item a stable comparison key"
+why = "Duplicate detection and editing need to tell whether two items are the same task. A key that ignores case, spacing and punctuation makes that reliable."
+deliverable = "ActionItem.key() in meeting_notes/models.py, with tests."
+files = ["meeting_notes/models.py", "tests/test_models_key.py"]
+test = "tests/test_models_key.py"
+needs = ["T0122-01"]
+check = '''
+from meeting_notes.models import ActionItem
+a = ActionItem(task="Check the pricing page.", owner="Priya")
+b = ActionItem(task="  check the  Pricing page ", owner="priya")
+c = ActionItem(task="Check the pricing page", owner="Alex")
+assert a.key() == b.key() and a.key() != c.key()
+'''
+
+[[tasks]]
+id = "T0122-R2"
+reserve = true
+title = "Report whether a result is empty"
+why = "An empty result needs a friendly message rather than four empty sections."
+deliverable = "MeetingNotes.is_empty() in meeting_notes/models.py, with tests."
+files = ["meeting_notes/models.py", "tests/test_models_empty.py"]
+test = "tests/test_models_empty.py"
+needs = ["T0122-03"]
+check = '''
+from meeting_notes.models import MeetingNotes
+assert MeetingNotes().is_empty()
+assert not MeetingNotes(summary="x").is_empty()
+assert not MeetingNotes(open_questions=[{"text": "Why?"}]).is_empty()
+'''

@@ -1,0 +1,172 @@
+date = "2027-02-11"
+theme = "Improve usability, keyboard navigation, labels, progress feedback, and error messages."
+
+[[tasks]]
+id = "T0211-01"
+title = "Give every input a help text"
+why = "Short help next to each field (what to type, what happens) helps first-time users and screen-reader users, who hear it with the label."
+deliverable = "A non-empty help= on every text area, text input, select box, radio, number input, checkbox and date input in app.py and the meeting_notes/ui_*.py modules, with AppTest tests."
+files = ["app.py", "meeting_notes/ui_input.py", "meeting_notes/ui_sidebar.py", "meeting_notes/ui_edit.py", "tests/test_app_help_texts.py"]
+test = "tests/test_app_help_texts.py"
+needs = ["T0204-07"]
+check = '''
+import os
+from streamlit.testing.v1 import AppTest
+from meeting_notes.models import MeetingNotes
+os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
+at = AppTest.from_file(os.path.abspath("app.py"))
+at.session_state["transcript"] = "Priya: I'll check the pricing page by Friday."
+at.session_state["notes"] = MeetingNotes(action_items=[{"task": "a"}])
+at.run(timeout=60)
+widgets = list(at.text_area) + list(at.text_input) + list(at.selectbox) + list(at.radio) + list(at.number_input) + list(at.date_input)
+assert len(widgets) >= 8
+missing = [w.label for w in widgets if not (w.help or "").strip()]
+assert not missing, missing
+'''
+
+[[tasks]]
+id = "T0211-02"
+title = "Disable Generate until a transcript is ready"
+why = "A Generate button that does nothing, or fails, before a transcript is chosen confuses people. Disabling it with a short hint makes the next step obvious."
+deliverable = "app.py disabling 'Generate notes' while st.session_state has no transcript and showing st.caption('Choose a transcript first.'), with AppTest tests."
+files = ["app.py", "tests/test_app_generate_disabled.py"]
+test = "tests/test_app_generate_disabled.py"
+needs = ["T0124-05"]
+check = '''
+import os
+from streamlit.testing.v1 import AppTest
+os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
+at = AppTest.from_file(os.path.abspath("app.py")).run(timeout=60)
+b = [b for b in at.button if b.label == "Generate notes"][0]
+assert b.disabled and any(c.value == "Choose a transcript first." for c in at.caption)
+at.session_state["transcript"] = "Alex: hi"
+at.run(timeout=60)
+assert not [b for b in at.button if b.label == "Generate notes"][0].disabled
+'''
+
+[[tasks]]
+id = "T0211-03"
+title = "Explain what is happening while notes are generated"
+why = "On a laptop CPU generation takes a while. Naming the model and, for long meetings, the part being processed reassures people that the app is working."
+deliverable = "progress_message(model, done=None, total=None) in meeting_notes/render.py returning the texts in the check, used for the spinner or status text in app.py, with tests."
+files = ["meeting_notes/render.py", "app.py", "tests/test_render_progress_message.py"]
+test = "tests/test_render_progress_message.py"
+needs = ["T0124-05"]
+check = '''
+from meeting_notes.render import progress_message
+assert progress_message("qwen2.5:7b") == "Generating notes with qwen2.5:7b. This can take a minute on a laptop."
+assert progress_message("qwen2.5:7b", 2, 3) == "Generating notes with qwen2.5:7b: part 2 of 3."
+'''
+
+[[tasks]]
+id = "T0211-04"
+title = "Submit a pasted transcript with the keyboard"
+why = "Keyboard users should be able to paste and press Ctrl+Enter. Putting the paste box in a form makes 'Use this transcript' the form's submit action."
+deliverable = "The Paste option in meeting_notes/ui_input.py inside st.form with st.form_submit_button('Use this transcript'), keeping validation and messages, with AppTest tests."
+files = ["meeting_notes/ui_input.py", "tests/test_app_paste_form.py"]
+test = "tests/test_app_paste_form.py"
+needs = ["T0121-05"]
+check = '''
+import os
+from streamlit.testing.v1 import AppTest
+at = AppTest.from_file(os.path.abspath("app.py")).run(timeout=60)
+[r for r in at.radio if r.label == "Transcript source"][0].set_value("Paste").run()
+assert len(at.get("form")) >= 1
+[t for t in at.text_area if t.label == "Meeting transcript"][0].input("Alex: hi there\nPriya: hello").run()
+[b for b in at.button if b.label == "Use this transcript"][0].click().run()
+assert not at.exception, at.exception
+assert at.session_state["transcript"].startswith("Alex: hi there")
+'''
+
+[[tasks]]
+id = "T0211-05"
+title = "Say clearly when nothing was found"
+why = "Four 'None recorded.' sections look like a failure. One clear sentence explains that the transcript had nothing to extract."
+deliverable = "render_results in meeting_notes/ui_results.py showing st.info('No decisions, action items or open questions were found in this transcript.') when all three lists are empty, with AppTest tests."
+files = ["meeting_notes/ui_results.py", "tests/test_ui_empty_state.py"]
+test = "tests/test_ui_empty_state.py"
+needs = ["T0124-04"]
+check = '''
+from streamlit.testing.v1 import AppTest
+def page():
+    from meeting_notes.models import MeetingNotes
+    from meeting_notes.ui_results import render_results
+    render_results(MeetingNotes(summary="Small talk only."))
+at = AppTest.from_function(page).run(timeout=60)
+assert any(i.value == "No decisions, action items or open questions were found in this transcript." for i in at.info)
+def full():
+    from meeting_notes.models import MeetingNotes
+    from meeting_notes.ui_results import render_results
+    render_results(MeetingNotes(action_items=[{"task": "a"}]))
+assert not any("were found" in i.value for i in AppTest.from_function(full).run(timeout=60).info)
+'''
+
+[[tasks]]
+id = "T0211-06"
+title = "Show how many items each section holds"
+why = "A count under each heading ('2 action items') lets people scan the result and notice empty sections quickly."
+deliverable = "count_label(n, singular, plural) in meeting_notes/render.py and a caption with the count under the Decisions, Action items and Open questions headings in render_results, with tests."
+files = ["meeting_notes/render.py", "meeting_notes/ui_results.py", "tests/test_ui_counts.py"]
+test = "tests/test_ui_counts.py"
+needs = ["T0124-04"]
+check = '''
+from streamlit.testing.v1 import AppTest
+from meeting_notes.render import count_label
+assert count_label(1, "action item", "action items") == "1 action item"
+assert count_label(0, "decision", "decisions") == "0 decisions"
+def page():
+    from meeting_notes.models import MeetingNotes
+    from meeting_notes.ui_results import render_results
+    render_results(MeetingNotes(action_items=[{"task": "a"}, {"task": "b"}]))
+captions = [c.value for c in AppTest.from_function(page).run(timeout=60).caption]
+assert "2 action items" in captions and "0 decisions" in captions and "0 open questions" in captions
+'''
+
+[[tasks]]
+id = "T0211-07"
+title = "Explain what each section means"
+why = "'Decisions' means only confirmed choices here, and 'Open questions' means unresolved at the end. Saying so prevents misreading the results."
+deliverable = "SECTION_HELP in meeting_notes/render.py with one sentence per section, shown as the help tooltip or a caption by render_results, with tests."
+files = ["meeting_notes/render.py", "meeting_notes/ui_results.py", "tests/test_ui_section_help.py"]
+test = "tests/test_ui_section_help.py"
+needs = ["T0124-04"]
+check = '''
+from meeting_notes.render import SECTION_HELP
+assert set(SECTION_HELP) == {"Summary", "Decisions", "Action items", "Open questions"}
+assert "confirmed" in SECTION_HELP["Decisions"] and "unresolved" in SECTION_HELP["Open questions"]
+assert "Unassigned" in SECTION_HELP["Action items"] and "Not specified" in SECTION_HELP["Action items"]
+'''
+
+[[tasks]]
+id = "T0211-R1"
+reserve = true
+title = "Explain how the app works in the sidebar"
+why = "A short 'How it works' note answers the first questions people have: what happens to the transcript and what the model does."
+deliverable = "A 'How it works' expander in meeting_notes/ui_sidebar.py with three short steps and the privacy note, with AppTest tests."
+files = ["meeting_notes/ui_sidebar.py", "tests/test_sidebar_how_it_works.py"]
+test = "tests/test_sidebar_how_it_works.py"
+needs = ["T0123-07"]
+check = '''
+import os
+from streamlit.testing.v1 import AppTest
+os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
+at = AppTest.from_file(os.path.abspath("app.py")).run(timeout=60)
+exp = [e for e in at.sidebar.expander if e.label == "How it works"]
+assert exp and "Ollama" in " ".join(m.value for m in exp[0].markdown)
+'''
+
+[[tasks]]
+id = "T0211-R2"
+reserve = true
+title = "Point to the guides from the sidebar"
+why = "People who get stuck should find the user guide and troubleshooting page without leaving the app to search."
+deliverable = "help_links() in meeting_notes/ui_sidebar.py returning Markdown links to docs/user-guide.md, docs/troubleshooting.md and docs/privacy.md on GitHub, shown in the sidebar, with tests."
+files = ["meeting_notes/ui_sidebar.py", "tests/test_sidebar_links.py"]
+test = "tests/test_sidebar_links.py"
+needs = ["T0123-07"]
+check = '''
+from meeting_notes.ui_sidebar import help_links
+md = help_links()
+for page in ("user-guide.md", "troubleshooting.md", "privacy.md"):
+    assert f"https://github.com/Venil-Chand/meeting-notes-ai/blob/main/docs/{page}" in md
+'''

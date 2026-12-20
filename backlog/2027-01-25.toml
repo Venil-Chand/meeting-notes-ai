@@ -1,0 +1,159 @@
+date = "2027-01-25"
+theme = "Evaluate summary accuracy, omitted facts, and preservation of uncertainty."
+
+[[tasks]]
+id = "T0125-01"
+title = "Flag numbers in the summary that the meeting never mentioned"
+why = "A wrong budget or date in a summary is worse than none. Any number in the summary that does not appear in the transcript is a likely invention and should be flagged."
+deliverable = "unsupported_numbers(summary, transcript) in meeting_notes/summary_checks.py, returning the summary's numbers that are missing from the transcript, in order, with tests."
+files = ["meeting_notes/summary_checks.py", "tests/test_summary_numbers.py"]
+test = "tests/test_summary_numbers.py"
+check = '''
+from meeting_notes.summary_checks import unsupported_numbers
+t = "Alex: The budget is $4,500 and we have 3 weeks.\nPriya: Conversion is 2.5% today."
+assert unsupported_numbers("Budget $4,500, 3 weeks, conversion 2.5%.", t) == []
+assert unsupported_numbers("Budget $5,000 over 3 weeks; 40% growth.", t) == ["5,000", "40"]
+assert unsupported_numbers("No figures here.", t) == []
+'''
+
+[[tasks]]
+id = "T0125-02"
+title = "Flag names in the summary that the meeting never mentioned"
+why = "Small models sometimes add people, days or products that were never said. Capitalised words missing from the transcript are a cheap, useful warning sign."
+deliverable = "unknown_names(summary, transcript) in meeting_notes/summary_checks.py, comparing capitalised summary words with transcript words case-insensitively, with tests."
+files = ["meeting_notes/summary_checks.py", "tests/test_summary_names.py"]
+test = "tests/test_summary_names.py"
+needs = ["T0125-01"]
+check = '''
+from meeting_notes.summary_checks import unknown_names, unsupported_numbers
+t = "Alex: Maybe we should redesign the website.\nPriya: I'll check the pricing page by Friday."
+assert unknown_names("Priya will check the pricing page by Friday.", t) == []
+assert unknown_names("Priya and Jordan agreed with Alex on Monday.", t) == ["Jordan", "Monday"]
+assert unknown_names("The team met. Pricing was discussed.", t) == []
+assert unsupported_numbers("3 days", "none") == ["3"]
+'''
+
+[[tasks]]
+id = "T0125-03"
+title = "Find the hedged statements in a meeting"
+why = "Uncertainty is information. Knowing which sentences were tentative ('maybe', 'not sure', 'might') lets the app check that the summary keeps them tentative."
+deliverable = "hedged_sentences(transcript) in meeting_notes/summary_checks.py returning tentative sentences without speaker labels or surrounding quote marks, with tests."
+files = ["meeting_notes/summary_checks.py", "tests/test_summary_hedges.py"]
+test = "tests/test_summary_hedges.py"
+context = ["meeting_notes/speakers.py"]
+needs = ["T0125-01"]
+check = '''
+from meeting_notes.summary_checks import hedged_sentences
+t = 'Alex: "Maybe we should redesign the website."\nPriya: "I\'ll check the pricing page by Friday."\nSam: I\'m not sure the budget covers it. We might need more time.'
+assert hedged_sentences(t) == ["Maybe we should redesign the website.", "I'm not sure the budget covers it.", "We might need more time."]
+assert hedged_sentences("Alex: We ship on Monday.") == []
+'''
+
+[[tasks]]
+id = "T0125-04"
+title = "Catch summaries that sound more certain than the meeting"
+why = "The pricing example must not turn 'maybe we should redesign' into 'the team decided to redesign'. A summary sentence that states as settled something the meeting only floated should be flagged."
+deliverable = "overstated(summary, transcript) in meeting_notes/summary_checks.py, returning summary sentences that use a certainty word (decided, agreed, will, confirmed) about the topic of a hedged sentence, with tests."
+files = ["meeting_notes/summary_checks.py", "tests/test_summary_overstated.py"]
+test = "tests/test_summary_overstated.py"
+needs = ["T0125-03"]
+check = '''
+from meeting_notes.summary_checks import overstated
+t = 'Alex: "Maybe we should redesign the website."\nPriya: "I\'ll check the pricing page by Friday."\nAlex: "Let\'s decide about the redesign after that."'
+assert overstated("The team decided to redesign the website.", t) == ["The team decided to redesign the website."]
+assert overstated("Alex suggested a website redesign; no decision yet.", t) == []
+assert overstated("Priya will check the pricing page by Friday.", t) == []
+'''
+
+[[tasks]]
+id = "T0125-05"
+title = "Combine the summary checks into readable warnings"
+why = "People need one short list of plain-language warnings, not three technical checks."
+deliverable = "summary_warnings(summary, transcript) in meeting_notes/summary_checks.py returning human-readable messages for unsupported numbers, unknown names and overstated sentences, with tests."
+files = ["meeting_notes/summary_checks.py", "tests/test_summary_warnings.py"]
+test = "tests/test_summary_warnings.py"
+needs = ["T0125-02", "T0125-04"]
+check = '''
+from meeting_notes.summary_checks import summary_warnings
+t = 'Alex: "Maybe we should redesign the website."\nPriya: "I\'ll check the pricing page by Friday."'
+w = summary_warnings("The team decided to redesign the website by the 3rd with Jordan.", t)
+assert any("3" in x and "number" in x.lower() for x in w), w
+assert any("Jordan" in x for x in w), w
+assert any("certain" in x.lower() for x in w), w
+assert summary_warnings("Priya will check the pricing page by Friday.", t) == []
+'''
+
+[[tasks]]
+id = "T0125-06"
+title = "Tell the model how to write a faithful summary"
+why = "Prevention beats detection. The prompt should ask for a short summary that adds nothing, keeps tentative ideas tentative and says what was left undecided."
+deliverable = "Summary rules in SYSTEM_PROMPT in meeting_notes/prompts.py (at most 5 sentences, do not add facts, keep uncertainty), with tests."
+files = ["meeting_notes/prompts.py", "tests/test_prompts_summary.py"]
+test = "tests/test_prompts_summary.py"
+needs = ["T0124-01"]
+check = '''
+from meeting_notes.prompts import SYSTEM_PROMPT
+for phrase in ("at most 5 sentences", "Do not add", "uncertain", "undecided"):
+    assert phrase in SYSTEM_PROMPT, phrase
+assert "Unassigned" in SYSTEM_PROMPT
+'''
+
+[[tasks]]
+id = "T0125-07"
+title = "Show summary warnings under the summary"
+why = "Warnings only help if people see them next to the text they question, so they can fix the summary before sharing it."
+deliverable = "render_results(notes, transcript='') in meeting_notes/ui_results.py showing summary_warnings as st.warning under the summary, and app.py passing the transcript, with AppTest tests."
+files = ["meeting_notes/ui_results.py", "app.py", "tests/test_ui_summary_warnings.py"]
+test = "tests/test_ui_summary_warnings.py"
+context = ["meeting_notes/summary_checks.py"]
+needs = ["T0125-05", "T0124-05"]
+check = '''
+from streamlit.testing.v1 import AppTest
+def page():
+    from meeting_notes.models import MeetingNotes
+    from meeting_notes.ui_results import render_results
+    render_results(MeetingNotes(summary="The team decided to redesign the website."),
+                   transcript='Alex: "Maybe we should redesign the website."')
+at = AppTest.from_function(page).run(timeout=60)
+assert not at.exception, at.exception
+assert any("certain" in w.value.lower() for w in at.warning)
+def plain():
+    from meeting_notes.models import MeetingNotes
+    from meeting_notes.ui_results import render_results
+    render_results(MeetingNotes(summary="Short."))
+at = AppTest.from_function(plain).run(timeout=60)
+assert not at.exception and not at.warning
+'''
+
+[[tasks]]
+id = "T0125-R1"
+reserve = true
+title = "Measure how many key facts a summary covers"
+why = "Omitted facts are as harmful as invented ones. A coverage score over a few keyword facts gives the evaluation a number to track."
+deliverable = "fact_coverage(summary, facts) in evaluation/summary_eval.py, where each fact is a list of keywords that must all appear (case-insensitive), with tests."
+files = ["evaluation/summary_eval.py", "tests/test_summary_eval.py"]
+test = "tests/test_summary_eval.py"
+check = '''
+from evaluation.summary_eval import fact_coverage
+facts = [["Priya", "pricing"], ["redesign", "undecided"]]
+assert fact_coverage("Priya checks pricing; the redesign is undecided.", facts) == 1.0
+assert fact_coverage("Priya checks pricing.", facts) == 0.5
+assert fact_coverage("anything", []) == 1.0
+'''
+
+[[tasks]]
+id = "T0125-R2"
+reserve = true
+title = "Keep summaries to five sentences"
+why = "Long summaries get skipped. Trimming to the first five sentences keeps the summary readable even when the model ignores the length rule."
+deliverable = "limit_sentences(text, n=5) in meeting_notes/summary_checks.py, with tests."
+files = ["meeting_notes/summary_checks.py", "tests/test_summary_limit.py"]
+test = "tests/test_summary_limit.py"
+needs = ["T0125-01"]
+check = '''
+from meeting_notes.summary_checks import limit_sentences
+text = "One. Two! Three? Four. Five. Six. Seven."
+assert limit_sentences(text) == "One. Two! Three? Four. Five."
+assert limit_sentences("Only one.") == "Only one."
+assert limit_sentences("A. B. C.", n=2) == "A. B."
+'''

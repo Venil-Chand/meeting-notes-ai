@@ -136,3 +136,39 @@ def test_develop_may_update_an_old_test_that_checks_changed_behaviour(repo, monk
     assert "Updated existing tests for the changed behaviour: tests/test_greet_old.py" in msg
     changed = subprocess.run(["git", "show", "--name-only", "--format=", sha], cwd=repo, capture_output=True, text=True).stdout.split()
     assert sorted(changed) == ["meeting_notes/greet.py", "tests/test_greet_new.py", "tests/test_greet_old.py"]
+
+
+def test_backlog_is_consistent():
+    """Every date has 7 main tasks plus reserves, unique IDs and test files, valid needs, allowed paths, valid checks."""
+    import textwrap
+    files = sorted((ops.ROOT / "backlog").glob("*.toml"))
+    day = ops.WINDOW[0]
+    assert [f.stem for f in files] == [str(day + dt.timedelta(days=i)) for i in range(26)]
+    tasks = {}
+    tests = {}
+    for f in files:
+        data = ops.load_backlog(f)
+        assert data["date"] == f.stem and data["theme"]
+        main = [t for t in data["tasks"] if not t["reserve"]]
+        assert len(main) == 7 and len(data["tasks"]) >= 9, f.name
+        for t in data["tasks"]:
+            assert t["id"] not in tasks, t["id"]
+            tasks[t["id"]] = t
+            for key in ("title", "why", "deliverable", "files", "check"):
+                assert t.get(key), (t["id"], key)
+            assert all(ops.ALLOWED.match(p) for p in t["files"] + t["context"]), t["id"]
+            if t.get("test"):
+                assert t["test"] in t["files"] and t["test"] not in tests, (t["id"], t["test"], tests.get(t["test"]))
+                tests[t["test"]] = t["id"]
+            compile("def test_acceptance():\n" + textwrap.indent(textwrap.dedent(t["check"]).strip(), "    "), t["id"], "exec")
+    for t in tasks.values():
+        for n in t["needs"]:
+            assert n in tasks and not tasks[n]["reserve"], (t["id"], n)
+            assert tasks[n]["date"] <= t["date"], (t["id"], n)
+
+
+def test_backlog_index_lists_every_task():
+    index = (ops.ROOT / "backlog" / "README.md").read_text(encoding="utf-8")
+    for f in sorted((ops.ROOT / "backlog").glob("*.toml")):
+        for t in ops.load_backlog(f)["tasks"]:
+            assert f"| {t['id']}" in index and t["title"] in index, t["id"]

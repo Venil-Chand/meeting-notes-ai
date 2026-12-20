@@ -1,0 +1,190 @@
+date = "2027-01-20"
+theme = "Build a runnable Streamlit skeleton with a clearly labelled sample transcript-to-results flow."
+
+[[tasks]]
+id = "T0120-01"
+title = "Add fictional sample meeting transcripts"
+why = "People need something to try before pasting their own meeting. Fictional samples also give every later test a shared, privacy-safe input, including the Alex and Priya pricing example that defines the core behaviour."
+deliverable = "SAMPLES, sample_names() and get_sample(name) in meeting_notes/samples.py, with tests."
+files = ["meeting_notes/samples.py", "tests/test_samples.py"]
+test = "tests/test_samples.py"
+check = '''
+from meeting_notes.samples import SAMPLES, sample_names, get_sample
+assert sample_names() == list(SAMPLES) and len(SAMPLES) >= 3
+assert sample_names()[0] == "Pricing check-in"
+pricing = get_sample("Pricing check-in")
+for line in ('Alex: "Maybe we should redesign the website."',
+             'Priya: "I\'ll check the pricing page by Friday."',
+             'Alex: "Let\'s decide about the redesign after that."'):
+    assert line in pricing, line
+for name in sample_names():
+    lines = [l for l in get_sample(name).splitlines() if l.strip()]
+    assert len(lines) >= 3 and all(":" in l for l in lines), name
+try:
+    get_sample("No such meeting")
+except KeyError as e:
+    assert "Pricing check-in" in str(e)
+else:
+    raise AssertionError("unknown names must raise KeyError listing the available samples")
+'''
+
+[[tasks]]
+id = "T0120-02"
+title = "Add hand-written example results for each sample"
+why = "Before any model is connected, the app needs a correct example of what good output looks like. It is also the reference answer for the pricing example: one action item for Priya, no decision about the redesign."
+deliverable = "EXAMPLE_RESULTS and example_result(name) in meeting_notes/examples.py, with tests."
+files = ["meeting_notes/examples.py", "tests/test_examples.py"]
+test = "tests/test_examples.py"
+context = ["meeting_notes/samples.py"]
+needs = ["T0120-01"]
+check = '''
+from meeting_notes.samples import sample_names
+from meeting_notes.examples import EXAMPLE_RESULTS, example_result
+assert set(EXAMPLE_RESULTS) == set(sample_names())
+r = example_result("Pricing check-in")
+assert set(r) == {"summary", "decisions", "action_items", "open_questions"}
+assert r["decisions"] == []
+assert r["action_items"] == [{"task": "Check the pricing page", "owner": "Priya", "deadline": "Friday",
+                              "quote": "I'll check the pricing page by Friday."}]
+assert any("redesign" in q["text"].lower() for q in r["open_questions"])
+assert all(set(q) == {"text", "quote"} for q in r["open_questions"])
+r["action_items"].clear()
+assert example_result("Pricing check-in")["action_items"], "example_result must return a copy"
+'''
+
+[[tasks]]
+id = "T0120-03"
+title = "Turn meeting notes into display sections"
+why = "The page shows four sections in a fixed order. Building the text in a plain function keeps the Streamlit code thin and lets tests check the wording, including the 'None recorded.' message for empty sections."
+deliverable = "results_sections(notes) and format_action_item(item) in meeting_notes/render.py, with tests."
+files = ["meeting_notes/render.py", "tests/test_render.py"]
+test = "tests/test_render.py"
+check = '''
+from meeting_notes.render import results_sections, format_action_item
+notes = {"summary": "Priya will review pricing.", "decisions": [],
+         "action_items": [{"task": "Check the pricing page", "owner": "Priya", "deadline": "Friday", "quote": "q"}],
+         "open_questions": [{"text": "Should the website be redesigned?", "quote": "q"}]}
+assert format_action_item(notes["action_items"][0]) == "Check the pricing page — Owner: Priya; Deadline: Friday"
+s = results_sections(notes)
+assert [t for t, _ in s] == ["Summary", "Decisions", "Action items", "Open questions"]
+assert s[0][1] == ["Priya will review pricing."]
+assert s[1][1] == ["None recorded."]
+assert s[2][1] == ["Check the pricing page — Owner: Priya; Deadline: Friday"]
+assert s[3][1] == ["Should the website be redesigned?"]
+assert results_sections({"summary": "", "decisions": [], "action_items": [], "open_questions": []})[0][1] == ["None recorded."]
+'''
+
+[[tasks]]
+id = "T0120-04"
+title = "Create the Streamlit page with a sample picker"
+why = "This is the first runnable version of the app: a titled page that explains it runs locally and lets someone choose a sample and read its transcript."
+deliverable = "app.py with the page title, a privacy caption, a 'Sample transcript' select box and a read-only transcript view, with an AppTest test."
+files = ["app.py", "tests/test_app_page.py"]
+test = "tests/test_app_page.py"
+context = ["meeting_notes/samples.py"]
+needs = ["T0120-01"]
+check = '''
+import os
+from streamlit.testing.v1 import AppTest
+from meeting_notes.samples import sample_names, get_sample
+at = AppTest.from_file(os.path.abspath("app.py")).run(timeout=60)
+assert not at.exception, at.exception
+assert at.title[0].value == "Meeting Notes AI"
+assert any("your computer" in c.value for c in at.caption)
+box = [s for s in at.selectbox if s.label == "Sample transcript"][0]
+assert list(box.options) == sample_names()
+assert any(t.value == get_sample("Pricing check-in") for t in at.text_area)
+box.set_value(sample_names()[1]).run()
+assert any(t.value == get_sample(sample_names()[1]) for t in at.text_area)
+'''
+
+[[tasks]]
+id = "T0120-05"
+title = "Show labelled example results for the chosen sample"
+why = "The sample flow must never be mistaken for AI output. A clear label plus the four result sections shows the intended experience end to end before the model is connected."
+deliverable = "A 'Show example results' button in app.py that shows an info label and the four sections, with an AppTest test."
+files = ["app.py", "tests/test_app_example_results.py"]
+test = "tests/test_app_example_results.py"
+context = ["meeting_notes/examples.py", "meeting_notes/render.py"]
+needs = ["T0120-02", "T0120-03", "T0120-04"]
+check = '''
+import os
+from streamlit.testing.v1 import AppTest
+at = AppTest.from_file(os.path.abspath("app.py")).run(timeout=60)
+[b for b in at.button if b.label == "Show example results"][0].click().run()
+assert not at.exception, at.exception
+assert any("not generated by a model" in i.value for i in at.info)
+assert [h.value for h in at.subheader][-4:] == ["Summary", "Decisions", "Action items", "Open questions"]
+text = " ".join(m.value for m in at.markdown)
+assert "Priya" in text and "Friday" in text
+'''
+
+[[tasks]]
+id = "T0120-06"
+title = "Show the version and privacy promise in the sidebar"
+why = "People should see which version they run and that transcripts stay on their computer, before they paste anything private."
+deliverable = "__version__ in meeting_notes/__init__.py and a sidebar with the version and privacy note in app.py, with a test."
+files = ["meeting_notes/__init__.py", "app.py", "tests/test_app_sidebar.py"]
+test = "tests/test_app_sidebar.py"
+needs = ["T0120-04"]
+check = '''
+import os
+import meeting_notes
+from streamlit.testing.v1 import AppTest
+assert meeting_notes.__version__ == "0.1.0"
+at = AppTest.from_file(os.path.abspath("app.py")).run(timeout=60)
+assert not at.exception, at.exception
+side = " ".join(e.value for e in list(at.sidebar.caption) + list(at.sidebar.markdown))
+assert "0.1.0" in side and "stay on this computer" in side
+'''
+
+[[tasks]]
+id = "T0120-07"
+title = "Check that example quotes really appear in the samples"
+why = "The examples teach what good evidence looks like. A quote that does not appear word for word in its sample would teach the opposite, so the data must check itself."
+deliverable = "example_problems() in meeting_notes/examples.py returning a list of problems (empty when all quotes appear in their sample), with tests."
+files = ["meeting_notes/examples.py", "tests/test_example_problems.py"]
+test = "tests/test_example_problems.py"
+context = ["meeting_notes/samples.py"]
+needs = ["T0120-02"]
+check = '''
+from meeting_notes import examples
+assert examples.example_problems() == []
+examples.EXAMPLE_RESULTS["Pricing check-in"]["action_items"].append(
+    {"task": "Invented", "owner": "Alex", "deadline": "Monday", "quote": "This sentence is not in the transcript."})
+problems = examples.example_problems()
+assert len(problems) == 1 and "Pricing check-in" in problems[0]
+'''
+
+[[tasks]]
+id = "T0120-R1"
+reserve = true
+title = "Explain how to start the app from the command line"
+why = "Running `python -m meeting_notes` is a natural first try. Printing the exact Streamlit command saves a trip to the documentation."
+deliverable = "meeting_notes/__main__.py printing the launch command, with a test."
+files = ["meeting_notes/__main__.py", "tests/test_main_module.py"]
+test = "tests/test_main_module.py"
+check = '''
+import subprocess, sys
+out = subprocess.run([sys.executable, "-m", "meeting_notes"], capture_output=True, text=True)
+assert out.returncode == 0 and "streamlit run app.py" in out.stdout
+'''
+
+[[tasks]]
+id = "T0120-R2"
+reserve = true
+title = "Add a sample with a confirmed decision and a rejected proposal"
+why = "The pricing sample has no confirmed decision. A second reference meeting with one agreed decision and one turned-down idea gives later decision work something real to check against."
+deliverable = "An 'Office move' sample in meeting_notes/samples.py and its example result in meeting_notes/examples.py, with tests."
+files = ["meeting_notes/samples.py", "meeting_notes/examples.py", "tests/test_sample_office_move.py"]
+test = "tests/test_sample_office_move.py"
+needs = ["T0120-02"]
+check = '''
+from meeting_notes.samples import get_sample
+from meeting_notes.examples import example_result
+t = get_sample("Office move")
+r = example_result("Office move")
+assert len(r["decisions"]) == 1 and r["decisions"][0]["quote"] in t
+assert "agreed" in r["decisions"][0]["quote"].lower() or "decided" in r["decisions"][0]["quote"].lower()
+assert all(a["quote"] in t for a in r["action_items"])
+'''

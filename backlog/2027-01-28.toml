@@ -1,0 +1,161 @@
+date = "2027-01-28"
+theme = "Handle speaker names, ambiguous references, shared ownership, and missing owners."
+
+[[tasks]]
+id = "T0128-01"
+title = "Use Unassigned for vague or missing owners"
+why = "An owner like 'someone', 'we' or 'they' means nobody is accountable. Showing 'Unassigned' makes the gap visible so the team can fix it."
+deliverable = "normalize_owner(name) in meeting_notes/owners.py, with tests."
+files = ["meeting_notes/owners.py", "tests/test_owners_normalize.py"]
+test = "tests/test_owners_normalize.py"
+check = '''
+from meeting_notes.owners import normalize_owner
+assert normalize_owner("Priya") == "Priya"
+assert normalize_owner("  Priya ") == "Priya"
+for value in (None, "", "someone", "Somebody", "we", "the team", "everyone", "TBD", "unknown", "N/A", "they", "he", "she", "you"):
+    assert normalize_owner(value) == "Unassigned", value
+'''
+
+[[tasks]]
+id = "T0128-02"
+title = "Match owners to the speakers' names"
+why = "The model may write 'priya' or 'Priya S.' for the speaker 'Priya'. Mapping these to one spelling keeps filters and exports consistent."
+deliverable = "resolve_owner(owner, speakers) in meeting_notes/owners.py matching case-insensitively, by first name or by first word, keeping unknown names as given, with tests."
+files = ["meeting_notes/owners.py", "tests/test_owners_resolve.py"]
+test = "tests/test_owners_resolve.py"
+needs = ["T0128-01"]
+check = '''
+from meeting_notes.owners import resolve_owner
+sp = ["Alex", "Priya", "Sam Lee"]
+assert resolve_owner("priya", sp) == "Priya"
+assert resolve_owner("Priya S.", sp) == "Priya"
+assert resolve_owner("Sam", sp) == "Sam Lee"
+assert resolve_owner("Jordan", sp) == "Jordan"
+assert resolve_owner("someone", sp) == "Unassigned"
+'''
+
+[[tasks]]
+id = "T0128-03"
+title = "Do not guess between two people with the same first name"
+why = "If 'Sam Lee' and 'Sam Patel' are both present, 'Sam' is ambiguous. Guessing would give the task to the wrong person, so it must stay Unassigned."
+deliverable = "resolve_owner in meeting_notes/owners.py returning 'Unassigned' when a first name matches more than one speaker, with tests."
+files = ["meeting_notes/owners.py", "tests/test_owners_ambiguous.py"]
+test = "tests/test_owners_ambiguous.py"
+needs = ["T0128-02"]
+check = '''
+from meeting_notes.owners import resolve_owner
+sp = ["Sam Lee", "Sam Patel", "Priya"]
+assert resolve_owner("Sam", sp) == "Unassigned"
+assert resolve_owner("sam patel", sp) == "Sam Patel"
+assert resolve_owner("Priya", sp) == "Priya"
+'''
+
+[[tasks]]
+id = "T0128-04"
+title = "Work out 'I' and 'me' from who said the quote"
+why = "Models sometimes copy 'I' as the owner. The supporting quote shows who said it, so 'I'll check the pricing page' said by Priya belongs to Priya."
+deliverable = "owner_from_quote(owner, quote, transcript) in meeting_notes/owners.py: for owners I/me/myself/Unassigned and a quote starting with I'll or I will, return the speaker who said it, with tests."
+files = ["meeting_notes/owners.py", "tests/test_owners_from_quote.py"]
+test = "tests/test_owners_from_quote.py"
+context = ["meeting_notes/speakers.py"]
+needs = ["T0128-01"]
+check = '''
+from meeting_notes.owners import owner_from_quote
+t = "Alex: Maybe we should redesign the website.\nPriya: I'll check the pricing page by Friday."
+assert owner_from_quote("I", "I'll check the pricing page by Friday.", t) == "Priya"
+assert owner_from_quote("Unassigned", "I'll check the pricing page by Friday.", t) == "Priya"
+assert owner_from_quote("me", "Not in the meeting.", t) == "Unassigned"
+assert owner_from_quote("Alex", "I'll check the pricing page by Friday.", t) == "Alex"
+'''
+
+[[tasks]]
+id = "T0128-05"
+title = "Keep shared ownership as a list of names"
+why = "'Alex and Priya' own a task together. Writing shared owners the same way every time keeps them readable and easy to filter."
+deliverable = "normalize_owner in meeting_notes/owners.py turning 'A and B', 'A & B' and 'A, B and C' into 'A, B' or 'A, B, C', with tests."
+files = ["meeting_notes/owners.py", "tests/test_owners_shared.py"]
+test = "tests/test_owners_shared.py"
+needs = ["T0128-01"]
+check = '''
+from meeting_notes.owners import normalize_owner
+assert normalize_owner("Alex and Priya") == "Alex, Priya"
+assert normalize_owner("Alex & Priya") == "Alex, Priya"
+assert normalize_owner("Alex, Priya and Sam") == "Alex, Priya, Sam"
+assert normalize_owner("both of us") == "Unassigned"
+'''
+
+[[tasks]]
+id = "T0128-06"
+title = "Clean every action item's owner after generation"
+why = "The owner rules only help when the pipeline applies them to each generated action item, using the transcript's speakers."
+deliverable = "clean_owners(notes, transcript) in meeting_notes/owners.py applying owner_from_quote then resolve_owner, called from clean_notes in meeting_notes/pipeline.py, with tests."
+files = ["meeting_notes/owners.py", "meeting_notes/pipeline.py", "tests/test_owners_clean.py"]
+test = "tests/test_owners_clean.py"
+context = ["meeting_notes/speakers.py", "meeting_notes/models.py"]
+needs = ["T0128-02", "T0128-04", "T0126-04"]
+check = '''
+from meeting_notes.owners import clean_owners
+from meeting_notes.pipeline import clean_notes
+from meeting_notes.models import MeetingNotes
+t = "Alex: Maybe we should redesign the website.\nPriya: I'll check the pricing page by Friday."
+n = MeetingNotes(action_items=[{"task": "Check the pricing page", "owner": "I", "quote": "I'll check the pricing page by Friday."},
+                               {"task": "Book a room", "owner": "alex", "quote": ""}])
+assert [a.owner for a in clean_owners(n, t).action_items] == ["Priya", "Alex"]
+assert [a.owner for a in clean_notes(n, t).action_items][:2] == ["Priya", "Alex"]
+'''
+
+[[tasks]]
+id = "T0128-07"
+title = "Warn when action items have no clear owner"
+why = "An unassigned task is easy to forget. A short warning above the action items prompts people to assign it before sharing the notes."
+deliverable = "unassigned_message(notes) in meeting_notes/ui_results.py ('1 action item has no clear owner.' / 'N action items have no clear owner.' / None) shown with st.warning in render_results, with tests."
+files = ["meeting_notes/ui_results.py", "tests/test_ui_unassigned.py"]
+test = "tests/test_ui_unassigned.py"
+needs = ["T0124-04"]
+check = '''
+from streamlit.testing.v1 import AppTest
+from meeting_notes.ui_results import unassigned_message
+from meeting_notes.models import MeetingNotes
+assert unassigned_message(MeetingNotes(action_items=[{"task": "a"}])) == "1 action item has no clear owner."
+assert unassigned_message(MeetingNotes(action_items=[{"task": "a"}, {"task": "b"}])) == "2 action items have no clear owner."
+assert unassigned_message(MeetingNotes(action_items=[{"task": "a", "owner": "Priya"}])) is None
+def page():
+    from meeting_notes.models import MeetingNotes
+    from meeting_notes.ui_results import render_results
+    render_results(MeetingNotes(action_items=[{"task": "Send the recap"}]))
+at = AppTest.from_function(page).run(timeout=60)
+assert any(w.value == "1 action item has no clear owner." for w in at.warning)
+'''
+
+[[tasks]]
+id = "T0128-R1"
+reserve = true
+title = "List the owners for filtering"
+why = "Filtering or grouping by person needs the set of owners, with Unassigned last so it stands out."
+deliverable = "owners_list(notes) in meeting_notes/owners.py returning unique owners sorted case-insensitively with 'Unassigned' last, with tests."
+files = ["meeting_notes/owners.py", "tests/test_owners_list.py"]
+test = "tests/test_owners_list.py"
+needs = ["T0128-01"]
+check = '''
+from meeting_notes.owners import owners_list
+from meeting_notes.models import MeetingNotes
+n = MeetingNotes(action_items=[{"task": "a", "owner": "priya"}, {"task": "b"}, {"task": "c", "owner": "Alex"}, {"task": "d", "owner": "Alex"}])
+assert owners_list(n) == ["Alex", "priya", "Unassigned"]
+assert owners_list(MeetingNotes()) == []
+'''
+
+[[tasks]]
+id = "T0128-R2"
+reserve = true
+title = "Capitalise unknown owner names"
+why = "A model may write 'jordan' for someone who did not speak. Capitalising it keeps names consistent in the notes."
+deliverable = "resolve_owner in meeting_notes/owners.py capitalising each word of a lower-case unknown name, with tests."
+files = ["meeting_notes/owners.py", "tests/test_owners_capitalise.py"]
+test = "tests/test_owners_capitalise.py"
+needs = ["T0128-02"]
+check = '''
+from meeting_notes.owners import resolve_owner
+assert resolve_owner("jordan", ["Alex"]) == "Jordan"
+assert resolve_owner("mary ann", ["Alex"]) == "Mary Ann"
+assert resolve_owner("McKay", ["Alex"]) == "McKay"
+'''

@@ -1,0 +1,207 @@
+date = "2027-02-07"
+theme = "Improve recovery from unavailable models, malformed responses, timeouts, and interrupted generation."
+
+[[tasks]]
+id = "T0207-01"
+title = "Repair common JSON mistakes before giving up"
+why = "Small models often leave a trailing comma or use curly quotes around keys. Fixing those two mistakes rescues many otherwise good answers."
+deliverable = "repair_json(text) in meeting_notes/parsing.py removing trailing commas before } or ] and turning curly double quotes into straight ones, used by parse_notes when plain parsing fails, with tests."
+files = ["meeting_notes/parsing.py", "tests/test_parsing_repair.py"]
+test = "tests/test_parsing_repair.py"
+needs = ["T0122-04"]
+check = '''
+from meeting_notes.parsing import repair_json, parse_notes
+assert repair_json('{"a": [1, 2,], "b": 3,}') == '{"a": [1, 2], "b": 3}'
+assert repair_json('{“summary”: “ok”}') == '{"summary": "ok"}'
+n = parse_notes('{"summary": "Pricing.", "action_items": [{"task": "Check the pricing page", "owner": "Priya",},],}')
+assert n.summary == "Pricing." and n.action_items[0].owner == "Priya"
+'''
+
+[[tasks]]
+id = "T0207-02"
+title = "Ask the model once more when its answer is unreadable"
+why = "One unreadable answer should not end the run. A second request that shows the error and asks for JSON only usually succeeds."
+deliverable = "generate_notes in meeting_notes/pipeline.py retrying once with a user message that adds 'Your previous answer was not valid JSON. Reply with JSON only.', raising GenerationError if the second answer also fails, with tests."
+files = ["meeting_notes/pipeline.py", "tests/test_pipeline_retry.py"]
+test = "tests/test_pipeline_retry.py"
+context = ["meeting_notes/fake_client.py"]
+needs = ["T0124-02"]
+check = '''
+from meeting_notes.pipeline import generate_notes, GenerationError
+from meeting_notes.fake_client import FakeOllamaClient, FAKE_NOTES_JSON
+c = FakeOllamaClient(responses=["not json", FAKE_NOTES_JSON])
+n = generate_notes("Priya: I'll check the pricing page by Friday.", c, "fake-model")
+assert len(c.calls) == 2 and "Reply with JSON only." in c.calls[1][2]
+assert n.action_items[0].owner == "Priya"
+try:
+    generate_notes("Alex: hi", FakeOllamaClient(responses=["bad", "still bad"]), "fake-model")
+except GenerationError:
+    pass
+else:
+    raise AssertionError("expected GenerationError")
+'''
+
+[[tasks]]
+id = "T0207-03"
+title = "Turn every failure into a plain message with a next step"
+why = "People need to know what to do: start Ollama, pull the model, wait longer, or try another model. One function maps each error to that advice."
+deliverable = "friendly_error(exc) in meeting_notes/errors.py mapping OllamaUnavailable, ModelNotFound, OllamaTimeout, GenerationError and anything else to the messages described in the check, with tests."
+files = ["meeting_notes/errors.py", "tests/test_errors_friendly.py"]
+test = "tests/test_errors_friendly.py"
+context = ["meeting_notes/ollama_client.py", "meeting_notes/pipeline.py"]
+needs = ["T0123-04", "T0124-02"]
+check = '''
+from meeting_notes.errors import friendly_error
+from meeting_notes.ollama_client import OllamaUnavailable, ModelNotFound, OllamaTimeout
+from meeting_notes.pipeline import GenerationError
+assert "Start Ollama" in friendly_error(OllamaUnavailable("down"))
+assert "ollama pull tiny" in friendly_error(ModelNotFound("Run: ollama pull tiny"))
+m = friendly_error(OllamaTimeout("slow"))
+assert "longer timeout" in m and "smaller model" in m
+assert "Try again" in friendly_error(GenerationError("bad json"))
+assert friendly_error(RuntimeError("boom")).startswith("Something went wrong")
+'''
+
+[[tasks]]
+id = "T0207-04"
+title = "Show the error advice in the app"
+why = "The app should always show the plain advice, never a raw exception, whichever step failed."
+deliverable = "app.py showing friendly_error(exc) with st.error for any exception during generation, and the sidebar warning for an unreachable Ollama in meeting_notes/ui_sidebar.py using friendly_error too, with AppTest tests for an unreachable Ollama and an unreadable answer."
+files = ["app.py", "meeting_notes/ui_sidebar.py", "tests/test_app_friendly_errors.py"]
+test = "tests/test_app_friendly_errors.py"
+context = ["meeting_notes/errors.py"]
+needs = ["T0207-03", "T0124-07"]
+check = '''
+import os
+from streamlit.testing.v1 import AppTest
+os.environ.pop("MEETING_NOTES_FAKE_MODEL", None)
+os.environ["MEETING_NOTES_OLLAMA_URL"] = "http://127.0.0.1:9"
+at = AppTest.from_file(os.path.abspath("app.py"))
+at.session_state["transcript"] = "Alex: hello\nPriya: hi"
+at.run(timeout=60)
+buttons = [b for b in at.button if b.label == "Generate notes"]
+if buttons and not buttons[0].disabled:
+    buttons[0].click().run(timeout=60)
+assert not at.exception, at.exception
+assert any("Start Ollama" in e.value for e in list(at.error) + list(at.sidebar.warning))
+del os.environ["MEETING_NOTES_OLLAMA_URL"]
+os.environ["MEETING_NOTES_FAKE_MODEL"] = "broken"
+at = AppTest.from_file(os.path.abspath("app.py"))
+at.session_state["transcript"] = "Alex: hello\nPriya: hi"
+at.run(timeout=60)
+[b for b in at.button if b.label == "Generate notes"][0].click().run(timeout=60)
+assert any("Try again" in e.value for e in at.error)
+'''
+
+[[tasks]]
+id = "T0207-05"
+title = "Keep going when one part of a long meeting fails"
+why = "If part 3 of 5 fails, the other four parts still hold useful notes. Keeping them, with a warning that names the missing part, beats losing everything."
+deliverable = "generate_notes in meeting_notes/pipeline.py continuing past failed chunks with warning 'Part n of m could not be processed: <reason>' and raising GenerationError only when every chunk fails, with tests."
+files = ["meeting_notes/pipeline.py", "tests/test_pipeline_partial.py"]
+test = "tests/test_pipeline_partial.py"
+context = ["meeting_notes/fake_client.py"]
+needs = ["T0206-06", "T0207-02", "T0130-06"]
+check = '''
+from meeting_notes.pipeline import generate_notes, GenerationError
+from meeting_notes.fake_client import FakeOllamaClient, FAKE_NOTES_JSON
+t = "Alex: We talked about the roadmap in detail today.\n" * 400 + "Priya: I'll check the pricing page by Friday.\n"
+c = FakeOllamaClient(responses=["bad", "bad"] + [FAKE_NOTES_JSON] * 50)
+n = generate_notes(t, c, "fake-model")
+assert any(w.startswith("Part 1 of ") and "could not be processed" in w for w in n.warnings)
+assert n.action_items
+try:
+    generate_notes(t, FakeOllamaClient(responses=["bad"] * 200), "fake-model")
+except GenerationError:
+    pass
+else:
+    raise AssertionError("expected GenerationError")
+'''
+
+[[tasks]]
+id = "T0207-06"
+title = "Offer a Try again button after a failure"
+why = "After starting Ollama or picking another model, people should retry with one click instead of finding the Generate button again."
+deliverable = "app.py storing the last error in st.session_state['last_error'] and showing a 'Try again' button that reruns generation, clearing the error on success, with AppTest tests."
+files = ["app.py", "tests/test_app_try_again.py"]
+test = "tests/test_app_try_again.py"
+needs = ["T0207-04"]
+check = '''
+import os
+from streamlit.testing.v1 import AppTest
+os.environ["MEETING_NOTES_FAKE_MODEL"] = "broken"
+at = AppTest.from_file(os.path.abspath("app.py"))
+at.session_state["transcript"] = "Priya: I'll check the pricing page by Friday."
+at.run(timeout=60)
+[b for b in at.button if b.label == "Generate notes"][0].click().run(timeout=60)
+assert at.session_state["last_error"]
+os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
+[b for b in at.button if b.label == "Try again"][0].click().run(timeout=60)
+assert not at.exception, at.exception
+assert not at.session_state["last_error"] and at.session_state["notes"].action_items
+'''
+
+[[tasks]]
+id = "T0207-07"
+title = "Retry a dropped connection to Ollama once"
+why = "Ollama can refuse a connection for a moment while it loads a model. One retry after a short pause avoids a false 'not running' error."
+deliverable = "OllamaClient(..., retries=1, sleep=time.sleep) in meeting_notes/ollama_client.py retrying list_models and chat_json once after sleep(1) on a connection error, with tests."
+files = ["meeting_notes/ollama_client.py", "tests/test_ollama_retry.py"]
+test = "tests/test_ollama_retry.py"
+needs = ["T0123-04"]
+check = '''
+import requests
+from meeting_notes.ollama_client import OllamaClient, OllamaUnavailable
+class Resp:
+    status_code = 200
+    def json(self): return {"models": [{"name": "m:1"}]}
+    def raise_for_status(self): pass
+class Flaky:
+    def __init__(self, fails): self.fails, self.calls = fails, 0
+    def get(self, url, **kw):
+        self.calls += 1
+        if self.calls <= self.fails:
+            raise requests.ConnectionError("refused")
+        return Resp()
+slept = []
+s = Flaky(1)
+assert OllamaClient(session=s, sleep=slept.append).list_models() == ["m:1"] and s.calls == 2 and slept == [1]
+try:
+    OllamaClient(session=Flaky(5), sleep=lambda x: None).list_models()
+except OllamaUnavailable:
+    pass
+else:
+    raise AssertionError("expected OllamaUnavailable")
+'''
+
+[[tasks]]
+id = "T0207-R1"
+reserve = true
+title = "Explain out-of-memory failures"
+why = "A model too large for the computer's free memory fails with a technical message. Saying 'try a smaller model' is the real fix."
+deliverable = "friendly_error in meeting_notes/errors.py returning advice to choose a smaller model when the error text mentions memory, with tests."
+files = ["meeting_notes/errors.py", "tests/test_errors_memory.py"]
+test = "tests/test_errors_memory.py"
+needs = ["T0207-03"]
+check = '''
+from meeting_notes.errors import friendly_error
+from meeting_notes.ollama_client import OllamaError
+m = friendly_error(OllamaError("model requires more system memory (8.0 GiB) than is available (4.1 GiB)"))
+assert "smaller model" in m and "memory" in m
+'''
+
+[[tasks]]
+id = "T0207-R2"
+reserve = true
+title = "List installed models when the chosen one is missing"
+why = "When a model is missing, seeing which models are installed lets people pick one immediately."
+deliverable = "friendly_error(exc, installed=None) in meeting_notes/errors.py appending 'Installed models: a, b.' for ModelNotFound when installed models are known, with tests."
+files = ["meeting_notes/errors.py", "tests/test_errors_installed.py"]
+test = "tests/test_errors_installed.py"
+needs = ["T0207-03"]
+check = '''
+from meeting_notes.errors import friendly_error
+from meeting_notes.ollama_client import ModelNotFound
+m = friendly_error(ModelNotFound("Run: ollama pull tiny"), installed=["llama3.2:3b", "qwen2.5:7b"])
+assert m.endswith("Installed models: llama3.2:3b, qwen2.5:7b.")
+'''

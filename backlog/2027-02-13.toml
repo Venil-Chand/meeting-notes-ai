@@ -1,0 +1,144 @@
+date = "2027-02-13"
+theme = "Verify Windows installation, test a real Ollama response, and finish the setup and user guides."
+# Windows itself is verified by the workflow's Windows job (a GitHub-hosted Windows runner), not by
+# these tasks; the guides below must match the commands that job runs.
+
+[[tasks]]
+id = "T0213-01"
+title = "Write the Windows installation guide"
+why = "Most people will try this on Windows. Exact PowerShell commands, in order, remove the guesswork from setting up Python, the app and Ollama."
+deliverable = "docs/install-windows.md with numbered steps and the exact commands in the check, with tests."
+files = ["docs/install-windows.md", "tests/test_docs_install_windows.py"]
+test = "tests/test_docs_install_windows.py"
+check = '''
+text = open("docs/install-windows.md", encoding="utf-8").read()
+for cmd in ("git clone https://github.com/Venil-Chand/meeting-notes-ai.git", "cd meeting-notes-ai", "py -3.12 -m venv .venv",
+            ".venv\\Scripts\\Activate.ps1", "python -m pip install -r requirements.txt", "ollama pull qwen2.5:7b",
+            "streamlit run app.py", "Set-ExecutionPolicy -Scope Process"):
+    assert cmd in text, cmd
+assert "# Install on Windows" in text and "1." in text
+'''
+
+[[tasks]]
+id = "T0213-02"
+title = "Write the user guide"
+why = "A short guide walking through paste, upload, samples, generating, editing and downloading answers most questions before they are asked."
+deliverable = "docs/user-guide.md with sections for each step of the journey and what Unassigned and Not specified mean, with tests."
+files = ["docs/user-guide.md", "tests/test_docs_user_guide.py"]
+test = "tests/test_docs_user_guide.py"
+check = '''
+text = open("docs/user-guide.md", encoding="utf-8").read()
+for h in ("# User guide", "## Bring in a transcript", "## Generate notes", "## Edit the notes", "## Download"):
+    assert h in text, h
+for word in ("Unassigned", "Not specified", "Markdown", "CSV", "UTF-8", "sample"):
+    assert word in text, word
+'''
+
+[[tasks]]
+id = "T0213-03"
+title = "Write the macOS and Linux setup guide"
+why = "The app is cross-platform. People on macOS or Linux need the equivalent commands."
+deliverable = "docs/setup-macos-linux.md with the commands in the check, with tests."
+files = ["docs/setup-macos-linux.md", "tests/test_docs_setup_unix.py"]
+test = "tests/test_docs_setup_unix.py"
+check = '''
+text = open("docs/setup-macos-linux.md", encoding="utf-8").read()
+for cmd in ("python3 -m venv .venv", "source .venv/bin/activate", "python -m pip install -r requirements.txt",
+            "ollama pull qwen2.5:7b", "streamlit run app.py"):
+    assert cmd in text, cmd
+'''
+
+[[tasks]]
+id = "T0213-04"
+title = "Write the troubleshooting guide"
+why = "The same few problems come up: Ollama not running, model not installed, slow generation, a file that is not UTF-8, and PowerShell blocking the activate script. Each needs a symptom and a fix."
+deliverable = "docs/troubleshooting.md with one section per problem in the check, each with the message people see and the fix, with tests."
+files = ["docs/troubleshooting.md", "tests/test_docs_troubleshooting.py"]
+test = "tests/test_docs_troubleshooting.py"
+check = '''
+text = open("docs/troubleshooting.md", encoding="utf-8").read()
+for h in ("## Ollama is not running", "## The model is not installed", "## Generation is slow or times out",
+          "## The file is not UTF-8", "## PowerShell will not run the activate script"):
+    assert h in text, h
+assert "ollama serve" in text and "ollama pull" in text and "Set-ExecutionPolicy" in text
+'''
+
+[[tasks]]
+id = "T0213-05"
+title = "Add a self-check command"
+why = "One command that reports the Python version, installed packages and whether Ollama answers (with its models) makes setup problems easy to diagnose, including on Windows."
+deliverable = "meeting_notes/selfcheck.py runnable as 'python -m meeting_notes.selfcheck', printing Python, streamlit and pydantic versions and 'Ollama: reachable, N models' or 'Ollama: not reachable at <url>', always exiting 0, with tests."
+files = ["meeting_notes/selfcheck.py", "tests/test_selfcheck.py"]
+test = "tests/test_selfcheck.py"
+context = ["meeting_notes/ollama_client.py"]
+needs = ["T0123-02"]
+check = '''
+import os, subprocess, sys
+env = {**os.environ, "MEETING_NOTES_OLLAMA_URL": "http://127.0.0.1:9"}
+p = subprocess.run([sys.executable, "-m", "meeting_notes.selfcheck"], capture_output=True, text=True, env=env, timeout=120)
+assert p.returncode == 0, p.stderr
+for needle in ("Python 3.", "streamlit", "pydantic", "Ollama: not reachable at http://127.0.0.1:9"):
+    assert needle in p.stdout, (needle, p.stdout)
+'''
+
+[[tasks]]
+id = "T0213-06"
+title = "Help people choose a model"
+why = "The right model depends on the computer's memory. Clear guidance with sizes and licences helps people pick one that runs well."
+deliverable = "docs/choosing-a-model.md with a table of at least three Ollama models (name, download size, memory needed, licence), how to switch models in the sidebar, and a note that larger models are slower on a CPU, with tests."
+files = ["docs/choosing-a-model.md", "tests/test_docs_models.py"]
+test = "tests/test_docs_models.py"
+check = '''
+text = open("docs/choosing-a-model.md", encoding="utf-8").read()
+assert "# Choosing a model" in text and text.count("|") >= 12
+for needle in ("qwen2.5:7b", "RAM", "licen", "CPU", "Ollama model"):
+    assert needle in text, needle
+'''
+
+[[tasks]]
+id = "T0213-07"
+title = "Test every sample with a real local model"
+why = "Before release, every sample should go through the real pipeline with a real model and produce valid notes, and the pricing example must keep its core result."
+deliverable = "tests/test_integration_samples.py marked @pytest.mark.ollama, generating notes for every sample with OllamaClient(timeout=900) and the OLLAMA_MODEL model, asserting valid MeetingNotes and, for the pricing sample, Priya, Friday and no decisions."
+files = ["tests/test_integration_samples.py"]
+context = ["meeting_notes/pipeline.py", "meeting_notes/samples.py", "meeting_notes/ollama_client.py"]
+needs = ["T0131-07"]
+check = '''
+import os, subprocess, sys
+assert os.environ.get("OLLAMA_MODEL"), "this check needs a real local model"
+text = open("tests/test_integration_samples.py", encoding="utf-8").read()
+assert "pytest.mark.ollama" in text and "sample_names" in text
+p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-m", "ollama",
+                    "tests/test_integration_samples.py"], capture_output=True, text=True, timeout=3600)
+assert p.returncode == 0 and " passed" in p.stdout and "skipped" not in p.stdout, p.stdout[-3000:]
+'''
+
+[[tasks]]
+id = "T0213-R1"
+reserve = true
+title = "Make download file names safe on Windows"
+why = "Windows forbids characters such as \\ / : * ? \" < > | in file names. A title containing them must still give a valid download name."
+deliverable = "markdown_filename in meeting_notes/export_md.py removing Windows-forbidden characters and trailing dots or spaces, with tests."
+files = ["meeting_notes/export_md.py", "tests/test_export_md_windows_names.py"]
+test = "tests/test_export_md_windows_names.py"
+needs = ["T0204-05"]
+check = '''
+import datetime
+from meeting_notes.export_md import markdown_filename
+name = markdown_filename('Q1: plan / review? "final" <draft>|*', datetime.date(2027, 2, 13))
+assert not any(ch in name for ch in '\\\\/:*?"<>|') and name.endswith("-2027-02-13.md") and name.startswith("q1-plan-review")
+'''
+
+[[tasks]]
+id = "T0213-R2"
+reserve = true
+title = "Answer frequent questions"
+why = "A few questions come up every time: does it need the internet, which languages work, can it use another model, where are files saved."
+deliverable = "docs/faq.md with at least six questions as '## ' headings and short answers, with tests."
+files = ["docs/faq.md", "tests/test_docs_faq.py"]
+test = "tests/test_docs_faq.py"
+check = '''
+text = open("docs/faq.md", encoding="utf-8").read()
+qs = [l for l in text.splitlines() if l.startswith("## ") and l.rstrip().endswith("?")]
+assert len(qs) >= 6 and "internet" in text.lower() and "language" in text.lower()
+'''

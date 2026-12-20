@@ -1,0 +1,178 @@
+date = "2027-02-09"
+theme = "Build a fictional evaluation set with expected decisions, owners, deadlines, evidence, and questions."
+
+[[tasks]]
+id = "T0209-01"
+title = "Define the format of an evaluation case"
+why = "An evaluation needs fixed expectations. A validated case format (transcript plus expected decisions, action items and open questions) makes every case comparable."
+deliverable = "EvalCase, ExpectedItem and load_cases(folder='evaluation/cases') in evaluation/cases.py (Pydantic v2), reading *.json files in name order, with tests."
+files = ["evaluation/__init__.py", "evaluation/cases.py", "tests/test_eval_cases_format.py"]
+test = "tests/test_eval_cases_format.py"
+check = '''
+import json, pathlib, tempfile
+from evaluation.cases import EvalCase, ExpectedItem, load_cases
+case = {"name": "demo", "transcript": "Priya: I'll check the pricing page by Friday.",
+        "decisions": [["launch", "tuesday"]], "open_questions": [["redesign"]],
+        "action_items": [{"task_keywords": ["pricing", "page"], "owner": "Priya", "deadline": "Friday"}]}
+c = EvalCase.model_validate(case)
+assert isinstance(c.action_items[0], ExpectedItem) and c.action_items[0].owner == "Priya"
+with tempfile.TemporaryDirectory() as d:
+    for name in ("b.json", "a.json"):
+        pathlib.Path(d, name).write_text(json.dumps({**case, "name": name[0]}), encoding="utf-8")
+    assert [x.name for x in load_cases(d)] == ["a", "b"]
+'''
+
+[[tasks]]
+id = "T0209-02"
+title = "Add the pricing example as the first evaluation case"
+why = "The core behaviour must be measured on every evaluation: one action item for Priya due Friday, no decision about the redesign, and the redesign left open."
+deliverable = "evaluation/cases/pricing.json using the pricing sample transcript, with a test that loads it and checks its expectations."
+files = ["evaluation/cases/pricing.json", "tests/test_eval_case_pricing.py"]
+test = "tests/test_eval_case_pricing.py"
+needs = ["T0209-01"]
+check = '''
+from evaluation.cases import load_cases
+from meeting_notes.samples import get_sample
+c = {x.name: x for x in load_cases()}["pricing"]
+assert c.transcript.strip() == get_sample("Pricing check-in").strip()
+assert c.decisions == []
+assert [(a.owner, a.deadline) for a in c.action_items] == [("Priya", "Friday")]
+assert any("redesign" in kw for q in c.open_questions for kw in q)
+'''
+
+[[tasks]]
+id = "T0209-03"
+title = "Add evaluation cases about decisions"
+why = "Telling decisions from suggestions and rejections is the hardest judgement. Two fictional meetings with confirmed, rejected and floated ideas measure it."
+deliverable = "evaluation/cases/launch.json and evaluation/cases/office.json (fictional), each with at least one confirmed decision and one suggestion or rejection that must not be a decision, with tests."
+files = ["evaluation/cases/launch.json", "evaluation/cases/office.json", "tests/test_eval_cases_decisions.py"]
+test = "tests/test_eval_cases_decisions.py"
+needs = ["T0209-01"]
+check = '''
+from evaluation.cases import load_cases
+cases = {x.name: x for x in load_cases()}
+for name in ("launch", "office"):
+    c = cases[name]
+    low = c.transcript.lower()
+    assert c.decisions, name
+    assert any(w in low for w in ("maybe", "what if", "let's not", "decided against")), name
+    assert all(kw.lower() in low for d in c.decisions for kw in d), name
+'''
+
+[[tasks]]
+id = "T0209-04"
+title = "Add evaluation cases about changes of plan"
+why = "Reassigned and withdrawn tasks are easy to get wrong. Cases where a task moves to someone else and another is cancelled measure the reconciliation."
+deliverable = "evaluation/cases/reassignment.json and evaluation/cases/withdrawn.json (fictional), with tests that the reassigned owner and the absence of the withdrawn task are encoded."
+files = ["evaluation/cases/reassignment.json", "evaluation/cases/withdrawn.json", "tests/test_eval_cases_changes.py"]
+test = "tests/test_eval_cases_changes.py"
+needs = ["T0209-01"]
+check = '''
+from evaluation.cases import load_cases
+cases = {x.name: x for x in load_cases()}
+r, w = cases["reassignment"], cases["withdrawn"]
+assert "instead" in r.transcript.lower() and r.action_items
+assert ("never mind" in w.transcript.lower() or "no need to" in w.transcript.lower())
+for c in (r, w):
+    for a in c.action_items:
+        assert a.owner == "Unassigned" or a.owner in c.transcript
+'''
+
+[[tasks]]
+id = "T0209-05"
+title = "Add evaluation cases about deadlines and open questions"
+why = "Relative, revised and missing deadlines, and questions answered later, each need a measured example."
+deliverable = "evaluation/cases/deadlines.json (with a relative, a revised and a missing deadline) and evaluation/cases/questions.json (one question answered later, one left open), with tests."
+files = ["evaluation/cases/deadlines.json", "evaluation/cases/questions.json", "tests/test_eval_cases_deadlines_questions.py"]
+test = "tests/test_eval_cases_deadlines_questions.py"
+needs = ["T0209-01"]
+check = '''
+from evaluation.cases import load_cases
+cases = {x.name: x for x in load_cases()}
+d, q = cases["deadlines"], cases["questions"]
+deadlines = [a.deadline for a in d.action_items]
+assert "Not specified" in deadlines and len(set(deadlines)) >= 3
+assert d.transcript.lower().count("make it") + d.transcript.lower().count("move it to") >= 1
+assert q.transcript.count("?") >= 2 and len(q.open_questions) == 1
+'''
+
+[[tasks]]
+id = "T0209-06"
+title = "Score generated notes against a case"
+why = "An evaluation is only useful with clear numbers: how many expected items were found, with the right owner and deadline, how many false decisions appeared, and how much evidence checks out."
+deliverable = "score_case(case, notes) in evaluation/scoring.py returning the keys in the check, matching action items by keywords (all, case-insensitive) in the task, with tests."
+files = ["evaluation/scoring.py", "tests/test_eval_scoring.py"]
+test = "tests/test_eval_scoring.py"
+context = ["evaluation/cases.py", "meeting_notes/models.py"]
+needs = ["T0209-01"]
+check = '''
+from evaluation.cases import EvalCase
+from evaluation.scoring import score_case
+from meeting_notes.models import MeetingNotes
+case = EvalCase.model_validate({"name": "p", "transcript": "Priya: I'll check the pricing page by Friday.",
+    "decisions": [], "open_questions": [["redesign"]],
+    "action_items": [{"task_keywords": ["pricing", "page"], "owner": "Priya", "deadline": "Friday"}]})
+good = MeetingNotes(action_items=[{"task": "Check the pricing page", "owner": "Priya", "deadline": "Friday", "quote": "I'll check the pricing page by Friday."}],
+                    open_questions=[{"text": "Redesign the website?"}])
+s = score_case(case, good)
+assert s == {"action_items_expected": 1, "action_items_found": 1, "owner_correct": 1, "deadline_correct": 1,
+             "extra_action_items": 0, "decisions_expected": 0, "decisions_found": 0, "false_decisions": 0,
+             "open_questions_expected": 1, "open_questions_found": 1, "quotes_verified": 1, "quotes_total": 1}, s
+bad = MeetingNotes(action_items=[{"task": "Check the pricing page", "owner": "Alex"}], decisions=[{"text": "Redesign the site"}])
+b = score_case(case, bad)
+assert (b["owner_correct"], b["deadline_correct"], b["false_decisions"], b["quotes_total"]) == (0, 0, 1, 0)
+'''
+
+[[tasks]]
+id = "T0209-07"
+title = "Run the whole evaluation and print a table"
+why = "One command should run every case through the real pipeline with a chosen model and print a readable table, so results can be compared across models and days."
+deliverable = "run_eval(client, model, cases) and summary_table(results) in evaluation/run_eval.py, plus a __main__ entry 'python -m evaluation.run_eval --model NAME', with tests using FakeOllamaClient."
+files = ["evaluation/run_eval.py", "tests/test_eval_run.py"]
+test = "tests/test_eval_run.py"
+context = ["evaluation/scoring.py", "evaluation/cases.py", "meeting_notes/pipeline.py"]
+needs = ["T0209-02", "T0209-06", "T0124-02"]
+check = '''
+from evaluation.run_eval import run_eval, summary_table
+from evaluation.cases import load_cases
+from meeting_notes.fake_client import FakeOllamaClient
+cases = [c for c in load_cases() if c.name == "pricing"]
+results = run_eval(FakeOllamaClient(), "fake-model", cases)
+assert results[0]["name"] == "pricing" and results[0]["score"]["owner_correct"] == 1
+table = summary_table(results)
+assert table.splitlines()[0].startswith("| Case |") and "| pricing |" in table
+'''
+
+[[tasks]]
+id = "T0209-R1"
+reserve = true
+title = "Add a long fictional meeting to the evaluation"
+why = "Long meetings stress chunking and merging. A case with many turns and items spread throughout measures that path."
+deliverable = "evaluation/cases/long_meeting.json with at least 60 turns, 4 speakers and 4 expected action items spread across the meeting, with tests."
+files = ["evaluation/cases/long_meeting.json", "tests/test_eval_case_long.py"]
+test = "tests/test_eval_case_long.py"
+needs = ["T0209-01"]
+check = '''
+from evaluation.cases import load_cases
+c = {x.name: x for x in load_cases()}["long_meeting"]
+lines = [l for l in c.transcript.splitlines() if l.strip()]
+assert len(lines) >= 60 and len({l.split(":", 1)[0] for l in lines}) >= 4 and len(c.action_items) >= 4
+'''
+
+[[tasks]]
+id = "T0209-R2"
+reserve = true
+title = "Save evaluation results as JSON"
+why = "Saving each run's scores lets the next run show whether a change helped or hurt."
+deliverable = "save_results(results, path) in evaluation/run_eval.py writing indented JSON with the model name and per-case scores, with tests."
+files = ["evaluation/run_eval.py", "tests/test_eval_save.py"]
+test = "tests/test_eval_save.py"
+needs = ["T0209-07"]
+check = '''
+import json, tempfile, os
+from evaluation.run_eval import save_results
+with tempfile.TemporaryDirectory() as d:
+    p = os.path.join(d, "r.json")
+    save_results([{"name": "pricing", "model": "m", "score": {"owner_correct": 1}}], p)
+    assert json.load(open(p, encoding="utf-8"))[0]["score"]["owner_correct"] == 1
+'''

@@ -1,0 +1,174 @@
+date = "2027-02-04"
+theme = "Export edited notes as Markdown and verify headings, empty sections, Unicode, and multiline text."
+
+[[tasks]]
+id = "T0204-01"
+title = "Export meeting notes as Markdown"
+why = "People share notes by pasting them into chat, email or docs. A fixed Markdown layout keeps exports predictable and readable everywhere."
+deliverable = "notes_to_markdown(notes, title='Meeting notes') in meeting_notes/export_md.py producing exactly the layout in the check, with tests."
+files = ["meeting_notes/export_md.py", "tests/test_export_md_layout.py"]
+test = "tests/test_export_md_layout.py"
+context = ["meeting_notes/models.py"]
+check = '''
+from meeting_notes.export_md import notes_to_markdown
+from meeting_notes.models import MeetingNotes
+n = MeetingNotes(summary="Pricing review.", decisions=[{"text": "Keep the price", "quote": "We keep it."}],
+                 action_items=[{"task": "Check the pricing page", "owner": "Priya", "deadline": "Friday", "quote": "I'll check the pricing page by Friday."}],
+                 open_questions=[{"text": "Redesign the website?"}])
+expected = ("# Meeting notes\n\n## Summary\n\nPricing review.\n\n## Decisions\n\n- Keep the price\n  > We keep it.\n\n"
+            "## Action items\n\n- **Check the pricing page** — Owner: Priya; Deadline: Friday\n  > I'll check the pricing page by Friday.\n\n"
+            "## Open questions\n\n- Redesign the website?\n")
+assert notes_to_markdown(n) == expected, notes_to_markdown(n)
+assert notes_to_markdown(n, title="Pricing sync").startswith("# Pricing sync\n")
+'''
+
+[[tasks]]
+id = "T0204-02"
+title = "Say 'None recorded' for empty sections"
+why = "An empty heading looks like a bug. '_None recorded._' tells the reader the section was checked and is empty."
+deliverable = "notes_to_markdown in meeting_notes/export_md.py writing '_None recorded._' under empty sections, including an empty summary, with tests."
+files = ["meeting_notes/export_md.py", "tests/test_export_md_empty.py"]
+test = "tests/test_export_md_empty.py"
+needs = ["T0204-01"]
+check = '''
+from meeting_notes.export_md import notes_to_markdown
+from meeting_notes.models import MeetingNotes
+md = notes_to_markdown(MeetingNotes())
+assert md.count("_None recorded._") == 4
+assert md == ("# Meeting notes\n\n## Summary\n\n_None recorded._\n\n## Decisions\n\n_None recorded._\n\n"
+              "## Action items\n\n_None recorded._\n\n## Open questions\n\n_None recorded._\n")
+'''
+
+[[tasks]]
+id = "T0204-03"
+title = "Escape Markdown characters in user text"
+why = "A task like '*urgent* fix #2' would turn bold or into a heading when pasted. Escaping keeps exactly what people typed."
+deliverable = "escape_md(text) in meeting_notes/export_md.py escaping \\ ` * _ [ ] | and a leading #, and converting < and > to &lt; and &gt;, applied to all user text in notes_to_markdown, with tests."
+files = ["meeting_notes/export_md.py", "tests/test_export_md_escape.py"]
+test = "tests/test_export_md_escape.py"
+needs = ["T0204-01"]
+check = '''
+from meeting_notes.export_md import escape_md, notes_to_markdown
+from meeting_notes.models import MeetingNotes
+assert escape_md("*urgent* fix") == "\\*urgent\\* fix"
+assert escape_md("#2 priority") == "\\#2 priority"
+assert escape_md("a_b [x](y) | <b>") == "a\\_b \\[x\\](y) \\| &lt;b&gt;"
+assert escape_md("I'll check it.") == "I'll check it."
+md = notes_to_markdown(MeetingNotes(action_items=[{"task": "*urgent* fix", "owner": "Priya"}]))
+assert "- **\\*urgent\\* fix** — Owner: Priya; Deadline: Not specified" in md
+'''
+
+[[tasks]]
+id = "T0204-04"
+title = "Keep multi-line text readable in Markdown"
+why = "Edited summaries can have paragraphs, and long quotes span lines. Continuation lines must stay inside their list item or quote block."
+deliverable = "notes_to_markdown in meeting_notes/export_md.py keeping summary line breaks, indenting continuation lines of list items by two spaces, and prefixing every quote line with '  > ', with tests."
+files = ["meeting_notes/export_md.py", "tests/test_export_md_multiline.py"]
+test = "tests/test_export_md_multiline.py"
+needs = ["T0204-01"]
+check = '''
+from meeting_notes.export_md import notes_to_markdown
+from meeting_notes.models import MeetingNotes
+n = MeetingNotes(summary="First paragraph.\n\nSecond paragraph.",
+                 decisions=[{"text": "Ship v2\nafter QA", "quote": "line one\nline two"}])
+md = notes_to_markdown(n)
+assert "## Summary\n\nFirst paragraph.\n\nSecond paragraph.\n\n" in md
+assert "- Ship v2\n  after QA\n  > line one\n  > line two\n" in md
+'''
+
+[[tasks]]
+id = "T0204-05"
+title = "Name downloaded files safely"
+why = "A file name built from a title like 'Réunion d'équipe' must work on every operating system and still be recognisable."
+deliverable = "markdown_filename(title, day) in meeting_notes/export_md.py returning an ASCII slug plus the ISO date, e.g. 'meeting-notes-2027-02-04.md', with tests."
+files = ["meeting_notes/export_md.py", "tests/test_export_md_filename.py"]
+test = "tests/test_export_md_filename.py"
+check = '''
+import datetime
+from meeting_notes.export_md import markdown_filename
+d = datetime.date(2027, 2, 4)
+assert markdown_filename("Meeting notes", d) == "meeting-notes-2027-02-04.md"
+assert markdown_filename("Réunion d'équipe", d) == "reunion-d-equipe-2027-02-04.md"
+assert markdown_filename("  ***  ", d) == "meeting-notes-2027-02-04.md"
+'''
+
+[[tasks]]
+id = "T0204-06"
+title = "Download the edited notes as Markdown"
+why = "The export must contain what people see after editing, not the original model output."
+deliverable = "A 'Download notes (Markdown)' st.download_button in meeting_notes/ui_edit.py built from st.session_state['notes'] with markdown_filename, plus markdown_download(notes, title, day) returning (text, filename) in meeting_notes/export_md.py, with tests."
+files = ["meeting_notes/export_md.py", "meeting_notes/ui_edit.py", "tests/test_app_download_md.py"]
+test = "tests/test_app_download_md.py"
+needs = ["T0204-01", "T0204-05", "T0202-03"]
+check = '''
+import os, datetime
+from streamlit.testing.v1 import AppTest
+from meeting_notes.export_md import markdown_download
+from meeting_notes.models import MeetingNotes
+text, name = markdown_download(MeetingNotes(summary="Edited."), "Meeting notes", datetime.date(2027, 2, 4))
+assert "Edited." in text and name == "meeting-notes-2027-02-04.md"
+os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
+at = AppTest.from_file(os.path.abspath("app.py"))
+at.session_state["transcript"] = "Alex: hi"
+at.session_state["notes"] = MeetingNotes(summary="Edited.")
+at.run(timeout=60)
+assert not at.exception, at.exception
+assert any(b.proto.label == "Download notes (Markdown)" for b in at.get("download_button"))
+'''
+
+[[tasks]]
+id = "T0204-07"
+title = "Add a meeting title and date to the export"
+why = "Exported notes need context: which meeting and when. A title field and a date picker fill the heading and file name."
+deliverable = "notes_to_markdown(notes, title, day=None) adding '_Date: 4 February 2027_' under the title when day is given, and 'Meeting title' text input plus 'Meeting date' date input in meeting_notes/ui_edit.py, with tests."
+files = ["meeting_notes/export_md.py", "meeting_notes/ui_edit.py", "tests/test_export_md_title_date.py"]
+test = "tests/test_export_md_title_date.py"
+needs = ["T0204-06"]
+check = '''
+import os, datetime
+from streamlit.testing.v1 import AppTest
+from meeting_notes.export_md import notes_to_markdown
+from meeting_notes.models import MeetingNotes
+md = notes_to_markdown(MeetingNotes(), "Pricing sync", datetime.date(2027, 2, 4))
+assert md.startswith("# Pricing sync\n\n_Date: 4 February 2027_\n\n## Summary")
+os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
+at = AppTest.from_file(os.path.abspath("app.py"))
+at.session_state["transcript"] = "Alex: hi"
+at.session_state["notes"] = MeetingNotes(summary="x")
+at.run(timeout=60)
+assert [t for t in at.text_input if t.label == "Meeting title"][0].value == "Meeting notes"
+assert len([d for d in at.date_input if d.label == "Meeting date"]) == 1
+'''
+
+[[tasks]]
+id = "T0204-R1"
+reserve = true
+title = "Note in the export that the notes were generated locally"
+why = "Readers should know the notes came from a local model and were checked by a person, so they treat them as a draft record."
+deliverable = "notes_to_markdown(..., model=None) in meeting_notes/export_md.py ending with '_Generated locally with <model>. Review before sharing._' when model is given, with tests."
+files = ["meeting_notes/export_md.py", "tests/test_export_md_footer.py"]
+test = "tests/test_export_md_footer.py"
+needs = ["T0204-01"]
+check = '''
+from meeting_notes.export_md import notes_to_markdown
+from meeting_notes.models import MeetingNotes
+assert notes_to_markdown(MeetingNotes(), model="qwen2.5:7b").endswith("\n_Generated locally with qwen2.5:7b. Review before sharing._\n")
+assert "Generated locally" not in notes_to_markdown(MeetingNotes())
+'''
+
+[[tasks]]
+id = "T0204-R2"
+reserve = true
+title = "Include proposals that were not decided"
+why = "Readers of the export should also see which ideas were raised but not decided, clearly separated from decisions."
+deliverable = "notes_to_markdown in meeting_notes/export_md.py adding a '## Proposals not decided' section after Decisions when notes.not_decided is not empty, with tests."
+files = ["meeting_notes/export_md.py", "tests/test_export_md_not_decided.py"]
+test = "tests/test_export_md_not_decided.py"
+needs = ["T0204-01"]
+check = '''
+from meeting_notes.export_md import notes_to_markdown
+from meeting_notes.models import MeetingNotes
+md = notes_to_markdown(MeetingNotes(not_decided=[{"text": "Redesign the website", "quote": "Maybe we should redesign the website."}]))
+assert "## Decisions\n\n_None recorded._\n\n## Proposals not decided\n\n- Redesign the website\n  > Maybe we should redesign the website.\n\n## Action items" in md
+assert "Proposals not decided" not in notes_to_markdown(MeetingNotes())
+'''

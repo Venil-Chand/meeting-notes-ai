@@ -1,0 +1,155 @@
+date = "2027-01-31"
+theme = "Identify open questions and detect questions answered later in the meeting."
+
+[[tasks]]
+id = "T0131-01"
+title = "Find the questions asked in a meeting"
+why = "Open questions start as questions people asked. Pulling out each question with its speaker is the base for deciding which remain unresolved."
+deliverable = "find_questions(transcript) in meeting_notes/questions.py returning (speaker, question) pairs for sentences ending in '?', without surrounding quote marks, with tests."
+files = ["meeting_notes/questions.py", "tests/test_questions_find.py"]
+test = "tests/test_questions_find.py"
+context = ["meeting_notes/speakers.py"]
+check = '''
+from meeting_notes.questions import find_questions
+t = 'Alex: Should we move the launch? I think so.\nPriya: "Who owns the budget review?"\nSam: Fine.'
+assert find_questions(t) == [("Alex", "Should we move the launch?"), ("Priya", "Who owns the budget review?")]
+assert find_questions("") == []
+'''
+
+[[tasks]]
+id = "T0131-02"
+title = "Ignore small-talk questions"
+why = "'Can everyone hear me?' is not an open question of the meeting. Filtering common small talk keeps the list meaningful."
+deliverable = "is_small_talk(question) in meeting_notes/questions.py and find_questions skipping small talk (how are you, can everyone hear me, can you hear me, can you see my screen, any questions, ready, shall we start, is everyone here), with tests."
+files = ["meeting_notes/questions.py", "tests/test_questions_small_talk.py"]
+test = "tests/test_questions_small_talk.py"
+needs = ["T0131-01"]
+check = '''
+from meeting_notes.questions import find_questions, is_small_talk
+t = "Alex: Can everyone hear me? How are you all?\nPriya: Any questions? Who owns QA?"
+assert find_questions(t) == [("Priya", "Who owns QA?")]
+assert is_small_talk("Can you see my screen?") and is_small_talk("Ready?")
+assert not is_small_talk("Who owns QA?")
+'''
+
+[[tasks]]
+id = "T0131-03"
+title = "Detect questions answered later in the meeting"
+why = "A question settled five minutes later is not open. An answer is a later turn by someone else that starts with a clear reply, or repeats a key word of the question with a decision word."
+deliverable = "answered_later(question, transcript) in meeting_notes/questions.py: true when a later turn by a different speaker starts with yes, no, yeah, yep, nope, sure or definitely, or contains a key word of the question (4+ letters, not a common word) together with agreed, decided, let's go with, we will or we'll; with tests."
+files = ["meeting_notes/questions.py", "tests/test_questions_answered.py"]
+test = "tests/test_questions_answered.py"
+needs = ["T0131-01"]
+check = '''
+from meeting_notes.questions import answered_later
+t = ("Alex: Should we move the launch?\nPriya: Yes, let's move it to May.\nSam: Who owns the budget review?\n"
+     "Alex: Good point.\nPriya: Which venue do we book?\nSam: We agreed the venue is the library.\nPriya: Can we afford new laptops?")
+assert answered_later("Should we move the launch?", t)
+assert not answered_later("Who owns the budget review?", t)
+assert answered_later("Which venue do we book?", t)
+assert not answered_later("Can we afford new laptops?", t)
+'''
+
+[[tasks]]
+id = "T0131-04"
+title = "List the questions still open at the end"
+why = "The Open questions section should contain exactly what the meeting left unresolved, each with the words that raised it."
+deliverable = "open_questions_in(transcript) in meeting_notes/questions.py returning OpenQuestion items (text and quote = the question) for questions not answered later and not small talk, with tests."
+files = ["meeting_notes/questions.py", "tests/test_questions_open.py"]
+test = "tests/test_questions_open.py"
+context = ["meeting_notes/models.py"]
+needs = ["T0131-02", "T0131-03"]
+check = '''
+from meeting_notes.questions import open_questions_in
+t = "Alex: Can everyone hear me?\nAlex: Should we move the launch?\nPriya: Yes, let's move it to May.\nSam: Who owns the budget review?"
+qs = open_questions_in(t)
+assert [(q.text, q.quote) for q in qs] == [("Who owns the budget review?", "Who owns the budget review?")]
+'''
+
+[[tasks]]
+id = "T0131-05"
+title = "Catch open questions phrased as statements"
+why = "'We still need to figure out who owns QA' and 'Let's decide about the redesign after that' leave something open without a question mark. In the pricing example the redesign must stay open."
+deliverable = "open_questions_in in meeting_notes/questions.py also returning sentences with 'still need to figure out', 'not sure whether', 'unclear', or 'decide about/on ... after/later/next', with tests."
+files = ["meeting_notes/questions.py", "tests/test_questions_implicit.py"]
+test = "tests/test_questions_implicit.py"
+needs = ["T0131-04"]
+check = '''
+from meeting_notes.questions import open_questions_in
+from meeting_notes.samples import get_sample
+t = "Alex: We still need to figure out who owns QA.\nPriya: I'm not sure whether we can afford it.\nSam: Lunch was great."
+assert [q.text for q in open_questions_in(t)] == ["We still need to figure out who owns QA.", "I'm not sure whether we can afford it."]
+assert [q.text for q in open_questions_in(get_sample("Pricing check-in"))] == ["Let's decide about the redesign after that."]
+'''
+
+[[tasks]]
+id = "T0131-06"
+title = "Reconcile the model's open questions with the transcript"
+why = "The model may list a question that was answered later, or miss one that is still open. Dropping answered ones and adding missing ones makes the section match the meeting."
+deliverable = "reconcile_questions(notes, transcript) in meeting_notes/questions.py removing questions whose quote (or text) was answered later and adding rule-found open questions not already present (same normalised text or quote), with tests."
+files = ["meeting_notes/questions.py", "tests/test_questions_reconcile.py"]
+test = "tests/test_questions_reconcile.py"
+context = ["meeting_notes/models.py"]
+needs = ["T0131-05"]
+check = '''
+from meeting_notes.questions import reconcile_questions
+from meeting_notes.models import MeetingNotes
+t = "Alex: Should we move the launch?\nPriya: Yes, let's move it to May.\nSam: Who owns the budget review?"
+n = MeetingNotes(open_questions=[{"text": "Should we move the launch?", "quote": "Should we move the launch?"}])
+out = reconcile_questions(n, t)
+assert [q.text for q in out.open_questions] == ["Who owns the budget review?"]
+again = reconcile_questions(out, t)
+assert [q.text for q in again.open_questions] == ["Who owns the budget review?"]
+'''
+
+[[tasks]]
+id = "T0131-07"
+title = "Reconcile open questions on every generation"
+why = "This makes the core example hold end to end: whatever the model says, the redesign stays an open question and questions answered later disappear."
+deliverable = "clean_notes in meeting_notes/pipeline.py calling reconcile_questions before verify_evidence, with tests through generate_notes and FakeOllamaClient."
+files = ["meeting_notes/pipeline.py", "tests/test_pipeline_questions.py"]
+test = "tests/test_pipeline_questions.py"
+context = ["meeting_notes/questions.py"]
+needs = ["T0131-06", "T0130-07"]
+check = '''
+import json
+from meeting_notes.pipeline import generate_notes
+from meeting_notes.fake_client import FakeOllamaClient
+from meeting_notes.samples import get_sample
+answer = json.dumps({"summary": "Pricing.", "action_items": [{"task": "Check the pricing page", "owner": "Priya", "deadline": "Friday",
+                     "quote": "I'll check the pricing page by Friday."}], "decisions": [], "open_questions": []})
+n = generate_notes(get_sample("Pricing check-in"), FakeOllamaClient(responses=[answer]), "fake-model")
+assert any("redesign" in q.text.lower() for q in n.open_questions)
+assert n.decisions == [] and [(a.owner, a.deadline) for a in n.action_items] == [("Priya", "Friday")]
+'''
+
+[[tasks]]
+id = "T0131-R1"
+reserve = true
+title = "Mark questions deferred to the next meeting"
+why = "'Let's pick this up next week' tells people the question is parked, not forgotten. Labelling it helps planning."
+deliverable = "question_label(question, transcript) in meeting_notes/questions.py returning '(deferred)' when a later turn says next week, next meeting, pick this up later or park it, else '', with tests."
+files = ["meeting_notes/questions.py", "tests/test_questions_deferred.py"]
+test = "tests/test_questions_deferred.py"
+needs = ["T0131-01"]
+check = '''
+from meeting_notes.questions import question_label
+t = "Sam: Who owns the budget review?\nAlex: Let's pick this up next week."
+assert question_label("Who owns the budget review?", t) == "(deferred)"
+assert question_label("Who owns the budget review?", "Sam: Who owns the budget review?") == ""
+'''
+
+[[tasks]]
+id = "T0131-R2"
+reserve = true
+title = "Merge near-identical open questions"
+why = "'Who owns QA?' and 'Who owns QA? ' or 'who owns qa' are one question. Listing both wastes attention."
+deliverable = "dedupe_questions(questions) in meeting_notes/questions.py keeping the first of questions whose normalised text matches, with tests."
+files = ["meeting_notes/questions.py", "tests/test_questions_dedupe.py"]
+test = "tests/test_questions_dedupe.py"
+check = '''
+from meeting_notes.questions import dedupe_questions
+from meeting_notes.models import OpenQuestion
+qs = [OpenQuestion(text="Who owns QA?"), OpenQuestion(text=" who owns  qa? "), OpenQuestion(text="When do we ship?")]
+assert [q.text for q in dedupe_questions(qs)] == ["Who owns QA?", "When do we ship?"]
+'''

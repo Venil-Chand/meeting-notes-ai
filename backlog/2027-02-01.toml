@@ -1,0 +1,170 @@
+date = "2027-02-01"
+theme = "Reconcile duplicate tasks, corrections, reassignment, and withdrawn commitments."
+
+[[tasks]]
+id = "T0201-01"
+title = "Merge duplicate action items"
+why = "Models and rules can both find the same task. Keeping one item per task and owner, and keeping the best deadline and quote from the copies, avoids a cluttered list."
+deliverable = "dedupe_action_items(items) in meeting_notes/reconcile.py: same owner (case-insensitive) and task similarity of at least 0.85 (difflib, lower case, punctuation removed) are duplicates; keep the first, filling its deadline and quote from a duplicate when missing; with tests."
+files = ["meeting_notes/reconcile.py", "tests/test_reconcile_dedupe.py"]
+test = "tests/test_reconcile_dedupe.py"
+context = ["meeting_notes/models.py"]
+check = '''
+from meeting_notes.reconcile import dedupe_action_items
+from meeting_notes.models import ActionItem
+items = [ActionItem(task="Check the pricing page", owner="Priya"),
+         ActionItem(task="Check the pricing page.", owner="priya", deadline="Friday", quote="I'll check the pricing page by Friday."),
+         ActionItem(task="Check the pricing page", owner="Alex"),
+         ActionItem(task="Send the slides", owner="Sam")]
+out = dedupe_action_items(items)
+assert [(a.task, a.owner, a.deadline) for a in out] == [("Check the pricing page", "Priya", "Friday"),
+    ("Check the pricing page", "Alex", "Not specified"), ("Send the slides", "Sam", "Not specified")]
+assert out[0].quote == "I'll check the pricing page by Friday."
+'''
+
+[[tasks]]
+id = "T0201-02"
+title = "Apply corrections made later in the meeting"
+why = "'Sorry, I meant the FAQ page, not the pricing page' changes the task. Keeping the corrected version avoids sending someone to do the wrong thing."
+deliverable = "apply_corrections(items, transcript) in meeting_notes/reconcile.py: for sentences 'I meant (the) A, not (the) B', replace B with A in tasks that contain B (case-insensitive), with tests."
+files = ["meeting_notes/reconcile.py", "tests/test_reconcile_corrections.py"]
+test = "tests/test_reconcile_corrections.py"
+needs = ["T0201-01"]
+check = '''
+from meeting_notes.reconcile import apply_corrections
+from meeting_notes.models import ActionItem
+t = "Priya: I'll check the pricing page by Friday.\nPriya: Sorry, I meant the FAQ page, not the pricing page."
+items = [ActionItem(task="Check the pricing page", owner="Priya", deadline="Friday")]
+assert [a.task for a in apply_corrections(items, t)] == ["Check the FAQ page"]
+assert apply_corrections(items, "Priya: All good.")[0].task == "Check the pricing page"
+'''
+
+[[tasks]]
+id = "T0201-03"
+title = "Follow reassignments"
+why = "'Actually, Sam will take the pricing check instead' moves the task to Sam. Leaving Priya as owner would hand work to the wrong person."
+deliverable = "apply_reassignments(items, transcript) in meeting_notes/reconcile.py: for '<Name> will take (over) (the) X instead' or '<Name> will do (the) X instead', give items sharing a key word (3+ letters, not a common word) with X the owner Name, with tests."
+files = ["meeting_notes/reconcile.py", "tests/test_reconcile_reassign.py"]
+test = "tests/test_reconcile_reassign.py"
+needs = ["T0201-01"]
+check = '''
+from meeting_notes.reconcile import apply_reassignments
+from meeting_notes.models import ActionItem
+t = "Priya: I'll check the pricing page by Friday.\nAlex: Actually, Sam will take the pricing check instead."
+items = [ActionItem(task="Check the pricing page", owner="Priya"), ActionItem(task="Book a room", owner="Priya")]
+assert [(a.task, a.owner) for a in apply_reassignments(items, t)] == [("Check the pricing page", "Sam"), ("Book a room", "Priya")]
+'''
+
+[[tasks]]
+id = "T0201-04"
+title = "Drop commitments that were withdrawn"
+why = "'Never mind the FAQ' or 'No need to book the room after all' cancels a task. Keeping it would create work nobody wants."
+deliverable = "remove_withdrawn(items, transcript) in meeting_notes/reconcile.py: for 'never mind (the) X', 'forget (about) (the) X' or 'no need to X', remove items sharing a key word (3+ letters, not a common word) with X (X ends at a comma, full stop or 'after all'), with tests."
+files = ["meeting_notes/reconcile.py", "tests/test_reconcile_withdrawn.py"]
+test = "tests/test_reconcile_withdrawn.py"
+needs = ["T0201-01"]
+check = '''
+from meeting_notes.reconcile import remove_withdrawn
+from meeting_notes.models import ActionItem
+t = "Sam: I'll update the FAQ.\nAlex: Never mind the FAQ, it's fine.\nPriya: I'll book the room."
+items = [ActionItem(task="Update the FAQ", owner="Sam"), ActionItem(task="Book the room", owner="Priya")]
+assert [a.task for a in remove_withdrawn(items, t)] == ["Book the room"]
+t2 = "Priya: I'll book the room.\nPriya: No need to book the room after all."
+assert remove_withdrawn([ActionItem(task="Book the room", owner="Priya")], t2) == []
+'''
+
+[[tasks]]
+id = "T0201-05"
+title = "Remove repeated decisions and open questions"
+why = "The same decision or question can arrive twice with tiny differences. One copy each keeps the notes readable."
+deliverable = "dedupe_notes(notes) in meeting_notes/reconcile.py removing decisions and open questions whose text matches an earlier one after lower-casing and removing punctuation and extra spaces, with tests."
+files = ["meeting_notes/reconcile.py", "tests/test_reconcile_dedupe_notes.py"]
+test = "tests/test_reconcile_dedupe_notes.py"
+needs = ["T0201-01"]
+check = '''
+from meeting_notes.reconcile import dedupe_notes
+from meeting_notes.models import MeetingNotes
+n = MeetingNotes(decisions=[{"text": "Launch on Tuesday"}, {"text": "launch on tuesday."}, {"text": "Keep the logo"}],
+                 open_questions=[{"text": "Who owns QA?"}, {"text": "who owns  QA"}])
+out = dedupe_notes(n)
+assert [d.text for d in out.decisions] == ["Launch on Tuesday", "Keep the logo"]
+assert [q.text for q in out.open_questions] == ["Who owns QA?"]
+'''
+
+[[tasks]]
+id = "T0201-06"
+title = "Reconcile changes of plan on every generation"
+why = "Corrections, reassignments, withdrawals and duplicates must be handled in a fixed order on every result: correct, reassign, withdraw, then merge."
+deliverable = "reconcile_notes(notes, transcript) in meeting_notes/reconcile.py applying the four steps, called from clean_notes in meeting_notes/pipeline.py before evidence checks, with tests."
+files = ["meeting_notes/reconcile.py", "meeting_notes/pipeline.py", "tests/test_reconcile_pipeline.py"]
+test = "tests/test_reconcile_pipeline.py"
+context = ["meeting_notes/models.py"]
+needs = ["T0201-02", "T0201-03", "T0201-04", "T0201-05", "T0126-04"]
+check = '''
+from meeting_notes.reconcile import reconcile_notes
+from meeting_notes.pipeline import clean_notes
+from meeting_notes.models import MeetingNotes
+t = ("Priya: I'll check the pricing page by Friday.\nPriya: Sorry, I meant the FAQ page, not the pricing page.\n"
+     "Alex: Actually, Sam will take the FAQ check instead.\nSam: I'll book the room.\nAlex: Never mind the room, it's booked.")
+n = MeetingNotes(action_items=[{"task": "Check the pricing page", "owner": "Priya", "deadline": "Friday", "quote": "I'll check the pricing page by Friday."},
+                               {"task": "Book the room", "owner": "Sam", "quote": "I'll book the room."},
+                               {"task": "Check the pricing page", "owner": "Priya", "quote": ""}])
+out = reconcile_notes(n, t)
+assert [(a.task, a.owner, a.deadline) for a in out.action_items] == [("Check the FAQ page", "Sam", "Friday")]
+assert [(a.task, a.owner) for a in clean_notes(n, t).action_items] == [("Check the FAQ page", "Sam")]
+'''
+
+[[tasks]]
+id = "T0201-07"
+title = "Add a fictional sample where plans change mid-meeting"
+why = "A reference meeting with a correction, a reassignment and a withdrawn task lets people see the reconciliation work, and gives the evaluation a hard case."
+deliverable = "A 'Change of plans' sample in meeting_notes/samples.py and its example result in meeting_notes/examples.py, with a test that generate_notes turns the model's first-draft items into the example's final items."
+files = ["meeting_notes/samples.py", "meeting_notes/examples.py", "tests/test_sample_change_of_plans.py"]
+test = "tests/test_sample_change_of_plans.py"
+context = ["meeting_notes/pipeline.py", "meeting_notes/fake_client.py"]
+needs = ["T0201-06", "T0120-02"]
+check = '''
+from meeting_notes.samples import get_sample
+from meeting_notes.examples import example_result, example_problems
+t = get_sample("Change of plans")
+low = t.lower()
+assert "i meant" in low and "instead" in low and ("never mind" in low or "no need to" in low)
+r = example_result("Change of plans")
+assert r["action_items"] and all(a["quote"] in t for a in r["action_items"] if a["quote"])
+assert example_problems() == []
+'''
+
+[[tasks]]
+id = "T0201-R1"
+reserve = true
+title = "Treat 'scratch that' as withdrawing the previous commitment"
+why = "'I'll send the deck. Scratch that.' cancels what the speaker just promised."
+deliverable = "remove_withdrawn in meeting_notes/reconcile.py also removing the item whose quote is the speaker's sentence just before 'scratch that', with tests."
+files = ["meeting_notes/reconcile.py", "tests/test_reconcile_scratch.py"]
+test = "tests/test_reconcile_scratch.py"
+needs = ["T0201-04"]
+check = '''
+from meeting_notes.reconcile import remove_withdrawn
+from meeting_notes.models import ActionItem
+t = "Sam: I'll send the deck. Scratch that.\nPriya: I'll book the room."
+items = [ActionItem(task="Send the deck", owner="Sam", quote="I'll send the deck."), ActionItem(task="Book the room", owner="Priya", quote="I'll book the room.")]
+assert [a.task for a in remove_withdrawn(items, t)] == ["Book the room"]
+'''
+
+[[tasks]]
+id = "T0201-R2"
+reserve = true
+title = "Follow accepted handovers"
+why = "'Sam, can you take the pricing check instead?' answered 'Sure' moves the task to Sam, just like a stated reassignment."
+deliverable = "apply_reassignments in meeting_notes/reconcile.py also handling '<Name>, can you take (the) X instead?' followed by an accepting reply from Name, with tests."
+files = ["meeting_notes/reconcile.py", "tests/test_reconcile_handover.py"]
+test = "tests/test_reconcile_handover.py"
+needs = ["T0201-03"]
+check = '''
+from meeting_notes.reconcile import apply_reassignments
+from meeting_notes.models import ActionItem
+t = "Priya: I'll check the pricing page.\nAlex: Sam, can you take the pricing check instead?\nSam: Sure."
+assert apply_reassignments([ActionItem(task="Check the pricing page", owner="Priya")], t)[0].owner == "Sam"
+t2 = "Priya: I'll check the pricing page.\nAlex: Sam, can you take the pricing check instead?\nSam: Sorry, no time."
+assert apply_reassignments([ActionItem(task="Check the pricing page", owner="Priya")], t2)[0].owner == "Priya"
+'''

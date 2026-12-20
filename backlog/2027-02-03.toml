@@ -1,0 +1,198 @@
+date = "2027-02-03"
+theme = "Support adding or deleting action items and preserve edits across Streamlit reruns."
+
+[[tasks]]
+id = "T0203-01"
+title = "Give every action item a stable ID"
+why = "Streamlit re-runs the page on every click. Widget keys based on list positions shift when an item is added or deleted, which scrambles edits. A stable ID per item fixes that."
+deliverable = "ActionItem.id in meeting_notes/models.py: 8 hex characters from uuid4 by default, kept through model_dump and model_validate, not required in input, with tests."
+files = ["meeting_notes/models.py", "tests/test_models_item_id.py"]
+test = "tests/test_models_item_id.py"
+check = '''
+import re
+from meeting_notes.models import ActionItem, MeetingNotes
+a, b = ActionItem(task="x"), ActionItem(task="x")
+assert a.id != b.id and re.fullmatch(r"[0-9a-f]{8}", a.id)
+assert ActionItem.model_validate(a.model_dump()).id == a.id
+assert ActionItem(task="y", id="abc12345").id == "abc12345"
+n = MeetingNotes.model_validate({"action_items": [{"task": "t"}]})
+assert len(n.action_items[0].id) == 8
+'''
+
+[[tasks]]
+id = "T0203-02"
+title = "Add an action item"
+why = "The model will miss some tasks. People need to add one by hand, starting from sensible defaults."
+deliverable = "add_action_item(notes) in meeting_notes/editing.py returning new MeetingNotes with ActionItem(task='New action item') appended, with tests."
+files = ["meeting_notes/editing.py", "tests/test_editing_add.py"]
+test = "tests/test_editing_add.py"
+needs = ["T0203-01", "T0202-02"]
+check = '''
+from meeting_notes.editing import add_action_item
+from meeting_notes.models import MeetingNotes
+n = MeetingNotes(action_items=[{"task": "a"}])
+m = add_action_item(n)
+assert [a.task for a in m.action_items] == ["a", "New action item"]
+assert (m.action_items[1].owner, m.action_items[1].deadline) == ("Unassigned", "Not specified")
+assert len(n.action_items) == 1
+'''
+
+[[tasks]]
+id = "T0203-03"
+title = "Delete an action item"
+why = "Some generated items are wrong or duplicates. Deleting by ID removes exactly the chosen item."
+deliverable = "delete_action_item(notes, item_id) in meeting_notes/editing.py returning new MeetingNotes without that item (unchanged for an unknown ID), with tests."
+files = ["meeting_notes/editing.py", "tests/test_editing_delete.py"]
+test = "tests/test_editing_delete.py"
+needs = ["T0203-01", "T0202-02"]
+check = '''
+from meeting_notes.editing import delete_action_item
+from meeting_notes.models import MeetingNotes
+n = MeetingNotes(action_items=[{"task": "a", "id": "aaaaaaaa"}, {"task": "b", "id": "bbbbbbbb"}])
+assert [a.task for a in delete_action_item(n, "aaaaaaaa").action_items] == ["b"]
+assert [a.task for a in delete_action_item(n, "zzzzzzzz").action_items] == ["a", "b"]
+assert len(n.action_items) == 2
+'''
+
+[[tasks]]
+id = "T0203-04"
+title = "Add action items from the editor"
+why = "Adding should be one click, and the new item should appear immediately with its own fields."
+deliverable = "An 'Add action item' button in render_editor in meeting_notes/ui_edit.py using add_action_item, with AppTest tests."
+files = ["meeting_notes/ui_edit.py", "tests/test_app_add_item.py"]
+test = "tests/test_app_add_item.py"
+context = ["meeting_notes/editing.py"]
+needs = ["T0203-02", "T0202-06"]
+check = '''
+import os
+from streamlit.testing.v1 import AppTest
+from meeting_notes.models import MeetingNotes
+os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
+at = AppTest.from_file(os.path.abspath("app.py"))
+at.session_state["transcript"] = "Alex: hi"
+at.session_state["notes"] = MeetingNotes(action_items=[{"task": "a"}])
+at.run(timeout=60)
+[b for b in at.button if b.label == "Add action item"][0].click().run()
+assert not at.exception, at.exception
+assert [a.task for a in at.session_state["notes"].action_items] == ["a", "New action item"]
+assert [t for t in at.text_input if t.label == "Task 2"][0].value == "New action item"
+'''
+
+[[tasks]]
+id = "T0203-05"
+title = "Delete action items from the editor"
+why = "Each item needs its own clearly labelled delete button so the right one is removed, including with a keyboard."
+deliverable = "A 'Delete action item n' button per item in render_editor in meeting_notes/ui_edit.py using delete_action_item, with AppTest tests."
+files = ["meeting_notes/ui_edit.py", "tests/test_app_delete_item.py"]
+test = "tests/test_app_delete_item.py"
+context = ["meeting_notes/editing.py"]
+needs = ["T0203-03", "T0202-06"]
+check = '''
+import os
+from streamlit.testing.v1 import AppTest
+from meeting_notes.models import MeetingNotes
+os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
+at = AppTest.from_file(os.path.abspath("app.py"))
+at.session_state["transcript"] = "Alex: hi"
+at.session_state["notes"] = MeetingNotes(action_items=[{"task": "a"}, {"task": "b"}])
+at.run(timeout=60)
+[b for b in at.button if b.label == "Delete action item 1"][0].click().run()
+assert not at.exception, at.exception
+assert [a.task for a in at.session_state["notes"].action_items] == ["b"]
+assert [t.value for t in at.text_input if t.label.startswith("Task ")] == ["b"]
+'''
+
+[[tasks]]
+id = "T0203-06"
+title = "Keep edits when items are added or deleted"
+why = "An edit made to one item must survive adding or deleting another. Keying widgets by item ID instead of position keeps each edit with its item across reruns."
+deliverable = "Widget keys based on ActionItem.id in render_editor in meeting_notes/ui_edit.py, with AppTest tests that edit, add and delete in sequence."
+files = ["meeting_notes/ui_edit.py", "tests/test_app_edits_persist.py"]
+test = "tests/test_app_edits_persist.py"
+needs = ["T0203-04", "T0203-05"]
+check = '''
+import os
+from streamlit.testing.v1 import AppTest
+from meeting_notes.models import MeetingNotes
+os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
+at = AppTest.from_file(os.path.abspath("app.py"))
+at.session_state["transcript"] = "Alex: hi"
+at.session_state["notes"] = MeetingNotes(action_items=[{"task": "a", "id": "aaaaaaaa"}, {"task": "b", "id": "bbbbbbbb"}])
+at.run(timeout=60)
+[t for t in at.text_input if t.label == "Owner 2"][0].input("Priya").run()
+[b for b in at.button if b.label == "Add action item"][0].click().run()
+[b for b in at.button if b.label == "Delete action item 1"][0].click().run()
+assert not at.exception, at.exception
+items = at.session_state["notes"].action_items
+assert [(a.task, a.owner) for a in items] == [("b", "Priya"), ("New action item", "Unassigned")]
+assert [t.value for t in at.text_input if t.label.startswith("Owner ")] == ["Priya", "Unassigned"]
+'''
+
+[[tasks]]
+id = "T0203-07"
+title = "Protect edits from an accidental regeneration"
+why = "Pressing Generate notes again would throw away careful edits. The app should ask for confirmation first."
+deliverable = "app.py: when the notes were edited (st.session_state['edited'] is True), 'Generate notes' shows st.warning and keeps the notes unless the 'Replace my edits' checkbox is ticked; render_editor sets 'edited' on any change; AppTest tests."
+files = ["app.py", "meeting_notes/ui_edit.py", "tests/test_app_regenerate_guard.py"]
+test = "tests/test_app_regenerate_guard.py"
+needs = ["T0203-06"]
+check = '''
+import os
+from streamlit.testing.v1 import AppTest
+from meeting_notes.models import MeetingNotes
+os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
+at = AppTest.from_file(os.path.abspath("app.py"))
+at.session_state["transcript"] = "Priya: I'll check the pricing page by Friday."
+at.session_state["notes"] = MeetingNotes(summary="Draft.")
+at.run(timeout=60)
+[t for t in at.text_area if t.label == "Summary"][0].input("My careful edit.").run()
+[b for b in at.button if b.label == "Generate notes"][0].click().run()
+assert not at.exception, at.exception
+assert at.session_state["notes"].summary == "My careful edit."
+assert any("Replace my edits" in w.value for w in at.warning)
+[c for c in at.checkbox if c.label == "Replace my edits"][0].check().run()
+[b for b in at.button if b.label == "Generate notes"][0].click().run()
+assert at.session_state["notes"].summary != "My careful edit."
+'''
+
+[[tasks]]
+id = "T0203-R1"
+reserve = true
+title = "Undo the last deletion"
+why = "Deleting the wrong item should be easy to reverse within the session."
+deliverable = "An 'Undo delete' button in render_editor in meeting_notes/ui_edit.py restoring the last deleted item at its position (kept in st.session_state['last_deleted']), with AppTest tests."
+files = ["meeting_notes/ui_edit.py", "tests/test_app_undo_delete.py"]
+test = "tests/test_app_undo_delete.py"
+needs = ["T0203-05"]
+check = '''
+import os
+from streamlit.testing.v1 import AppTest
+from meeting_notes.models import MeetingNotes
+os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
+at = AppTest.from_file(os.path.abspath("app.py"))
+at.session_state["transcript"] = "Alex: hi"
+at.session_state["notes"] = MeetingNotes(action_items=[{"task": "a"}, {"task": "b"}])
+at.run(timeout=60)
+[b for b in at.button if b.label == "Delete action item 1"][0].click().run()
+[b for b in at.button if b.label == "Undo delete"][0].click().run()
+assert not at.exception, at.exception
+assert [a.task for a in at.session_state["notes"].action_items] == ["a", "b"]
+'''
+
+[[tasks]]
+id = "T0203-R2"
+reserve = true
+title = "Move an action item up the list"
+why = "Order signals priority. Moving an item up lets people put the most important task first."
+deliverable = "move_action_item(notes, item_id, -1 or +1) in meeting_notes/editing.py returning new MeetingNotes, ignoring moves past either end, with tests."
+files = ["meeting_notes/editing.py", "tests/test_editing_move.py"]
+test = "tests/test_editing_move.py"
+needs = ["T0203-01"]
+check = '''
+from meeting_notes.editing import move_action_item
+from meeting_notes.models import MeetingNotes
+n = MeetingNotes(action_items=[{"task": "a", "id": "aaaaaaaa"}, {"task": "b", "id": "bbbbbbbb"}])
+assert [a.task for a in move_action_item(n, "bbbbbbbb", -1).action_items] == ["b", "a"]
+assert [a.task for a in move_action_item(n, "aaaaaaaa", -1).action_items] == ["a", "b"]
+assert [a.task for a in move_action_item(n, "aaaaaaaa", 1).action_items] == ["b", "a"]
+'''

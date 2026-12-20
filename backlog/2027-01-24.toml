@@ -1,0 +1,189 @@
+date = "2027-01-24"
+theme = "Connect input, local model inference, validation, and rendering. Verify one real end-to-end generation."
+
+[[tasks]]
+id = "T0124-01"
+title = "Write the instructions the model receives"
+why = "The rules in the prompt decide what counts as a decision, an owner or a deadline. Writing them once, next to the transcript wrapper, makes the behaviour reviewable and testable."
+deliverable = "SYSTEM_PROMPT and build_messages(transcript) -> (system, user) in meeting_notes/prompts.py, with tests."
+files = ["meeting_notes/prompts.py", "tests/test_prompts.py"]
+test = "tests/test_prompts.py"
+check = '''
+from meeting_notes.prompts import SYSTEM_PROMPT, build_messages
+for phrase in ("Unassigned", "Not specified", "exact words", "confirmed", "JSON", "next Friday"):
+    assert phrase in SYSTEM_PROMPT, phrase
+system, user = build_messages("Alex: hello")
+assert system == SYSTEM_PROMPT
+assert user.count("<transcript>") == 1 and "Alex: hello" in user and user.rstrip().endswith("</transcript>")
+'''
+
+[[tasks]]
+id = "T0124-02"
+title = "Generate validated notes from a transcript"
+why = "This joins the pieces: build the prompt, ask the chosen model with the output schema, and validate the answer into MeetingNotes. A bad answer becomes one clear GenerationError."
+deliverable = "GenerationError and generate_notes(transcript, client, model) in meeting_notes/pipeline.py, with tests using FakeOllamaClient."
+files = ["meeting_notes/pipeline.py", "tests/test_pipeline_generate.py"]
+test = "tests/test_pipeline_generate.py"
+context = ["meeting_notes/prompts.py", "meeting_notes/parsing.py", "meeting_notes/fake_client.py", "meeting_notes/models.py"]
+needs = ["T0124-01", "T0122-06", "T0123-06"]
+check = '''
+from meeting_notes.pipeline import generate_notes, GenerationError
+from meeting_notes.fake_client import FakeOllamaClient
+from meeting_notes.models import MeetingNotes
+from meeting_notes.samples import get_sample
+client = FakeOllamaClient()
+notes = generate_notes(get_sample("Pricing check-in"), client, "fake-model")
+assert isinstance(notes, MeetingNotes)
+assert [(a.owner, a.deadline) for a in notes.action_items] == [("Priya", "Friday")]
+model, system, user = client.calls[0]
+assert model == "fake-model" and "Priya" in user
+try:
+    generate_notes("Alex: hi", FakeOllamaClient(responses=["this is not json"]), "fake-model")
+except GenerationError as e:
+    assert "could not be read" in str(e)
+else:
+    raise AssertionError("expected GenerationError")
+'''
+
+[[tasks]]
+id = "T0124-03"
+title = "Render validated notes as well as example dictionaries"
+why = "The results view must show real generated notes. Letting results_sections accept a MeetingNotes object keeps one rendering path for examples and model output."
+deliverable = "results_sections in meeting_notes/render.py accepting MeetingNotes or dict, with tests."
+files = ["meeting_notes/render.py", "tests/test_render_models.py"]
+test = "tests/test_render_models.py"
+context = ["meeting_notes/models.py"]
+needs = ["T0120-03", "T0122-03"]
+check = '''
+from meeting_notes.render import results_sections
+from meeting_notes.models import MeetingNotes
+n = MeetingNotes(summary="Pricing.", action_items=[{"task": "Check the pricing page", "owner": "Priya", "deadline": "Friday"}],
+                 open_questions=[{"text": "Redesign?"}])
+s = dict(results_sections(n))
+assert s["Action items"] == ["Check the pricing page — Owner: Priya; Deadline: Friday"]
+assert s["Decisions"] == ["None recorded."] and s["Open questions"] == ["Redesign?"]
+'''
+
+[[tasks]]
+id = "T0124-04"
+title = "Show results with their supporting quotes"
+why = "Each action item, decision and open question should show the words it rests on, so people can judge it at a glance."
+deliverable = "render_results(notes) in meeting_notes/ui_results.py showing a subheader per section, bullet lines and each quote as a caption, with tests using AppTest.from_function."
+files = ["meeting_notes/ui_results.py", "tests/test_ui_results.py"]
+test = "tests/test_ui_results.py"
+context = ["meeting_notes/render.py", "meeting_notes/models.py"]
+needs = ["T0124-03"]
+check = '''
+from streamlit.testing.v1 import AppTest
+def page():
+    from meeting_notes.models import MeetingNotes
+    from meeting_notes.ui_results import render_results
+    render_results(MeetingNotes(summary="Pricing.", action_items=[{"task": "Check the pricing page", "owner": "Priya",
+                   "deadline": "Friday", "quote": "I'll check the pricing page by Friday."}]))
+at = AppTest.from_function(page).run(timeout=60)
+assert not at.exception, at.exception
+assert [h.value for h in at.subheader] == ["Summary", "Decisions", "Action items", "Open questions"]
+assert any("I'll check the pricing page by Friday." in c.value for c in at.caption)
+assert "Priya" in " ".join(m.value for m in at.markdown)
+'''
+
+[[tasks]]
+id = "T0124-05"
+title = "Generate notes from the app"
+why = "This is the first real end-to-end flow in the interface: choose a transcript, press Generate notes, and see validated results from the selected local model."
+deliverable = "A 'Generate notes' button in app.py that calls generate_notes with the sidebar model and timeout, stores session_state['notes'] and shows render_results, with AppTest tests using MEETING_NOTES_FAKE_MODEL=1."
+files = ["app.py", "tests/test_app_generate.py"]
+test = "tests/test_app_generate.py"
+context = ["meeting_notes/pipeline.py", "meeting_notes/ui_results.py", "meeting_notes/ui_sidebar.py", "meeting_notes/ui_input.py", "meeting_notes/clients.py"]
+needs = ["T0124-02", "T0124-04", "T0123-07", "T0121-07"]
+check = '''
+import os
+from streamlit.testing.v1 import AppTest
+from meeting_notes.models import MeetingNotes
+os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
+at = AppTest.from_file(os.path.abspath("app.py")).run(timeout=60)
+[r for r in at.radio if r.label == "Transcript source"][0].set_value("Try a sample").run()
+[b for b in at.button if b.label == "Use this sample"][0].click().run()
+[b for b in at.button if b.label == "Generate notes"][0].click().run()
+assert not at.exception, at.exception
+assert isinstance(at.session_state["notes"], MeetingNotes)
+text = " ".join(m.value for m in at.markdown)
+assert "Priya" in text and "Friday" in text
+'''
+
+[[tasks]]
+id = "T0124-06"
+title = "Verify one real generation with a local model"
+why = "Fakes prove the wiring, but only a real model proves the prompt, schema and parser work together. This integration test runs against the Ollama model named in OLLAMA_MODEL and is skipped when none is set."
+deliverable = "tests/test_integration_generate.py marked @pytest.mark.ollama, generating notes for the pricing sample with OllamaClient(timeout=900)."
+files = ["tests/test_integration_generate.py"]
+context = ["meeting_notes/pipeline.py", "meeting_notes/ollama_client.py", "meeting_notes/samples.py"]
+needs = ["T0124-02"]
+check = '''
+import os, subprocess, sys
+assert os.environ.get("OLLAMA_MODEL"), "this check needs a real local model"
+text = open("tests/test_integration_generate.py", encoding="utf-8").read()
+assert "pytest.mark.ollama" in text and "OLLAMA_MODEL" in text
+p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-m", "ollama",
+                    "tests/test_integration_generate.py"], capture_output=True, text=True, timeout=1800)
+assert p.returncode == 0 and " passed" in p.stdout and "skipped" not in p.stdout, p.stdout[-2000:]
+'''
+
+[[tasks]]
+id = "T0124-07"
+title = "Show model problems as clear messages in the app"
+why = "When the model answer is unreadable or Ollama is down, people need a short explanation and a next step, not a stack trace. Earlier results must stay visible."
+deliverable = "Error handling in app.py around generation: GenerationError and OllamaError shown with st.error, previous notes kept, with AppTest tests (MEETING_NOTES_FAKE_MODEL=broken)."
+files = ["app.py", "tests/test_app_generate_errors.py"]
+test = "tests/test_app_generate_errors.py"
+context = ["meeting_notes/pipeline.py", "meeting_notes/ollama_client.py"]
+needs = ["T0124-05"]
+check = '''
+import os
+from streamlit.testing.v1 import AppTest
+os.environ["MEETING_NOTES_FAKE_MODEL"] = "broken"
+at = AppTest.from_file(os.path.abspath("app.py")).run(timeout=60)
+at.session_state["transcript"] = "Alex: hello there\nPriya: hi"
+at.run()
+[b for b in at.button if b.label == "Generate notes"][0].click().run()
+assert not at.exception, at.exception
+assert at.error and "could not be read" in at.error[0].value
+assert "notes" not in at.session_state or at.session_state["notes"] is None
+'''
+
+[[tasks]]
+id = "T0124-R1"
+reserve = true
+title = "Show how long generation took"
+why = "On a laptop CPU a model can take a minute or more. Showing the time and the model used helps people choose a faster model."
+deliverable = "format_duration(seconds) in meeting_notes/render.py and a caption 'Generated by <model> in <time>' after generation, with tests."
+files = ["meeting_notes/render.py", "tests/test_render_duration.py"]
+test = "tests/test_render_duration.py"
+check = '''
+from meeting_notes.render import format_duration
+assert format_duration(4.26) == "4.3 s"
+assert format_duration(75) == "1 min 15 s"
+assert format_duration(3600) == "60 min 0 s"
+'''
+
+[[tasks]]
+id = "T0124-R2"
+reserve = true
+title = "Reject empty transcripts before calling the model"
+why = "Calling a model with an empty transcript wastes time and returns invented notes. The pipeline should refuse straight away."
+deliverable = "generate_notes in meeting_notes/pipeline.py raising GenerationError for blank transcripts without calling the client, with tests."
+files = ["meeting_notes/pipeline.py", "tests/test_pipeline_empty.py"]
+test = "tests/test_pipeline_empty.py"
+needs = ["T0124-02"]
+check = '''
+from meeting_notes.pipeline import generate_notes, GenerationError
+from meeting_notes.fake_client import FakeOllamaClient
+c = FakeOllamaClient()
+try:
+    generate_notes("   ", c, "fake-model")
+except GenerationError as e:
+    assert "empty" in str(e).lower()
+else:
+    raise AssertionError("expected GenerationError")
+assert c.calls == []
+'''

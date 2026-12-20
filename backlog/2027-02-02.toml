@@ -1,0 +1,212 @@
+date = "2027-02-02"
+theme = "Build editable views for the summary, decisions, action items, and open questions."
+
+[[tasks]]
+id = "T0202-01"
+title = "Convert decisions and questions to and from editable lines"
+why = "Editing a list as one item per line is fast and works with the keyboard. Keeping the original quote for lines that were not changed preserves the evidence."
+deliverable = "lines_to_decisions(text, previous), lines_to_questions(text, previous) and items_to_lines(items) in meeting_notes/editing.py, with tests."
+files = ["meeting_notes/editing.py", "tests/test_editing_lines.py"]
+test = "tests/test_editing_lines.py"
+context = ["meeting_notes/models.py"]
+check = '''
+from meeting_notes.editing import lines_to_decisions, lines_to_questions, items_to_lines
+from meeting_notes.models import Decision
+prev = [Decision(text="Launch on Tuesday", quote="We agreed to launch on Tuesday.")]
+out = lines_to_decisions("Launch on Tuesday\n\n  Keep the logo  \n", prev)
+assert [(d.text, d.quote) for d in out] == [("Launch on Tuesday", "We agreed to launch on Tuesday."), ("Keep the logo", "")]
+assert items_to_lines(out) == "Launch on Tuesday\nKeep the logo"
+assert [q.text for q in lines_to_questions("Who owns QA?\n", [])] == ["Who owns QA?"]
+assert lines_to_decisions("", prev) == []
+'''
+
+[[tasks]]
+id = "T0202-02"
+title = "Update one action item with validation"
+why = "Edits must follow the same rules as generated items: a blank owner becomes Unassigned, a blank deadline becomes Not specified, and a blank task is refused with a clear message."
+deliverable = "update_action_item(notes, index, task, owner, deadline) in meeting_notes/editing.py returning new MeetingNotes (quote kept), raising ValueError 'Task <n> cannot be empty.' (1-based) for a blank task, with tests."
+files = ["meeting_notes/editing.py", "tests/test_editing_update.py"]
+test = "tests/test_editing_update.py"
+context = ["meeting_notes/models.py"]
+needs = ["T0202-01"]
+check = '''
+from meeting_notes.editing import update_action_item
+from meeting_notes.models import MeetingNotes
+n = MeetingNotes(action_items=[{"task": "Check the pricing page", "owner": "Priya", "deadline": "Friday", "quote": "q"}])
+m = update_action_item(n, 0, "Check the FAQ page", "  ", "")
+assert (m.action_items[0].task, m.action_items[0].owner, m.action_items[0].deadline, m.action_items[0].quote) == ("Check the FAQ page", "Unassigned", "Not specified", "q")
+assert n.action_items[0].task == "Check the pricing page"
+try:
+    update_action_item(n, 0, "  ", "Priya", "Friday")
+except ValueError as e:
+    assert str(e) == "Task 1 cannot be empty."
+else:
+    raise AssertionError("expected ValueError")
+'''
+
+[[tasks]]
+id = "T0202-03"
+title = "Edit the summary"
+why = "Generated summaries are drafts. People must be able to correct them before sharing, and the correction must be what gets exported."
+deliverable = "render_editor() in meeting_notes/ui_edit.py with a 'Summary' text area that writes to st.session_state['notes'], shown by app.py under the results when notes exist, with AppTest tests."
+files = ["meeting_notes/ui_edit.py", "app.py", "tests/test_app_edit_summary.py"]
+test = "tests/test_app_edit_summary.py"
+context = ["meeting_notes/models.py", "meeting_notes/editing.py"]
+needs = ["T0202-01", "T0124-05"]
+check = '''
+import os
+from streamlit.testing.v1 import AppTest
+from meeting_notes.models import MeetingNotes
+os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
+at = AppTest.from_file(os.path.abspath("app.py"))
+at.session_state["transcript"] = "Priya: I'll check the pricing page by Friday."
+at.session_state["notes"] = MeetingNotes(summary="Draft summary.")
+at.run(timeout=60)
+box = [t for t in at.text_area if t.label == "Summary"][0]
+assert box.value == "Draft summary."
+box.input("Edited summary.").run()
+assert not at.exception, at.exception
+assert at.session_state["notes"].summary == "Edited summary."
+'''
+
+[[tasks]]
+id = "T0202-04"
+title = "Edit the decisions"
+why = "A decision may be worded badly or missing. Editing one decision per line lets people fix the list quickly."
+deliverable = "A 'Decisions (one per line)' text area in render_editor in meeting_notes/ui_edit.py using lines_to_decisions, with AppTest tests."
+files = ["meeting_notes/ui_edit.py", "tests/test_app_edit_decisions.py"]
+test = "tests/test_app_edit_decisions.py"
+needs = ["T0202-03"]
+check = '''
+import os
+from streamlit.testing.v1 import AppTest
+from meeting_notes.models import MeetingNotes
+os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
+at = AppTest.from_file(os.path.abspath("app.py"))
+at.session_state["transcript"] = "Alex: We agreed to launch on Tuesday."
+at.session_state["notes"] = MeetingNotes(decisions=[{"text": "Launch on Tuesday", "quote": "We agreed to launch on Tuesday."}])
+at.run(timeout=60)
+box = [t for t in at.text_area if t.label == "Decisions (one per line)"][0]
+assert box.value == "Launch on Tuesday"
+box.input("Launch on Tuesday\nKeep the logo").run()
+assert not at.exception, at.exception
+ds = at.session_state["notes"].decisions
+assert [(d.text, d.quote) for d in ds] == [("Launch on Tuesday", "We agreed to launch on Tuesday."), ("Keep the logo", "")]
+'''
+
+[[tasks]]
+id = "T0202-05"
+title = "Edit the open questions"
+why = "People often answer an open question right after the meeting. Removing or rewording it keeps the notes current."
+deliverable = "An 'Open questions (one per line)' text area in render_editor in meeting_notes/ui_edit.py using lines_to_questions, with AppTest tests."
+files = ["meeting_notes/ui_edit.py", "tests/test_app_edit_questions.py"]
+test = "tests/test_app_edit_questions.py"
+needs = ["T0202-03"]
+check = '''
+import os
+from streamlit.testing.v1 import AppTest
+from meeting_notes.models import MeetingNotes
+os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
+at = AppTest.from_file(os.path.abspath("app.py"))
+at.session_state["transcript"] = "Sam: Who owns QA?"
+at.session_state["notes"] = MeetingNotes(open_questions=[{"text": "Who owns QA?", "quote": "Who owns QA?"}])
+at.run(timeout=60)
+box = [t for t in at.text_area if t.label == "Open questions (one per line)"][0]
+box.input("").run()
+assert not at.exception, at.exception
+assert at.session_state["notes"].open_questions == []
+'''
+
+[[tasks]]
+id = "T0202-06"
+title = "Edit each action item's task, owner and deadline"
+why = "Owners and deadlines are the details most often wrong. Separate fields per item, with the quote shown underneath, make corrections precise."
+deliverable = "Text inputs 'Task n', 'Owner n' and 'Deadline n' (1-based) plus the quote as a caption for each action item in render_editor in meeting_notes/ui_edit.py, saved with update_action_item, with AppTest tests."
+files = ["meeting_notes/ui_edit.py", "tests/test_app_edit_action_items.py"]
+test = "tests/test_app_edit_action_items.py"
+context = ["meeting_notes/editing.py"]
+needs = ["T0202-02", "T0202-03"]
+check = '''
+import os
+from streamlit.testing.v1 import AppTest
+from meeting_notes.models import MeetingNotes
+os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
+at = AppTest.from_file(os.path.abspath("app.py"))
+at.session_state["transcript"] = "Priya: I'll check the pricing page by Friday."
+at.session_state["notes"] = MeetingNotes(action_items=[{"task": "Check the pricing page", "owner": "Priya", "deadline": "Friday",
+                                                        "quote": "I'll check the pricing page by Friday."}])
+at.run(timeout=60)
+field = lambda label: [t for t in at.text_input if t.label == label][0]
+assert field("Task 1").value == "Check the pricing page"
+field("Owner 1").input("Sam").run()
+field("Deadline 1").input("Monday").run()
+assert not at.exception, at.exception
+item = at.session_state["notes"].action_items[0]
+assert (item.owner, item.deadline, item.quote) == ("Sam", "Monday", "I'll check the pricing page by Friday.")
+assert any("I'll check the pricing page by Friday." in c.value for c in at.caption)
+'''
+
+[[tasks]]
+id = "T0202-07"
+title = "Refuse empty tasks with a clear message"
+why = "Clearing a task by accident should not silently produce an empty action item. The editor keeps the last valid task and explains what is wrong."
+deliverable = "render_editor in meeting_notes/ui_edit.py showing st.error('Task n cannot be empty.') and keeping the stored task when a task field is cleared, with AppTest tests."
+files = ["meeting_notes/ui_edit.py", "tests/test_app_edit_empty_task.py"]
+test = "tests/test_app_edit_empty_task.py"
+needs = ["T0202-06"]
+check = '''
+import os
+from streamlit.testing.v1 import AppTest
+from meeting_notes.models import MeetingNotes
+os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
+at = AppTest.from_file(os.path.abspath("app.py"))
+at.session_state["transcript"] = "Priya: I'll check the pricing page by Friday."
+at.session_state["notes"] = MeetingNotes(action_items=[{"task": "Check the pricing page", "owner": "Priya"}])
+at.run(timeout=60)
+[t for t in at.text_input if t.label == "Task 1"][0].input("   ").run()
+assert not at.exception, at.exception
+assert any(e.value == "Task 1 cannot be empty." for e in at.error)
+assert at.session_state["notes"].action_items[0].task == "Check the pricing page"
+'''
+
+[[tasks]]
+id = "T0202-R1"
+reserve = true
+title = "Reset edits to the generated notes"
+why = "After heavy editing people sometimes want to start again from what the model produced."
+deliverable = "app.py saving st.session_state['generated_notes'] at generation and a 'Reset to generated notes' button in render_editor restoring it, with AppTest tests."
+files = ["meeting_notes/ui_edit.py", "app.py", "tests/test_app_edit_reset.py"]
+test = "tests/test_app_edit_reset.py"
+needs = ["T0202-03"]
+check = '''
+import os
+from streamlit.testing.v1 import AppTest
+from meeting_notes.models import MeetingNotes
+os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
+at = AppTest.from_file(os.path.abspath("app.py"))
+at.session_state["transcript"] = "Alex: hi"
+at.session_state["notes"] = MeetingNotes(summary="Edited.")
+at.session_state["generated_notes"] = MeetingNotes(summary="Original.")
+at.run(timeout=60)
+[b for b in at.button if b.label == "Reset to generated notes"][0].click().run()
+assert not at.exception, at.exception
+assert at.session_state["notes"].summary == "Original."
+'''
+
+[[tasks]]
+id = "T0202-R2"
+reserve = true
+title = "Count how many fields were edited"
+why = "Knowing that notes were changed since generation helps people decide whether to regenerate or share."
+deliverable = "count_changes(generated, edited) in meeting_notes/editing.py counting changed summary, decision and question lines and action-item fields, with tests."
+files = ["meeting_notes/editing.py", "tests/test_editing_count.py"]
+test = "tests/test_editing_count.py"
+needs = ["T0202-01"]
+check = '''
+from meeting_notes.editing import count_changes
+from meeting_notes.models import MeetingNotes
+a = MeetingNotes(summary="x", action_items=[{"task": "t", "owner": "Priya"}])
+b = MeetingNotes(summary="y", action_items=[{"task": "t", "owner": "Sam", "deadline": "Friday"}])
+assert count_changes(a, a) == 0
+assert count_changes(a, b) == 3
+'''

@@ -1,0 +1,157 @@
+date = "2027-01-29"
+theme = "Handle explicit, relative, revised, conflicting, and missing deadlines."
+
+[[tasks]]
+id = "T0129-01"
+title = "Keep relative deadlines such as Friday as written"
+why = "The deadline must be what the speaker said. 'By Friday' becomes 'Friday', never a guessed calendar date, and a missing deadline reads 'Not specified'."
+deliverable = "normalize_deadline(text) in meeting_notes/deadlines.py, with tests."
+files = ["meeting_notes/deadlines.py", "tests/test_deadlines_normalize.py"]
+test = "tests/test_deadlines_normalize.py"
+check = '''
+from meeting_notes.deadlines import normalize_deadline
+assert normalize_deadline("Friday") == "Friday"
+assert normalize_deadline("by Friday") == "Friday"
+assert normalize_deadline("next Friday") == "next Friday"
+assert normalize_deadline("By next Friday.") == "next Friday"
+assert normalize_deadline("  end   of day ") == "end of day"
+assert normalize_deadline(None) == "Not specified"
+assert normalize_deadline("   ") == "Not specified"
+'''
+
+[[tasks]]
+id = "T0129-02"
+title = "Capitalise day and month names in deadlines"
+why = "Models often write 'next friday'. Capitalising weekdays and months keeps deadlines tidy without changing their meaning."
+deliverable = "normalize_deadline in meeting_notes/deadlines.py capitalising weekday and month names only, with tests."
+files = ["meeting_notes/deadlines.py", "tests/test_deadlines_capitals.py"]
+test = "tests/test_deadlines_capitals.py"
+needs = ["T0129-01"]
+check = '''
+from meeting_notes.deadlines import normalize_deadline
+assert normalize_deadline("next friday") == "next Friday"
+assert normalize_deadline("by monday morning") == "Monday morning"
+assert normalize_deadline("3 march") == "3 March"
+assert normalize_deadline("tomorrow") == "tomorrow"
+'''
+
+[[tasks]]
+id = "T0129-03"
+title = "Recognise explicit calendar dates"
+why = "Only an explicit date ('5 February 2027', '2027-02-05') can safely replace or clarify relative wording. Telling explicit dates apart from relative ones is the first step."
+deliverable = "is_explicit_date(text) in meeting_notes/deadlines.py: true for day plus month name (with or without year), month name plus day, and ISO dates; false otherwise, with tests."
+files = ["meeting_notes/deadlines.py", "tests/test_deadlines_explicit.py"]
+test = "tests/test_deadlines_explicit.py"
+check = '''
+from meeting_notes.deadlines import is_explicit_date
+for t in ("5 February 2027", "February 5, 2027", "3 March", "2027-03-03", "March 3rd"):
+    assert is_explicit_date(t), t
+for t in ("next Friday", "Friday", "March", "end of day", "Not specified", "3/4/2027"):
+    assert not is_explicit_date(t), t
+'''
+
+[[tasks]]
+id = "T0129-04"
+title = "Add the date when the meeting states it"
+why = "'Next Friday, that's 5 February' establishes an unambiguous date. Keeping the speaker's words and adding the stated date gives both meaning and precision."
+deliverable = "resolve_deadline(deadline, transcript) in meeting_notes/deadlines.py returning '<deadline> (<date>)' when the transcript follows the deadline with ', that's', ', which is', ', i.e.' or brackets and an explicit date; otherwise unchanged, with tests."
+files = ["meeting_notes/deadlines.py", "tests/test_deadlines_resolve.py"]
+test = "tests/test_deadlines_resolve.py"
+needs = ["T0129-03"]
+check = '''
+from meeting_notes.deadlines import resolve_deadline
+t = "Priya: I'll send it by next Friday, that's 5 February 2027.\nAlex: Great."
+assert resolve_deadline("next Friday", t) == "next Friday (5 February 2027)"
+assert resolve_deadline("next Friday", "Priya: I'll send it by next Friday (5 February).") == "next Friday (5 February)"
+assert resolve_deadline("next Friday", "Priya: I'll send it by next Friday.") == "next Friday"
+assert resolve_deadline("Not specified", t) == "Not specified"
+'''
+
+[[tasks]]
+id = "T0129-05"
+title = "Follow deadlines that were changed later in the meeting"
+why = "Plans change mid-meeting: 'Can we make it Monday instead?' means the deadline is now Monday. Using the original date would mislead."
+deliverable = "revised_deadline(deadline, transcript) in meeting_notes/deadlines.py returning the new deadline from a 'make it', 'move it to', 'push it to' or 'change it to' phrase in the turn right after the last turn that mentions the deadline, stopping at 'instead', 'please' or punctuation, with tests."
+files = ["meeting_notes/deadlines.py", "tests/test_deadlines_revised.py"]
+test = "tests/test_deadlines_revised.py"
+needs = ["T0129-01"]
+check = '''
+from meeting_notes.deadlines import revised_deadline
+t = "Priya: I'll send it by Friday.\nAlex: Can we make it Monday instead?\nPriya: Sure, Monday works."
+assert revised_deadline("Friday", t) == "Monday"
+assert revised_deadline("Friday", "Priya: I'll send it by Friday.") == "Friday"
+t2 = "Sam: Report by Monday.\nAlex: Let's push it to next Wednesday, please."
+assert revised_deadline("Monday", t2) == "next Wednesday"
+assert revised_deadline("Not specified", t2) == "Not specified"
+t3 = "Priya: Pricing by Friday.\nSam: Slides by Monday.\nAlex: Can we make it Tuesday instead?"
+assert revised_deadline("Friday", t3) == "Friday"
+assert revised_deadline("Monday", t3) == "Tuesday"
+'''
+
+[[tasks]]
+id = "T0129-06"
+title = "Show conflicting deadlines instead of picking one"
+why = "When two people name different deadlines and nobody settles it, choosing one silently is a guess. Showing both, marked as conflicting, lets the team resolve it."
+deliverable = "combine_deadlines(deadlines) in meeting_notes/deadlines.py: ignore 'Not specified' and duplicates (case-insensitive); none gives 'Not specified', one gives it, two or more give 'A or B (conflicting)', with tests."
+files = ["meeting_notes/deadlines.py", "tests/test_deadlines_conflict.py"]
+test = "tests/test_deadlines_conflict.py"
+needs = ["T0129-01"]
+check = '''
+from meeting_notes.deadlines import combine_deadlines
+assert combine_deadlines(["Friday", "Monday"]) == "Friday or Monday (conflicting)"
+assert combine_deadlines(["Friday", "friday", "Not specified"]) == "Friday"
+assert combine_deadlines(["Not specified"]) == "Not specified"
+assert combine_deadlines([]) == "Not specified"
+'''
+
+[[tasks]]
+id = "T0129-07"
+title = "Clean every action item's deadline after generation"
+why = "The deadline rules only matter if the pipeline applies them: normalise, follow later changes, then add a stated date."
+deliverable = "clean_deadlines(notes, transcript) in meeting_notes/deadlines.py applying normalize_deadline, revised_deadline and resolve_deadline, called from clean_notes in meeting_notes/pipeline.py, with tests."
+files = ["meeting_notes/deadlines.py", "meeting_notes/pipeline.py", "tests/test_deadlines_clean.py"]
+test = "tests/test_deadlines_clean.py"
+context = ["meeting_notes/models.py"]
+needs = ["T0129-04", "T0129-05", "T0126-04"]
+check = '''
+from meeting_notes.deadlines import clean_deadlines
+from meeting_notes.pipeline import clean_notes
+from meeting_notes.models import MeetingNotes
+t = "Priya: I'll check the pricing page by Friday.\nSam: I'll send the slides by Monday.\nAlex: Can we make it Tuesday instead?"
+n = MeetingNotes(action_items=[{"task": "Check the pricing page", "owner": "Priya", "deadline": "by friday", "quote": "I'll check the pricing page by Friday."},
+                               {"task": "Send the slides", "owner": "Sam", "deadline": "Monday", "quote": "I'll send the slides by Monday."}])
+assert [a.deadline for a in clean_deadlines(n, t).action_items] == ["Friday", "Tuesday"]
+assert [a.deadline for a in clean_notes(n, t).action_items][:2] == ["Friday", "Tuesday"]
+'''
+
+[[tasks]]
+id = "T0129-R1"
+reserve = true
+title = "Flag vague deadlines"
+why = "'Soon' or 'ASAP' is a deadline nobody can plan around. Flagging these lets the app nudge people to agree a real one."
+deliverable = "is_vague_deadline(text) in meeting_notes/deadlines.py, true for soon, ASAP, later, at some point, when possible, with tests."
+files = ["meeting_notes/deadlines.py", "tests/test_deadlines_vague.py"]
+test = "tests/test_deadlines_vague.py"
+check = '''
+from meeting_notes.deadlines import is_vague_deadline
+for t in ("soon", "ASAP", "later", "at some point", "when possible"):
+    assert is_vague_deadline(t), t
+for t in ("Friday", "next Friday", "Not specified", "5 February"):
+    assert not is_vague_deadline(t), t
+'''
+
+[[tasks]]
+id = "T0129-R2"
+reserve = true
+title = "Remove the deadline from the task text"
+why = "'Check the pricing page by Friday' repeats the deadline that already has its own column. Trimming it keeps tasks short."
+deliverable = "task_without_deadline(task, deadline) in meeting_notes/deadlines.py removing a trailing 'by <deadline>' or '<deadline>' (case-insensitive), with tests."
+files = ["meeting_notes/deadlines.py", "tests/test_deadlines_task_text.py"]
+test = "tests/test_deadlines_task_text.py"
+check = '''
+from meeting_notes.deadlines import task_without_deadline
+assert task_without_deadline("Check the pricing page by Friday", "Friday") == "Check the pricing page"
+assert task_without_deadline("Send slides tomorrow", "tomorrow") == "Send slides"
+assert task_without_deadline("Plan Friday's party", "Friday") == "Plan Friday's party"
+assert task_without_deadline("Book a room", "Not specified") == "Book a room"
+'''

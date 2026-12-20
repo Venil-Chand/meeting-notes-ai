@@ -1,0 +1,156 @@
+date = "2027-02-10"
+theme = "Run the evaluation, fix observed errors, and document the remaining limitations."
+
+[[tasks]]
+id = "T0210-01"
+title = "Take the deadline out of the task text"
+why = "Small models often write 'Check the pricing page by Friday' as the task and leave the deadline empty. Moving 'by Friday' into the deadline field fixes the commonest scoring error."
+deliverable = "split_deadline(task) in meeting_notes/deadlines.py returning (task, deadline) when the task ends with 'by <deadline>' (a weekday, month date, tomorrow, next ..., end of ...), else (task, None), applied in clean_notes in meeting_notes/pipeline.py to items whose deadline is 'Not specified', with tests."
+files = ["meeting_notes/deadlines.py", "meeting_notes/pipeline.py", "tests/test_deadlines_split.py"]
+test = "tests/test_deadlines_split.py"
+needs = ["T0129-07"]
+check = '''
+from meeting_notes.deadlines import split_deadline
+from meeting_notes.pipeline import clean_notes
+from meeting_notes.models import MeetingNotes
+assert split_deadline("Check the pricing page by Friday") == ("Check the pricing page", "Friday")
+assert split_deadline("Send the slides by next Monday") == ("Send the slides", "next Monday")
+assert split_deadline("Book a room") == ("Book a room", None)
+assert split_deadline("Stand by the plan") == ("Stand by the plan", None)
+n = MeetingNotes(action_items=[{"task": "Check the pricing page by Friday", "owner": "Priya", "quote": "I'll check the pricing page by Friday."}])
+out = clean_notes(n, "Priya: I'll check the pricing page by Friday.")
+assert [(a.task, a.deadline) for a in out.action_items] == [("Check the pricing page", "Friday")]
+'''
+
+[[tasks]]
+id = "T0210-02"
+title = "Remove the owner's name from the task text"
+why = "'Priya to check the pricing page' repeats the owner, who already has a column. A clean task reads better in lists and exports."
+deliverable = "clean_task_text(task, owner) in meeting_notes/owners.py removing a leading '<owner> to', '<owner> will' or '<owner>:' (case-insensitive) and capitalising the first letter, applied to every action item in clean_notes in meeting_notes/pipeline.py, with tests."
+files = ["meeting_notes/owners.py", "meeting_notes/pipeline.py", "tests/test_owners_task_text.py"]
+test = "tests/test_owners_task_text.py"
+needs = ["T0128-06"]
+check = '''
+from meeting_notes.owners import clean_task_text
+from meeting_notes.pipeline import clean_notes
+from meeting_notes.models import MeetingNotes
+assert clean_task_text("Priya to check the pricing page", "Priya") == "Check the pricing page"
+assert clean_task_text("priya will send slides", "Priya") == "Send slides"
+assert clean_task_text("Sam: book the room", "Sam") == "Book the room"
+assert clean_task_text("Check with Priya", "Priya") == "Check with Priya"
+n = MeetingNotes(action_items=[{"task": "Priya to check the pricing page", "owner": "Priya"}])
+assert clean_notes(n, "").action_items[0].task == "Check the pricing page"
+'''
+
+[[tasks]]
+id = "T0210-03"
+title = "Ignore speaker labels copied into quotes"
+why = "Models often copy 'Priya: I'll check...' including the speaker label, so the quote fails verification although the words are right."
+deliverable = "strip_speaker_label(quote) in meeting_notes/quotes.py removing a leading 'Name:' label, used by quote_in_transcript, with tests."
+files = ["meeting_notes/quotes.py", "tests/test_quotes_label.py"]
+test = "tests/test_quotes_label.py"
+needs = ["T0130-02"]
+check = '''
+from meeting_notes.quotes import strip_speaker_label, quote_in_transcript
+assert strip_speaker_label("Priya: I'll check it.") == "I'll check it."
+assert strip_speaker_label("Note: 10:30 start") == "10:30 start"
+assert strip_speaker_label("No label here") == "No label here"
+assert quote_in_transcript("Priya: I'll check the pricing page", "Priya: I'll check the pricing page by Friday.")
+'''
+
+[[tasks]]
+id = "T0210-04"
+title = "Move questions listed as decisions to open questions"
+why = "A 'decision' that ends with a question mark was never decided. It belongs in Open questions."
+deliverable = "clean_notes in meeting_notes/pipeline.py moving decisions whose text ends with '?' to open questions (keeping the quote), with tests."
+files = ["meeting_notes/pipeline.py", "tests/test_pipeline_question_decisions.py"]
+test = "tests/test_pipeline_question_decisions.py"
+needs = ["T0126-04"]
+check = '''
+from meeting_notes.pipeline import clean_notes
+from meeting_notes.models import MeetingNotes
+n = MeetingNotes(decisions=[{"text": "Should we hire a designer?", "quote": "Should we hire a designer?"},
+                            {"text": "Decision: launch on Tuesday", "quote": ""}])
+out = clean_notes(n, "Alex: Should we hire a designer?")
+assert all(not d.text.endswith("?") for d in out.decisions)
+assert any(q.text == "Should we hire a designer?" for q in out.open_questions)
+'''
+
+[[tasks]]
+id = "T0210-05"
+title = "Run the evaluation against a real local model"
+why = "The evaluation must run on real inference, not only fakes. This integration test runs every case with the model named in OLLAMA_MODEL, prints the table, and requires the core pricing example to come out right."
+deliverable = "tests/test_integration_eval.py marked @pytest.mark.ollama, running run_eval with OllamaClient(timeout=900) on all cases, printing summary_table, and asserting for the pricing case: owner and deadline correct and no false decisions."
+files = ["tests/test_integration_eval.py"]
+context = ["evaluation/run_eval.py", "evaluation/scoring.py", "meeting_notes/ollama_client.py"]
+needs = ["T0209-07", "T0210-01"]
+check = '''
+import os, subprocess, sys
+assert os.environ.get("OLLAMA_MODEL"), "this check needs a real local model"
+text = open("tests/test_integration_eval.py", encoding="utf-8").read()
+assert "pytest.mark.ollama" in text and "run_eval" in text
+p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-s", "-p", "no:cacheprovider", "-m", "ollama",
+                    "tests/test_integration_eval.py"], capture_output=True, text=True, timeout=3600)
+assert p.returncode == 0 and " passed" in p.stdout and "| pricing |" in p.stdout, p.stdout[-3000:]
+'''
+
+[[tasks]]
+id = "T0210-06"
+title = "Document the known limitations"
+why = "People should know where a small local model and simple rules fall short before trusting the notes, and how to compensate."
+deliverable = "docs/limitations.md with sections on model size and speed, language support, relative dates, long meetings, speaker labels and evidence checks, with tests on its headings."
+files = ["docs/limitations.md", "tests/test_docs_limitations.py"]
+test = "tests/test_docs_limitations.py"
+check = '''
+text = open("docs/limitations.md", encoding="utf-8").read()
+for h in ("# Known limitations", "## Model size and speed", "## Languages", "## Relative dates", "## Long meetings",
+          "## Speaker labels", "## Evidence checks"):
+    assert h in text, h
+assert "English" in text and "next Friday" in text and len(text.split()) >= 250
+'''
+
+[[tasks]]
+id = "T0210-07"
+title = "Document how the evaluation works"
+why = "Others should be able to rerun the evaluation, read the scores and add cases without reading the code."
+deliverable = "docs/evaluation.md explaining the case format, each score, how to run 'python -m evaluation.run_eval --model <name>', and how to add a case, with tests."
+files = ["docs/evaluation.md", "tests/test_docs_evaluation.py"]
+test = "tests/test_docs_evaluation.py"
+check = '''
+text = open("docs/evaluation.md", encoding="utf-8").read()
+for needle in ("# Evaluation", "python -m evaluation.run_eval --model", "evaluation/cases", "owner_correct",
+               "false_decisions", "quotes_verified", "## Adding a case"):
+    assert needle in text, needle
+'''
+
+[[tasks]]
+id = "T0210-R1"
+reserve = true
+title = "Drop placeholder action items"
+why = "Models sometimes output an action item like 'N/A' or 'None' when there are none. These are not tasks."
+deliverable = "clean_notes in meeting_notes/pipeline.py removing action items whose task is N/A, None, -, TBD, nothing or no action items (case-insensitive), with tests."
+files = ["meeting_notes/pipeline.py", "tests/test_pipeline_placeholders.py"]
+test = "tests/test_pipeline_placeholders.py"
+needs = ["T0126-04"]
+check = '''
+from meeting_notes.pipeline import clean_notes
+from meeting_notes.models import MeetingNotes
+n = MeetingNotes(action_items=[{"task": "N/A"}, {"task": "None"}, {"task": "-"}, {"task": "No action items"}, {"task": "Book a room"}])
+assert [a.task for a in clean_notes(n, "").action_items] == ["Book a room"]
+'''
+
+[[tasks]]
+id = "T0210-R2"
+reserve = true
+title = "Shorten long generated summaries"
+why = "When the model ignores the length rule, trimming to five sentences keeps the summary readable."
+deliverable = "clean_notes in meeting_notes/pipeline.py keeping only the first five sentences of the summary, with tests."
+files = ["meeting_notes/pipeline.py", "tests/test_pipeline_summary_length.py"]
+test = "tests/test_pipeline_summary_length.py"
+needs = ["T0126-04"]
+check = '''
+from meeting_notes.pipeline import clean_notes
+from meeting_notes.models import MeetingNotes
+n = MeetingNotes(summary="One. Two. Three. Four. Five. Six. Seven.")
+assert clean_notes(n, "").summary == "One. Two. Three. Four. Five."
+'''

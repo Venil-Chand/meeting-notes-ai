@@ -1,0 +1,167 @@
+date = "2027-01-30"
+theme = "Verify supporting quotes and handle repeated passages, punctuation, and unsupported claims."
+
+[[tasks]]
+id = "T0130-01"
+title = "Normalise text before comparing quotes"
+why = "A quote can be exact yet differ in curly apostrophes, dashes, letter case or line breaks. Normalising both sides first avoids false 'not found' results."
+deliverable = "normalize_for_match(text) in meeting_notes/quotes.py: curly quotes to straight, en and em dashes to '-', whitespace runs to one space, stripped, lower case, with tests."
+files = ["meeting_notes/quotes.py", "tests/test_quotes_normalize.py"]
+test = "tests/test_quotes_normalize.py"
+check = '''
+from meeting_notes.quotes import normalize_for_match
+assert normalize_for_match("  I’ll  “Check”\n—now ") == 'i\'ll "check" -now'
+assert normalize_for_match("A – B") == "a - b"
+assert normalize_for_match("") == ""
+'''
+
+[[tasks]]
+id = "T0130-02"
+title = "Check that a supporting quote appears in the transcript"
+why = "A quote that is not in the transcript means the model invented evidence. Matching after normalisation, and ignoring surrounding quote marks and end punctuation, makes the check strict on words but tolerant on formatting."
+deliverable = "quote_in_transcript(quote, transcript) in meeting_notes/quotes.py, with tests."
+files = ["meeting_notes/quotes.py", "tests/test_quotes_match.py"]
+test = "tests/test_quotes_match.py"
+needs = ["T0130-01"]
+check = '''
+from meeting_notes.quotes import quote_in_transcript
+t = 'Alex: "Maybe we should redesign the website."\nPriya: “I’ll check the pricing page by Friday.”'
+assert quote_in_transcript("I'll check the pricing page by Friday.", t)
+assert quote_in_transcript('"I\'ll check the pricing page by Friday"', t)
+assert quote_in_transcript("i’ll  check the pricing\npage", t)
+assert not quote_in_transcript("I'll redesign the website", t)
+assert not quote_in_transcript("", t) and not quote_in_transcript(" . ", t)
+'''
+
+[[tasks]]
+id = "T0130-03"
+title = "Locate quotes and count repeated passages"
+why = "People repeat themselves, and a quote can occur twice. Knowing the first line it appears on and how often it occurs lets the app point to the right place and note repetition."
+deliverable = "quote_line(quote, transcript) returning the 0-based line of the first occurrence or None, and count_occurrences(quote, transcript), in meeting_notes/quotes.py, with tests."
+files = ["meeting_notes/quotes.py", "tests/test_quotes_locate.py"]
+test = "tests/test_quotes_locate.py"
+needs = ["T0130-02"]
+check = '''
+from meeting_notes.quotes import quote_line, count_occurrences
+t = "Alex: Let's start.\nPriya: We ship on Monday.\nSam: Agreed, we ship on Monday."
+assert quote_line("We ship on Monday.", t) == 1
+assert count_occurrences("we ship on monday", t) == 2
+assert quote_line("Not said", t) is None and count_occurrences("Not said", t) == 0
+'''
+
+[[tasks]]
+id = "T0130-04"
+title = "Find who said a quote"
+why = "The speaker of a quote is strong evidence for the owner of a commitment and for who asked a question."
+deliverable = "quote_speaker(quote, transcript) in meeting_notes/quotes.py returning the speaker of the first turn containing the quote, or None, with tests."
+files = ["meeting_notes/quotes.py", "tests/test_quotes_speaker.py"]
+test = "tests/test_quotes_speaker.py"
+context = ["meeting_notes/speakers.py"]
+needs = ["T0130-02"]
+check = '''
+from meeting_notes.quotes import quote_speaker
+t = 'Alex: "Maybe we should redesign the website."\nPriya: "I\'ll check the pricing page by Friday."'
+assert quote_speaker("I'll check the pricing page", t) == "Priya"
+assert quote_speaker("redesign the website", t) == "Alex"
+assert quote_speaker("nobody said this", t) is None
+'''
+
+[[tasks]]
+id = "T0130-05"
+title = "Accept quotes shortened with an ellipsis"
+why = "Models often shorten long quotes with '...'. Each part must still appear, in order, for the quote to count as real."
+deliverable = "quote_in_transcript in meeting_notes/quotes.py matching quotes containing '...' or '…' by finding each part in order, with tests."
+files = ["meeting_notes/quotes.py", "tests/test_quotes_ellipsis.py"]
+test = "tests/test_quotes_ellipsis.py"
+needs = ["T0130-02"]
+check = '''
+from meeting_notes.quotes import quote_in_transcript
+t = "Priya: I'll check the pricing page and the FAQ by Friday."
+assert quote_in_transcript("I'll check ... by Friday", t)
+assert quote_in_transcript("I'll check the pricing page … Friday.", t)
+assert not quote_in_transcript("by Friday ... I'll check", t)
+assert not quote_in_transcript("I'll check ... by Monday", t)
+'''
+
+[[tasks]]
+id = "T0130-06"
+title = "Remove unsupported decisions and flag unsupported action items"
+why = "A decision without supporting words in the transcript is an unsupported claim and is removed. Action items stay editable, but missing or unfound quotes are flagged so people can check them."
+deliverable = "MeetingNotes.warnings (list of str, default empty) in meeting_notes/models.py and verify_evidence(notes, transcript) in meeting_notes/quotes.py with the exact warning texts in the check, with tests."
+files = ["meeting_notes/models.py", "meeting_notes/quotes.py", "tests/test_quotes_verify.py"]
+test = "tests/test_quotes_verify.py"
+needs = ["T0130-02", "T0122-03"]
+check = '''
+from meeting_notes.quotes import verify_evidence
+from meeting_notes.models import MeetingNotes
+t = 'Alex: "We agreed to launch on Tuesday."\nPriya: "I\'ll check the pricing page by Friday."'
+n = MeetingNotes(decisions=[{"text": "Launch on Tuesday", "quote": "We agreed to launch on Tuesday."},
+                            {"text": "Hire two people", "quote": "We will hire two people."}],
+                 action_items=[{"task": "Check the pricing page", "owner": "Priya", "quote": "I'll check the pricing page by Friday."},
+                               {"task": "Write the press release", "owner": "Alex", "quote": "I'll write the press release."},
+                               {"task": "Book a room", "owner": "Sam", "quote": ""}])
+out = verify_evidence(n, t)
+assert [d.text for d in out.decisions] == ["Launch on Tuesday"]
+assert [a.task for a in out.action_items] == ["Check the pricing page", "Write the press release", "Book a room"]
+assert out.warnings == ["Removed a decision with no support in the transcript: Hire two people",
+                        "Quote not found in the transcript for action item: Write the press release",
+                        "No supporting quote for action item: Book a room"]
+assert MeetingNotes().warnings == []
+'''
+
+[[tasks]]
+id = "T0130-07"
+title = "Verify evidence on every generation"
+why = "Evidence checks must run on every result, after the other cleaning steps, so the warnings describe the notes people actually see."
+deliverable = "clean_notes in meeting_notes/pipeline.py calling verify_evidence as its last step, with tests through generate_notes and FakeOllamaClient."
+files = ["meeting_notes/pipeline.py", "tests/test_pipeline_evidence.py"]
+test = "tests/test_pipeline_evidence.py"
+context = ["meeting_notes/quotes.py"]
+needs = ["T0130-06", "T0126-04"]
+check = '''
+import json
+from meeting_notes.pipeline import generate_notes
+from meeting_notes.fake_client import FakeOllamaClient
+t = "Alex: We agreed to launch on Tuesday.\nPriya: Sounds good."
+answer = json.dumps({"summary": "Launch.", "decisions": [{"text": "Launch on Tuesday", "quote": "We agreed to launch on Tuesday."},
+                                                         {"text": "Double the budget", "quote": "We agreed to double the budget."}]})
+n = generate_notes(t, FakeOllamaClient(responses=[answer]), "fake-model")
+assert [d.text for d in n.decisions] == ["Launch on Tuesday"]
+assert any("Double the budget" in w for w in n.warnings)
+'''
+
+[[tasks]]
+id = "T0130-R1"
+reserve = true
+title = "Repair nearly exact quotes"
+why = "A model may change one small word in a quote. Snapping to the transcript sentence that matches at least 90% keeps real evidence instead of flagging it."
+deliverable = "repair_quote(quote, transcript) in meeting_notes/quotes.py returning the most similar transcript sentence when difflib similarity is at least 0.9 (else None), with tests."
+files = ["meeting_notes/quotes.py", "tests/test_quotes_repair.py"]
+test = "tests/test_quotes_repair.py"
+needs = ["T0130-02"]
+check = '''
+from meeting_notes.quotes import repair_quote
+t = "Priya: I'll check the pricing page by Friday.\nAlex: Great, thanks."
+assert repair_quote("I will check the pricing page by Friday.", t) == "I'll check the pricing page by Friday."
+assert repair_quote("We should hire more people.", t) is None
+'''
+
+[[tasks]]
+id = "T0130-R2"
+reserve = true
+title = "Show evidence warnings with the results"
+why = "Warnings about missing evidence only help if people see them before sharing the notes."
+deliverable = "render_results in meeting_notes/ui_results.py showing each notes.warnings entry with st.warning, with AppTest tests."
+files = ["meeting_notes/ui_results.py", "tests/test_ui_evidence_warnings.py"]
+test = "tests/test_ui_evidence_warnings.py"
+needs = ["T0130-06", "T0124-04"]
+check = '''
+from streamlit.testing.v1 import AppTest
+def page():
+    from meeting_notes.models import MeetingNotes
+    from meeting_notes.ui_results import render_results
+    render_results(MeetingNotes(summary="x", warnings=["No supporting quote for action item: Book a room"]))
+at = AppTest.from_function(page).run(timeout=60)
+assert not at.exception, at.exception
+assert any(w.value == "No supporting quote for action item: Book a room" for w in at.warning)
+'''

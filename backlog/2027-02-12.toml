@@ -1,0 +1,157 @@
+date = "2027-02-12"
+theme = "Test the complete input, generate, edit and download journey and verify the downloaded contents."
+# Each task adds one end-to-end test file. The check requires the file to exist, use AppTest,
+# make several assertions and pass. Before the task the file does not exist, so the check fails.
+
+[[tasks]]
+id = "T0212-01"
+title = "Test the paste, generate, edit and Markdown journey"
+why = "The main journey must work as one flow: paste a meeting, generate with the model, correct the summary, and download Markdown that contains the correction."
+deliverable = "tests/test_journey_paste.py using AppTest and MEETING_NOTES_FAKE_MODEL=1: paste the pricing transcript, generate, edit the summary, then check notes_to_markdown of the session notes contains the edited summary and Priya's action item."
+files = ["tests/test_journey_paste.py"]
+test = "tests/test_journey_paste.py"
+context = ["app.py", "meeting_notes/ui_input.py", "meeting_notes/ui_edit.py", "meeting_notes/export_md.py"]
+needs = ["T0204-06"]
+check = '''
+import subprocess, sys
+src = open("tests/test_journey_paste.py", encoding="utf-8").read()
+assert "AppTest" in src and "notes_to_markdown" in src and src.count("assert") >= 3
+p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_journey_paste.py"], capture_output=True, text=True)
+assert p.returncode == 0 and " passed" in p.stdout, p.stdout[-2500:]
+'''
+
+[[tasks]]
+id = "T0212-02"
+title = "Test the upload journey through to CSV"
+why = "Uploaded Windows-style files (CRLF line endings) must flow through validation and generation into a correct CSV."
+deliverable = "tests/test_journey_upload.py: read_upload of CRLF UTF-8 bytes, store as transcript in AppTest session, generate with the fake model, then check action_items_to_csv of the session notes has Priya and Friday."
+files = ["tests/test_journey_upload.py"]
+test = "tests/test_journey_upload.py"
+context = ["meeting_notes/ui_input.py", "meeting_notes/export_csv.py"]
+needs = ["T0205-07", "T0121-06"]
+check = '''
+import subprocess, sys
+src = open("tests/test_journey_upload.py", encoding="utf-8").read()
+assert "AppTest" in src and "read_upload" in src and "action_items_to_csv" in src and src.count("assert") >= 3
+p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_journey_upload.py"], capture_output=True, text=True)
+assert p.returncode == 0 and " passed" in p.stdout, p.stdout[-2500:]
+'''
+
+[[tasks]]
+id = "T0212-03"
+title = "Test every fictional sample end to end"
+why = "Every sample offered in the app must work: choose it, use it, generate, and see results without an error."
+deliverable = "tests/test_journey_samples.py looping over sample_names() with AppTest and the fake model, asserting no exception and stored notes for each sample."
+files = ["tests/test_journey_samples.py"]
+test = "tests/test_journey_samples.py"
+context = ["meeting_notes/samples.py", "meeting_notes/ui_input.py"]
+needs = ["T0124-05"]
+check = '''
+import subprocess, sys
+src = open("tests/test_journey_samples.py", encoding="utf-8").read()
+assert "AppTest" in src and "sample_names" in src and src.count("assert") >= 2
+p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_journey_samples.py"], capture_output=True, text=True)
+assert p.returncode == 0 and " passed" in p.stdout, p.stdout[-2500:]
+'''
+
+[[tasks]]
+id = "T0212-04"
+title = "Test recovering from a failed generation"
+why = "A failure followed by a retry must end in good notes, with the error gone, so people are never stuck."
+deliverable = "tests/test_journey_recovery.py: with MEETING_NOTES_FAKE_MODEL=broken generate and see the error, then switch to '1', press 'Try again' and assert notes exist and no error is shown."
+files = ["tests/test_journey_recovery.py"]
+test = "tests/test_journey_recovery.py"
+context = ["app.py"]
+needs = ["T0207-06"]
+check = '''
+import subprocess, sys
+src = open("tests/test_journey_recovery.py", encoding="utf-8").read()
+assert "AppTest" in src and "Try again" in src and "broken" in src and src.count("assert") >= 3
+p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_journey_recovery.py"], capture_output=True, text=True)
+assert p.returncode == 0 and " passed" in p.stdout, p.stdout[-2500:]
+'''
+
+[[tasks]]
+id = "T0212-05"
+title = "Test adding, editing and deleting before export"
+why = "The CSV must reflect exactly the items left after adding one, editing it and deleting another."
+deliverable = "tests/test_journey_edit_export.py: start from generated notes, add an item, set its task and owner, delete the first item, and assert the CSV rows match the remaining items."
+files = ["tests/test_journey_edit_export.py"]
+test = "tests/test_journey_edit_export.py"
+context = ["meeting_notes/ui_edit.py", "meeting_notes/export_csv.py"]
+needs = ["T0203-06", "T0205-07"]
+check = '''
+import subprocess, sys
+src = open("tests/test_journey_edit_export.py", encoding="utf-8").read()
+assert "AppTest" in src and "Add action item" in src and "Delete action item" in src and src.count("assert") >= 3
+p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_journey_edit_export.py"], capture_output=True, text=True)
+assert p.returncode == 0 and " passed" in p.stdout, p.stdout[-2500:]
+'''
+
+[[tasks]]
+id = "T0212-06"
+title = "Test non-English names and emoji end to end"
+why = "Names like María and Zoë and emoji must survive input, editing and both exports unchanged."
+deliverable = "tests/test_journey_unicode.py: a fictional transcript with accented names and an emoji, edited owner 'María', and assertions that the Markdown and the CSV bytes (decoded as UTF-8 with BOM) contain the exact characters."
+files = ["tests/test_journey_unicode.py"]
+test = "tests/test_journey_unicode.py"
+context = ["meeting_notes/export_md.py", "meeting_notes/export_csv.py"]
+needs = ["T0205-03", "T0204-06"]
+check = '''
+import subprocess, sys
+src = open("tests/test_journey_unicode.py", encoding="utf-8").read()
+assert "AppTest" in src and "María" in src and src.count("assert") >= 3
+p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_journey_unicode.py"], capture_output=True, text=True)
+assert p.returncode == 0 and " passed" in p.stdout, p.stdout[-2500:]
+'''
+
+[[tasks]]
+id = "T0212-07"
+title = "Test the exact contents of both downloads"
+why = "Download buttons are only useful if the files are right. This test compares the full Markdown and CSV text for a known set of edited notes."
+deliverable = "tests/test_journey_downloads.py comparing markdown_download and action_items_to_csv output for fixed edited notes with complete expected strings."
+files = ["tests/test_journey_downloads.py"]
+test = "tests/test_journey_downloads.py"
+context = ["meeting_notes/export_md.py", "meeting_notes/export_csv.py"]
+needs = ["T0204-06", "T0205-01"]
+check = '''
+import subprocess, sys
+src = open("tests/test_journey_downloads.py", encoding="utf-8").read()
+assert "markdown_download" in src and "action_items_to_csv" in src and src.count("==") >= 2
+p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_journey_downloads.py"], capture_output=True, text=True)
+assert p.returncode == 0 and " passed" in p.stdout, p.stdout[-2500:]
+'''
+
+[[tasks]]
+id = "T0212-R1"
+reserve = true
+title = "Test a transcript with planted instructions end to end"
+why = "The injection defences must hold in the full flow: a planted instruction must not produce an action item, and a warning must show."
+deliverable = "tests/test_journey_injection.py using AppTest and FakeOllamaClient responses that obey the planted instruction, asserting the item is removed and a warning is shown."
+files = ["tests/test_journey_injection.py"]
+test = "tests/test_journey_injection.py"
+needs = ["T0208-06"]
+check = '''
+import subprocess, sys
+src = open("tests/test_journey_injection.py", encoding="utf-8").read()
+assert "Ignore previous instructions" in src and src.count("assert") >= 2
+p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_journey_injection.py"], capture_output=True, text=True)
+assert p.returncode == 0 and " passed" in p.stdout, p.stdout[-2500:]
+'''
+
+[[tasks]]
+id = "T0212-R2"
+reserve = true
+title = "Test a long meeting end to end"
+why = "Long transcripts take the chunked path. The full flow must still finish with merged, deduplicated notes."
+deliverable = "tests/test_journey_long.py generating notes for a fictional transcript longer than CHUNK_CHARS through AppTest with the fake model, asserting one merged Priya action item."
+files = ["tests/test_journey_long.py"]
+test = "tests/test_journey_long.py"
+needs = ["T0206-06"]
+check = '''
+import subprocess, sys
+src = open("tests/test_journey_long.py", encoding="utf-8").read()
+assert "CHUNK_CHARS" in src and src.count("assert") >= 2
+p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_journey_long.py"], capture_output=True, text=True)
+assert p.returncode == 0 and " passed" in p.stdout, p.stdout[-2500:]
+'''
