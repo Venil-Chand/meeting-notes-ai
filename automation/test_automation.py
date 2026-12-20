@@ -153,12 +153,16 @@ def test_backlog_is_consistent():
         data = ops.load_backlog(f)
         assert data["date"] == f.stem and data["theme"]
         main = [t for t in data["tasks"] if not t["reserve"]]
-        assert len(main) == 7 and len(data["tasks"]) >= 9, f.name
+        assert len(main) >= 7 and len(data["tasks"]) >= 9, f.name
         for t in data["tasks"]:
             assert t["id"] not in tasks, t["id"]
             tasks[t["id"]] = t
-            for key in ("title", "why", "deliverable", "files", "check"):
+            assert t.get("objective") or t.get("why"), t["id"]
+            assert t.get("behaviour") or t.get("deliverable"), t["id"]
+            for key in ("title", "files", "check"):
                 assert t.get(key), (t["id"], key)
+            if "objective" in t:  # redesigned format: guidance and size are required
+                assert t["hint"] and t["complexity"] in ("S", "M"), t["id"]
             assert all(ops.ALLOWED.match(p) for p in t["files"] + t["context"]), t["id"]
             if t.get("test"):
                 assert t["test"] in t["files"] and t["test"] not in tests, (t["id"], t["test"], tests.get(t["test"]))

@@ -3,9 +3,11 @@ theme = "Implement pasted input, UTF-8 file upload, fictional samples, and input
 
 [[tasks]]
 id = "T0121-01"
-title = "Decode uploaded transcripts as UTF-8 with clear errors"
-why = "Uploads arrive as bytes. Accepting UTF-8 with or without a byte-order mark, normalising Windows line endings and explaining non-UTF-8 files plainly avoids silent garbling."
-deliverable = "decode_upload(data) in meeting_notes/inputs.py, raising ValueError that mentions UTF-8, with tests."
+title = "Decode uploaded transcripts as UTF-8"
+complexity = "S"
+objective = "Uploads arrive as bytes. Accepting UTF-8 with or without a byte-order mark and normalising Windows line endings avoids garbled text."
+behaviour = "decode_upload(data) in meeting_notes/inputs.py returns text: UTF-8 with an optional BOM, with \\r\\n and \\r turned into \\n; invalid UTF-8 raises ValueError whose message contains 'UTF-8'."
+hint = "text = data.decode('utf-8-sig') inside try/except UnicodeDecodeError -> raise ValueError('This file is not UTF-8 text. Save it as UTF-8 and try again.'); then text.replace('\\r\\n', '\\n').replace('\\r', '\\n')."
 files = ["meeting_notes/inputs.py", "tests/test_inputs_decode.py"]
 test = "tests/test_inputs_decode.py"
 check = '''
@@ -22,57 +24,74 @@ else:
 
 [[tasks]]
 id = "T0121-02"
-title = "Validate a transcript before it is used"
-why = "Empty, oversized or binary input would waste a long model run or fail confusingly. One validation function gives the same clear message whether text was pasted, uploaded or chosen."
-deliverable = "MAX_CHARS = 200_000 and validate_transcript(text) in meeting_notes/inputs.py returning cleaned text, with tests."
+title = "Reject empty transcripts with a clear message"
+complexity = "S"
+objective = "An empty transcript would waste a slow model run. One validation function gives the same clear message for pasted, uploaded or chosen text."
+behaviour = "validate_transcript(text) in meeting_notes/inputs.py returns the text with line endings normalised and outer whitespace stripped; blank text raises ValueError('Paste or upload a transcript first.')."
+hint = "text = text.replace('\\r\\n', '\\n').replace('\\r', '\\n').strip(); if not text: raise ValueError(...). Newlines inside the text are normal and must be kept."
 files = ["meeting_notes/inputs.py", "tests/test_inputs_validate.py"]
 test = "tests/test_inputs_validate.py"
 needs = ["T0121-01"]
 check = '''
-from meeting_notes.inputs import validate_transcript, MAX_CHARS, decode_upload
-assert MAX_CHARS == 200_000
+from meeting_notes.inputs import validate_transcript
 assert validate_transcript("  Alex: Hi\r\nPriya: Hello  \n") == "Alex: Hi\nPriya: Hello"
-def fails(text, word):
+assert validate_transcript("Alex: one\n\nPriya: two") == "Alex: one\n\nPriya: two"
+for bad in ("", "   \n "):
     try:
-        validate_transcript(text)
+        validate_transcript(bad)
     except ValueError as e:
-        assert word in str(e), str(e)
+        assert str(e) == "Paste or upload a transcript first."
     else:
-        raise AssertionError(repr(text[:20]))
-fails("", "transcript")
-fails("   \n ", "transcript")
-fails("A: " + "x" * MAX_CHARS, "200,000")
-fails("Alex: hi\x00there", "binary")
-assert decode_upload(b"A: b") == "A: b"
+        raise AssertionError(repr(bad))
 '''
 
 [[tasks]]
 id = "T0121-03"
 title = "Split a transcript into speaker turns"
-why = "Owners and commitments depend on who said what. Splitting 'Name: words' lines into turns, and joining wrapped lines to the previous turn, gives every later step reliable speaker context."
-deliverable = "split_turns(text) and speaker_names(text) in meeting_notes/speakers.py, with tests."
-files = ["meeting_notes/speakers.py", "tests/test_speakers.py"]
-test = "tests/test_speakers.py"
+complexity = "S"
+objective = "Owners and commitments depend on who said what. Splitting 'Name: words' lines into (speaker, text) pairs is the base for every later step."
+behaviour = "split_turns(text) in meeting_notes/speakers.py returns a list of (speaker, text) tuples, one per non-empty line that has 'Name:' before its first colon; both parts are stripped."
+hint = "For each line: if not line.strip(): continue. speaker, sep, rest = line.partition(':'); if sep and speaker.strip(): append((speaker.strip(), rest.strip())). Return [] for empty text."
+files = ["meeting_notes/speakers.py", "tests/test_speakers_split.py"]
+test = "tests/test_speakers_split.py"
 check = '''
-from meeting_notes.speakers import split_turns, speaker_names
-t = 'Alex: "Maybe we should redesign the website."\nPriya: "I\'ll check the pricing page by Friday."\nand the FAQ too.\n\nAlex: "Let\'s decide about the redesign after that."'
-turns = split_turns(t)
-assert [s for s, _ in turns] == ["Alex", "Priya", "Alex"], turns
-assert turns[1][1] == '"I\'ll check the pricing page by Friday." and the FAQ too.', turns[1]
-assert speaker_names(t) == ["Alex", "Priya"]
-assert split_turns("") == [] and speaker_names("") == []
+from meeting_notes.speakers import split_turns
+t = 'Alex: "Maybe we should redesign the website."\n\nPriya: "I\'ll check the pricing page by Friday."'
+assert split_turns(t) == [("Alex", '"Maybe we should redesign the website."'),
+                          ("Priya", '"I\'ll check the pricing page by Friday."')]
+assert split_turns("") == []
 assert split_turns("Note: 10:30 start")[0] == ("Note", "10:30 start")
 '''
 
 [[tasks]]
 id = "T0121-04"
+title = "Join wrapped lines to the previous speaker's turn"
+complexity = "S"
+objective = "Exports often wrap long sentences onto a new line with no speaker label. Those lines belong to the previous turn, otherwise words go missing."
+behaviour = "In split_turns, a non-empty line without a colon is appended to the previous turn's text with exactly one space between them."
+hint = "Keep turns as a list of [speaker, text] lists. If a line has no ':' and turns is not empty: turns[-1][1] = turns[-1][1] + ' ' + line.strip(). Convert to tuples at the end."
+files = ["meeting_notes/speakers.py", "tests/test_speakers_wrapped.py"]
+test = "tests/test_speakers_wrapped.py"
+needs = ["T0121-03"]
+check = '''
+from meeting_notes.speakers import split_turns
+t = 'Alex: "Maybe we should redesign the website."\nPriya: "I\'ll check the pricing page by Friday."\nand the FAQ too.\n\nAlex: "Let\'s decide about the redesign after that."'
+turns = split_turns(t)
+assert [s for s, _ in turns] == ["Alex", "Priya", "Alex"], turns
+assert turns[1][1] == '"I\'ll check the pricing page by Friday." and the FAQ too.', turns[1]
+'''
+
+[[tasks]]
+id = "T0121-05"
 title = "Summarise what was read from a transcript"
-why = "A line such as '57 words, 3 speakers' confirms the right text was read before a slow model run starts."
-deliverable = "transcript_stats(text) in meeting_notes/inputs.py using split_turns, and describe_transcript(text) returning a sentence, with tests."
+complexity = "S"
+objective = "A line such as '14 words, 3 lines, 2 speakers' confirms the right text was read before a slow model run starts."
+behaviour = "transcript_stats(text) in meeting_notes/inputs.py returns {'words', 'lines', 'speakers'} counting words in turn texts only (not speaker labels), non-empty lines and distinct speakers; describe_transcript(text) returns 'Transcript ready: W words, L lines, S speakers.'."
+hint = "turns = split_turns(text); words = sum(len(t.split()) for _, t in turns); lines = number of non-empty lines; speakers = len({s for s, _ in turns})."
 files = ["meeting_notes/inputs.py", "tests/test_inputs_stats.py"]
 test = "tests/test_inputs_stats.py"
 context = ["meeting_notes/speakers.py"]
-needs = ["T0121-02", "T0121-03"]
+needs = ["T0121-01", "T0121-03"]
 check = '''
 from meeting_notes.inputs import transcript_stats, describe_transcript
 t = "Alex: Maybe we should redesign the website.\nPriya: I'll check the pricing page by Friday.\nAlex: OK."
@@ -82,40 +101,44 @@ assert transcript_stats("") == {"words": 0, "lines": 0, "speakers": 0}
 '''
 
 [[tasks]]
-id = "T0121-05"
-title = "Add an input panel to paste a transcript"
-why = "Pasting is the main way people bring a meeting in. The panel validates the text, stores it for later steps and confirms what was read, or shows the validation message."
-deliverable = "render_input() in meeting_notes/ui_input.py with a 'Transcript source' radio (default 'Try a sample', so the existing sample flow and its example results stay as they are) and the Paste option, called from app.py; tests with AppTest."
+id = "T0121-06"
+title = "Paste a transcript into the app"
+complexity = "M"
+objective = "Pasting is the main way people bring a meeting in. The panel validates the text, stores it for later steps and confirms what was read, or shows the validation message."
+behaviour = "render_input() in meeting_notes/ui_input.py shows a 'Transcript source' radio with options Paste, Upload a file, Try a sample (default 'Try a sample', keeping the existing sample picker). For Paste: a 'Meeting transcript' text area and a 'Use this transcript' button that stores validate_transcript(text) in st.session_state['transcript'] and shows st.success(describe_transcript(...)), or st.error(str(error)). app.py calls render_input()."
+hint = "source = st.radio('Transcript source', ['Paste', 'Upload a file', 'Try a sample'], index=2). Move the existing sample picker into the 'Try a sample' branch so the example results still work. Wrap validation in try/except ValueError."
 files = ["meeting_notes/ui_input.py", "app.py", "tests/test_app_paste.py"]
 test = "tests/test_app_paste.py"
 context = ["meeting_notes/inputs.py"]
-needs = ["T0121-04", "T0120-05"]
+needs = ["T0121-02", "T0121-05", "T0120-07"]
 check = '''
 import os
 from streamlit.testing.v1 import AppTest
 at = AppTest.from_file(os.path.abspath("app.py")).run(timeout=60)
 assert not at.exception, at.exception
 radio = [r for r in at.radio if r.label == "Transcript source"][0]
-assert list(radio.options) == ["Paste", "Upload a file", "Try a sample"]
+assert list(radio.options) == ["Paste", "Upload a file", "Try a sample"] and radio.value == "Try a sample"
 radio.set_value("Paste").run()
 box = [t for t in at.text_area if t.label == "Meeting transcript"][0]
 use = lambda: [b for b in at.button if b.label == "Use this transcript"][0].click().run()
 box.input("   ").run(); use()
-assert at.error and "transcript" in at.error[0].value.lower()
+assert at.error and at.error[0].value == "Paste or upload a transcript first."
 box.input("Alex: Maybe we should redesign the website.\nPriya: I'll check the pricing page by Friday.").run(); use()
 assert at.session_state["transcript"].startswith("Alex: Maybe")
 assert any(s.value.startswith("Transcript ready: ") for s in at.success)
 '''
 
 [[tasks]]
-id = "T0121-06"
-title = "Let people upload a UTF-8 text file"
-why = "Many meeting tools export transcripts as text files. Uploading avoids copy-paste mistakes, and the same validation applies."
-deliverable = "The 'Upload a file' option in meeting_notes/ui_input.py (st.file_uploader for .txt) plus read_upload(file) using decode_upload and validate_transcript, with tests."
+id = "T0121-07"
+title = "Upload a UTF-8 text file"
+complexity = "M"
+objective = "Many meeting tools export transcripts as text files. Uploading avoids copy-paste mistakes, and the same validation applies."
+behaviour = "read_upload(file) in meeting_notes/ui_input.py returns validate_transcript(decode_upload(file.getvalue())); the 'Upload a file' option shows st.file_uploader('Upload a UTF-8 .txt file', type=['txt']) and stores an uploaded file's text as the transcript."
+hint = "uploaded = st.file_uploader(...); if uploaded is not None: try: st.session_state['transcript'] = read_upload(uploaded) ... except ValueError as e: st.error(str(e))."
 files = ["meeting_notes/ui_input.py", "tests/test_app_upload.py"]
 test = "tests/test_app_upload.py"
 context = ["meeting_notes/inputs.py"]
-needs = ["T0121-05"]
+needs = ["T0121-06"]
 check = '''
 import os
 from streamlit.testing.v1 import AppTest
@@ -138,55 +161,122 @@ assert len(up) == 1 and up[0].proto.label == "Upload a UTF-8 .txt file"
 '''
 
 [[tasks]]
-id = "T0121-07"
+id = "T0121-08"
 title = "Use a fictional sample as the transcript"
-why = "Trying a sample should feed the same pipeline as a pasted meeting, so people can test the whole flow without real data."
-deliverable = "The 'Try a sample' option in meeting_notes/ui_input.py with the 'Sample transcript' select box and a 'Use this sample' button that stores the sample as the transcript, with tests."
+complexity = "M"
+objective = "Trying a sample should feed the same pipeline as a pasted meeting, so people can test the whole flow without real data."
+behaviour = "In the 'Try a sample' option a 'Use this sample' button stores the chosen sample (stripped) in st.session_state['transcript'] and shows the 'Transcript ready:' success message; the 'Show example results' button keeps working."
+hint = "if st.button('Use this sample'): text = validate_transcript(get_sample(name)); st.session_state['transcript'] = text; st.success(describe_transcript(text))."
 files = ["meeting_notes/ui_input.py", "tests/test_app_sample_input.py"]
 test = "tests/test_app_sample_input.py"
-context = ["meeting_notes/samples.py", "app.py"]
-needs = ["T0121-05"]
+context = ["meeting_notes/samples.py", "meeting_notes/inputs.py", "app.py"]
+needs = ["T0121-06"]
 check = '''
 import os
 from streamlit.testing.v1 import AppTest
-from meeting_notes.samples import get_sample
+from meeting_notes.samples import SAMPLES
 at = AppTest.from_file(os.path.abspath("app.py")).run(timeout=60)
 [r for r in at.radio if r.label == "Transcript source"][0].set_value("Try a sample").run()
 [s for s in at.selectbox if s.label == "Sample transcript"][0].set_value("Pricing check-in").run()
 [b for b in at.button if b.label == "Use this sample"][0].click().run()
 assert not at.exception, at.exception
-assert at.session_state["transcript"] == get_sample("Pricing check-in").strip()
+assert at.session_state["transcript"] == SAMPLES["Pricing check-in"].strip()
 assert any(s.value.startswith("Transcript ready: ") for s in at.success)
 '''
 
 [[tasks]]
 id = "T0121-R1"
 reserve = true
+title = "Limit transcripts to 200,000 characters"
+complexity = "S"
+objective = "Very long input would take hours on a laptop. A clear limit with the number in the message tells people what to do."
+behaviour = "MAX_CHARS = 200_000 in meeting_notes/inputs.py; validate_transcript raises ValueError containing '200,000' for longer text."
+hint = "if len(text) > MAX_CHARS: raise ValueError(f'Transcripts are limited to {MAX_CHARS:,} characters.')."
+files = ["meeting_notes/inputs.py", "tests/test_inputs_limit.py"]
+test = "tests/test_inputs_limit.py"
+needs = ["T0121-02"]
+check = '''
+from meeting_notes.inputs import validate_transcript, MAX_CHARS
+assert MAX_CHARS == 200_000
+assert validate_transcript("A: " + "x" * 100).startswith("A: ")
+try:
+    validate_transcript("A: " + "x" * MAX_CHARS)
+except ValueError as e:
+    assert "200,000" in str(e)
+else:
+    raise AssertionError("too long")
+'''
+
+[[tasks]]
+id = "T0121-R2"
+reserve = true
+title = "Reject binary files pasted or uploaded by mistake"
+complexity = "S"
+objective = "A NUL character means the input is a binary file, not a transcript. Saying so is better than sending garbage to the model."
+behaviour = "validate_transcript raises ValueError containing 'binary' when the text contains '\\x00'; ordinary newlines and tabs are fine."
+hint = "if '\\x00' in text: raise ValueError('This looks like a binary file, not a text transcript.'). Do not reject other characters."
+files = ["meeting_notes/inputs.py", "tests/test_inputs_binary.py"]
+test = "tests/test_inputs_binary.py"
+needs = ["T0121-02"]
+check = '''
+from meeting_notes.inputs import validate_transcript
+assert validate_transcript("Alex: hi\tthere\nPriya: ok") == "Alex: hi\tthere\nPriya: ok"
+try:
+    validate_transcript("Alex: hi\x00there")
+except ValueError as e:
+    assert "binary" in str(e)
+else:
+    raise AssertionError("NUL must be rejected")
+'''
+
+[[tasks]]
+id = "T0121-R3"
+reserve = true
+title = "List the speakers in order of first appearance"
+complexity = "S"
+objective = "Owner matching and participant lists need each speaker once, in the order they first spoke."
+behaviour = "speaker_names(text) in meeting_notes/speakers.py returns distinct speakers from split_turns in first-appearance order."
+hint = "Use dict.fromkeys(s for s, _ in split_turns(text)) to keep order and remove duplicates, then list()."
+files = ["meeting_notes/speakers.py", "tests/test_speakers_names.py"]
+test = "tests/test_speakers_names.py"
+needs = ["T0121-03"]
+check = '''
+from meeting_notes.speakers import speaker_names
+assert speaker_names("Alex: a\nPriya: b\nAlex: c") == ["Alex", "Priya"]
+assert speaker_names("") == []
+'''
+
+[[tasks]]
+id = "T0121-R4"
+reserve = true
+title = "Recognise speaker labels with roles and capitals"
+complexity = "S"
+objective = "Exports often write 'ALEX:' or 'Priya (Finance):'. Normalising labels keeps one person from appearing as two speakers."
+behaviour = "clean_speaker(label) in meeting_notes/speakers.py removes a trailing '(role)', strips spaces and turns an all-capitals name into title case; split_turns uses it."
+hint = "label = re.sub(r'\\s*\\(.*?\\)\\s*$', '', label).strip(); if label.isupper(): label = label.title(). Leave mixed-case names such as 'Dr. Lee' unchanged."
+files = ["meeting_notes/speakers.py", "tests/test_speakers_clean.py"]
+test = "tests/test_speakers_clean.py"
+needs = ["T0121-03"]
+check = '''
+from meeting_notes.speakers import clean_speaker, split_turns
+assert clean_speaker("ALEX") == "Alex" and clean_speaker("Priya (Finance)") == "Priya" and clean_speaker("  Dr. Lee ") == "Dr. Lee"
+assert [s for s, _ in split_turns("ALEX: hi\nPriya (Finance): yes")] == ["Alex", "Priya"]
+'''
+
+[[tasks]]
+id = "T0121-R5"
+reserve = true
 title = "Show a short preview of long transcripts"
-why = "A long transcript filling the screen hides the controls. A short preview with a character count keeps the page usable."
-deliverable = "preview(text, limit=300) in meeting_notes/inputs.py, cutting at a word boundary and appending the remaining character count, with tests."
+complexity = "S"
+objective = "A long transcript filling the screen hides the controls. A short preview with a character count keeps the page usable."
+behaviour = "preview(text, limit=300) in meeting_notes/inputs.py returns text unchanged when short; otherwise the first part cut at a word boundary within limit, followed by ' (N more characters)'."
+hint = "cut = text[:limit].rsplit(' ', 1)[0]; return f'{cut} ({len(text) - len(cut)} more characters)'."
 files = ["meeting_notes/inputs.py", "tests/test_inputs_preview.py"]
 test = "tests/test_inputs_preview.py"
 check = '''
 from meeting_notes.inputs import preview
 assert preview("short text") == "short text"
 p = preview("word " * 200, limit=50)
-assert len(p.split(" (")[0]) <= 50 and p.endswith("more characters)") and not p.split(" (")[0].endswith("wor")
-'''
-
-[[tasks]]
-id = "T0121-R2"
-reserve = true
-title = "Recognise speaker labels with roles and odd capitalisation"
-why = "Exports often write 'ALEX:' or 'Priya (Finance):'. Normalising these keeps one person from appearing as two speakers."
-deliverable = "clean_speaker(label) in meeting_notes/speakers.py, used by split_turns, with tests."
-files = ["meeting_notes/speakers.py", "tests/test_speakers_clean.py"]
-test = "tests/test_speakers_clean.py"
-needs = ["T0121-03"]
-check = '''
-from meeting_notes.speakers import clean_speaker, speaker_names
-assert clean_speaker("ALEX") == "Alex"
-assert clean_speaker("Priya (Finance)") == "Priya"
-assert clean_speaker("  Dr. Lee ") == "Dr. Lee"
-assert speaker_names("ALEX: hi\nAlex: again\nPriya (Finance): yes") == ["Alex", "Priya"]
+head = p.split(" (")[0]
+assert len(head) <= 50 and p.endswith("more characters)") and not head.endswith("wor")
 '''

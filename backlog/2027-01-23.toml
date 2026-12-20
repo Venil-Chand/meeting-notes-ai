@@ -3,43 +3,62 @@ theme = "Implement the Ollama client, installed-model selection, timeouts, and c
 
 [[tasks]]
 id = "T0123-01"
-title = "List the models installed in the local Ollama server"
-why = "People can only use models they have pulled. Asking Ollama for its installed models lets the app offer a real choice instead of a typed name that may not exist."
-deliverable = "OllamaClient(base_url, timeout, session) with list_models() in meeting_notes/ollama_client.py, using session.get(url, timeout=...), with tests that use a fake session."
-files = ["meeting_notes/ollama_client.py", "tests/test_ollama_list_models.py"]
-test = "tests/test_ollama_list_models.py"
+title = "Create the Ollama client with a clean base address"
+complexity = "S"
+objective = "All model calls go through one small client. It must default to the local Ollama address and accept a session so tests never touch the network."
+behaviour = "meeting_notes/ollama_client.py defines DEFAULT_URL = 'http://127.0.0.1:11434' and OllamaClient(base_url=DEFAULT_URL, timeout=120, session=None) storing base_url without a trailing slash, timeout, and session (a new requests.Session() when None)."
+hint = "self.base_url = base_url.rstrip('/'); self.session = session or requests.Session()."
+files = ["meeting_notes/ollama_client.py", "tests/test_ollama_client_init.py"]
+test = "tests/test_ollama_client_init.py"
 check = '''
 from meeting_notes.ollama_client import OllamaClient, DEFAULT_URL
+assert DEFAULT_URL == "http://127.0.0.1:11434"
+c = OllamaClient("http://localhost:11434/", timeout=7, session="fake")
+assert (c.base_url, c.timeout, c.session) == ("http://localhost:11434", 7, "fake")
+d = OllamaClient()
+assert d.base_url == DEFAULT_URL and d.timeout == 120 and d.session is not None
+'''
+
+[[tasks]]
+id = "T0123-02"
+title = "List the models installed in Ollama"
+complexity = "S"
+objective = "People can only use models they have pulled. Asking Ollama for its installed models lets the app offer a real choice."
+behaviour = "OllamaClient.list_models() calls session.get(base_url + '/api/tags', timeout=self.timeout), raises for HTTP errors and returns the sorted model names."
+hint = "r = self.session.get(f'{self.base_url}/api/tags', timeout=self.timeout); r.raise_for_status(); return sorted(m['name'] for m in r.json().get('models', []))."
+files = ["meeting_notes/ollama_client.py", "tests/test_ollama_list_models.py"]
+test = "tests/test_ollama_list_models.py"
+needs = ["T0123-01"]
+check = '''
+from meeting_notes.ollama_client import OllamaClient
 class Resp:
     status_code = 200
-    def json(self): return {"models": [{"name": "qwen2.5:7b"}, {"name": "llama3.2:3b"}]}
+    def json(self): return {"models": [{"name": "qwen2.5:7b"}, {"name": "gemma4:e4b"}]}
     def raise_for_status(self): pass
 class Session:
     def __init__(self): self.calls = []
     def get(self, url, **kw): self.calls.append((url, kw)); return Resp()
 s = Session()
-assert DEFAULT_URL == "http://127.0.0.1:11434"
-c = OllamaClient(session=s, timeout=7)
-assert c.list_models() == ["llama3.2:3b", "qwen2.5:7b"]
-assert s.calls[0][0] == "http://127.0.0.1:11434/api/tags" and s.calls[0][1].get("timeout") == 7
-assert OllamaClient("http://localhost:11434/", session=s).base_url == "http://localhost:11434"
+assert OllamaClient(session=s, timeout=7).list_models() == ["gemma4:e4b", "qwen2.5:7b"]
+assert s.calls[0] == ("http://127.0.0.1:11434/api/tags", {"timeout": 7})
 '''
 
 [[tasks]]
-id = "T0123-02"
+id = "T0123-03"
 title = "Explain clearly when Ollama is not running or too slow"
-why = "The most common failure is that Ollama is not started. A specific error that names the address, and a separate timeout error, let the app tell people exactly what to do."
-deliverable = "OllamaError, OllamaUnavailable and OllamaTimeout in meeting_notes/ollama_client.py, raised by list_models for connection errors and timeouts, with tests."
+complexity = "S"
+objective = "The most common failure is that Ollama is not started. Specific errors that name the address let the app say exactly what to do."
+behaviour = "OllamaError(Exception), OllamaUnavailable(OllamaError) and OllamaTimeout(OllamaError) in meeting_notes/ollama_client.py; list_models raises OllamaUnavailable (message mentions 'Ollama' and the base URL) on requests.ConnectionError and OllamaTimeout (message mentions 'seconds') on requests.Timeout."
+hint = "Wrap the request in try/except requests.Timeout first (it is a subclass of ConnectionError in some versions), then requests.ConnectionError. Use raise ... from e."
 files = ["meeting_notes/ollama_client.py", "tests/test_ollama_errors.py"]
 test = "tests/test_ollama_errors.py"
-needs = ["T0123-01"]
+needs = ["T0123-02"]
 check = '''
 import requests
 from meeting_notes.ollama_client import OllamaClient, OllamaError, OllamaUnavailable, OllamaTimeout
 class Session:
     def __init__(self, exc): self.exc = exc
     def get(self, url, **kw): raise self.exc
-    def post(self, url, **kw): raise self.exc
 assert issubclass(OllamaUnavailable, OllamaError) and issubclass(OllamaTimeout, OllamaError)
 try:
     OllamaClient("http://127.0.0.1:9", session=Session(requests.ConnectionError("refused"))).list_models()
@@ -56,10 +75,12 @@ else:
 '''
 
 [[tasks]]
-id = "T0123-03"
+id = "T0123-04"
 title = "Ask a model for a JSON answer"
-why = "Generation is one chat request with the system rules, the transcript and an output schema. Keeping the request in one tested method makes the temperature, streaming and format settings explicit."
-deliverable = "OllamaClient.chat_json(model, system, user, schema=None) in meeting_notes/ollama_client.py posting to /api/chat with stream False, format (schema or 'json') and temperature 0, returning the message text, with tests."
+complexity = "S"
+objective = "Generation is one chat request with the rules, the transcript and an output format. One tested method makes temperature, streaming and format explicit."
+behaviour = "OllamaClient.chat_json(model, system, user, schema=None) posts to base_url + '/api/chat' with json={'model', 'messages': [system, user], 'stream': False, 'format': schema or 'json', 'options': {'temperature': 0}} and timeout=self.timeout, and returns response.json()['message']['content']."
+hint = "messages = [{'role': 'system', 'content': system}, {'role': 'user', 'content': user}]. Call self.session.post(url, json=body, timeout=self.timeout); raise_for_status() before reading the JSON."
 files = ["meeting_notes/ollama_client.py", "tests/test_ollama_chat_json.py"]
 test = "tests/test_ollama_chat_json.py"
 needs = ["T0123-01"]
@@ -73,12 +94,11 @@ class Session:
     def __init__(self): self.calls = []
     def post(self, url, **kw): self.calls.append((url, kw)); return Resp()
 s = Session()
-out = OllamaClient(session=s, timeout=30).chat_json("qwen2.5:7b", "rules", "transcript", schema={"type": "object"})
-assert out == '{"summary": "ok"}'
+assert OllamaClient(session=s, timeout=30).chat_json("gemma4:e4b", "rules", "transcript", schema={"type": "object"}) == '{"summary": "ok"}'
 url, kw = s.calls[0]
 body = kw["json"]
 assert url == "http://127.0.0.1:11434/api/chat" and kw["timeout"] == 30
-assert body["model"] == "qwen2.5:7b" and body["stream"] is False
+assert body["model"] == "gemma4:e4b" and body["stream"] is False
 assert body["messages"] == [{"role": "system", "content": "rules"}, {"role": "user", "content": "transcript"}]
 assert body["format"] == {"type": "object"} and body["options"]["temperature"] == 0
 OllamaClient(session=s).chat_json("m", "s", "u")
@@ -86,13 +106,15 @@ assert s.calls[1][1]["json"]["format"] == "json"
 '''
 
 [[tasks]]
-id = "T0123-04"
+id = "T0123-05"
 title = "Tell people how to install a missing model"
-why = "Choosing a model that is not pulled gives a bare 404 from Ollama. Turning it into 'run ollama pull <model>' gives the exact fix."
-deliverable = "ModelNotFound(OllamaError) in meeting_notes/ollama_client.py, raised by chat_json on HTTP 404, plus OllamaUnavailable/OllamaTimeout handling in chat_json, with tests."
+complexity = "S"
+objective = "Choosing a model that is not pulled gives a bare 404. Turning it into 'ollama pull <model>' gives the exact fix."
+behaviour = "ModelNotFound(OllamaError) in meeting_notes/ollama_client.py; chat_json raises it with a message containing 'ollama pull <model>' when the response status is 404, and OllamaUnavailable on connection errors."
+hint = "After session.post: if r.status_code == 404: raise ModelNotFound(f'Model {model} is not installed. Run: ollama pull {model}'). Catch requests.ConnectionError around the post like list_models does."
 files = ["meeting_notes/ollama_client.py", "tests/test_ollama_model_missing.py"]
 test = "tests/test_ollama_model_missing.py"
-needs = ["T0123-02", "T0123-03"]
+needs = ["T0123-03", "T0123-04"]
 check = '''
 import requests
 from meeting_notes.ollama_client import OllamaClient, ModelNotFound, OllamaError, OllamaUnavailable
@@ -120,64 +142,85 @@ else:
 '''
 
 [[tasks]]
-id = "T0123-05"
-title = "Pick a sensible default model"
-why = "Most people have several models installed. Preselecting the one they chose before, or a capable general model, saves a step without hiding the choice."
-deliverable = "choose_model(installed, preferred=None) in meeting_notes/model_choice.py, with tests."
+id = "T0123-06"
+title = "Prefer Gemma 4 as the default model when it is installed"
+complexity = "S"
+objective = "Most people have several models. Preselecting Gemma 4 when installed (or their previous choice) saves a step without hiding the choice."
+behaviour = "PREFERRED_FAMILIES (first entry 'gemma4') and choose_model(installed, preferred=None) in meeting_notes/model_choice.py: return preferred if installed; else the first installed model whose name starts with a preferred family, in family order; else the first installed model; None if nothing is installed."
+hint = "PREFERRED_FAMILIES = ('gemma4', 'qwen3.5', 'qwen2.5', 'llama3', 'mistral'). Loop over families, then over installed names, and return the first name.startswith(family)."
 files = ["meeting_notes/model_choice.py", "tests/test_model_choice.py"]
 test = "tests/test_model_choice.py"
 check = '''
 from meeting_notes.model_choice import choose_model, PREFERRED_FAMILIES
-assert PREFERRED_FAMILIES[0] == "qwen2.5"
-installed = ["all-minilm:latest", "llama3.2:3b", "qwen2.5:7b"]
+assert PREFERRED_FAMILIES[0] == "gemma4"
+installed = ["all-minilm:latest", "llama3.2:3b", "qwen2.5:7b", "gemma4:e4b"]
+assert choose_model(installed) == "gemma4:e4b"
 assert choose_model(installed, preferred="llama3.2:3b") == "llama3.2:3b"
-assert choose_model(installed, preferred="gone:1b") == "qwen2.5:7b"
-assert choose_model(["zzz:1b", "mistral:7b"]) == "mistral:7b"
-assert choose_model(["zzz:1b"]) == "zzz:1b"
+assert choose_model(["all-minilm:latest", "qwen2.5:7b"], preferred="gone:1b") == "qwen2.5:7b"
+assert choose_model(["zzz:1b", "mistral:7b"]) == "mistral:7b" and choose_model(["zzz:1b"]) == "zzz:1b"
 assert choose_model([]) is None
 '''
 
 [[tasks]]
-id = "T0123-06"
+id = "T0123-07"
 title = "Add a fake model client for tests and demos"
-why = "Routine tests must be fast and deterministic, and must never depend on a real model. A fake client with the same methods, chosen by an environment variable, lets the whole app run without Ollama."
-deliverable = "FakeOllamaClient and FAKE_NOTES_JSON in meeting_notes/fake_client.py, and make_client(timeout=120) in meeting_notes/clients.py choosing the fake when MEETING_NOTES_FAKE_MODEL is '1' or 'broken', with tests."
-files = ["meeting_notes/fake_client.py", "meeting_notes/clients.py", "tests/test_fake_client.py"]
+complexity = "S"
+objective = "Routine tests must be fast, deterministic and never depend on a real model. A fake client with the same methods lets the whole app run without Ollama."
+behaviour = "FAKE_NOTES_JSON (the pricing example: Priya, Friday, no decisions) and FakeOllamaClient(responses=None, broken=False) in meeting_notes/fake_client.py: list_models() -> ['fake-model']; chat_json(model, system, user) records (model, system, user) in self.calls and returns the next queued response, 'this is not json' when broken, else FAKE_NOTES_JSON."
+hint = "FAKE_NOTES_JSON = json.dumps({...}) with summary, decisions [], one action item {'task': 'Check the pricing page', 'owner': 'Priya', 'deadline': 'Friday', 'quote': \"I'll check the pricing page by Friday.\"} and an open question about the redesign. Keep responses as a list and pop(0)."
+files = ["meeting_notes/fake_client.py", "tests/test_fake_client.py"]
 test = "tests/test_fake_client.py"
-context = ["meeting_notes/ollama_client.py"]
-needs = ["T0123-03"]
 check = '''
-import json, os
+import json
 from meeting_notes.fake_client import FakeOllamaClient, FAKE_NOTES_JSON
-from meeting_notes.clients import make_client
-from meeting_notes.ollama_client import OllamaClient
 data = json.loads(FAKE_NOTES_JSON)
-assert data["action_items"][0]["owner"] == "Priya" and data["action_items"][0]["deadline"] == "Friday"
-assert data["decisions"] == []
+assert data["action_items"][0]["owner"] == "Priya" and data["action_items"][0]["deadline"] == "Friday" and data["decisions"] == []
 f = FakeOllamaClient()
-assert f.list_models() == ["fake-model"]
-assert f.chat_json("fake-model", "s", "u") == FAKE_NOTES_JSON
+assert f.list_models() == ["fake-model"] and f.chat_json("fake-model", "s", "u") == FAKE_NOTES_JSON
 seq = FakeOllamaClient(responses=["a", "b"])
 assert [seq.chat_json("m", "s", "u"), seq.chat_json("m", "s", "u")] == ["a", "b"]
 assert seq.calls == [("m", "s", "u"), ("m", "s", "u")]
-os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
-assert isinstance(make_client(), FakeOllamaClient)
-os.environ["MEETING_NOTES_FAKE_MODEL"] = "broken"
-b = make_client()
-assert isinstance(b, FakeOllamaClient) and b.chat_json("m", "s", "u") == "this is not json"
-del os.environ["MEETING_NOTES_FAKE_MODEL"]
-assert isinstance(make_client(timeout=5), OllamaClient) and make_client(timeout=5).timeout == 5
+assert FakeOllamaClient(broken=True).chat_json("m", "s", "u") == "this is not json"
 '''
 
 [[tasks]]
-id = "T0123-07"
+id = "T0123-08"
+title = "Choose the real or fake client from the environment"
+complexity = "S"
+objective = "The app and its tests need one place that decides which client to use, so app tests can run fully offline."
+behaviour = "make_client(timeout=120) in meeting_notes/clients.py returns FakeOllamaClient() when MEETING_NOTES_FAKE_MODEL is '1', FakeOllamaClient(broken=True) when it is 'broken', otherwise OllamaClient(base_url from MEETING_NOTES_OLLAMA_URL or DEFAULT_URL, timeout=timeout)."
+hint = "Read os.environ inside the function (not at import time) so tests can change it."
+files = ["meeting_notes/clients.py", "tests/test_clients.py"]
+test = "tests/test_clients.py"
+context = ["meeting_notes/ollama_client.py", "meeting_notes/fake_client.py"]
+needs = ["T0123-01", "T0123-07"]
+check = '''
+import os
+from meeting_notes.clients import make_client
+from meeting_notes.fake_client import FakeOllamaClient
+from meeting_notes.ollama_client import OllamaClient
+os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
+assert isinstance(make_client(), FakeOllamaClient)
+os.environ["MEETING_NOTES_FAKE_MODEL"] = "broken"
+assert make_client().chat_json("m", "s", "u") == "this is not json"
+del os.environ["MEETING_NOTES_FAKE_MODEL"]
+os.environ["MEETING_NOTES_OLLAMA_URL"] = "http://127.0.0.1:11500/"
+c = make_client(timeout=5)
+assert isinstance(c, OllamaClient) and c.timeout == 5 and c.base_url == "http://127.0.0.1:11500"
+del os.environ["MEETING_NOTES_OLLAMA_URL"]
+'''
+
+[[tasks]]
+id = "T0123-09"
 title = "Choose the model and timeout in the sidebar"
-why = "People need to see which local models are available, pick one and allow more time on slow computers. When Ollama is not running, the sidebar should say so instead of failing."
-deliverable = "render_sidebar(client) in meeting_notes/ui_sidebar.py returning {'model', 'timeout'}, called from app.py, with an 'Ollama model' select box, a 'Timeout (seconds)' number input (default 120, 10 to 900) and a warning when Ollama is unreachable; AppTest tests."
+complexity = "M"
+objective = "People need to see which local models are available, pick one, and allow more time on slow computers. When Ollama is not running the sidebar should say so instead of failing."
+behaviour = "render_sidebar(client) in meeting_notes/ui_sidebar.py, called from app.py with make_client(), shows an 'Ollama model' select box of installed models with choose_model() preselected, a 'Timeout (seconds)' number input (default 120, 10 to 900) and an st.warning mentioning Ollama when listing fails; it returns {'model': ..., 'timeout': ...}."
+hint = "try: models = client.list_models() except OllamaError as e: st.sidebar.warning(f'Ollama is not running: {e}'); models = []. index = models.index(choose_model(models)) when models. st.sidebar.number_input('Timeout (seconds)', min_value=10, max_value=900, value=120)."
 files = ["meeting_notes/ui_sidebar.py", "app.py", "tests/test_app_model_sidebar.py"]
 test = "tests/test_app_model_sidebar.py"
 context = ["meeting_notes/clients.py", "meeting_notes/model_choice.py", "meeting_notes/ollama_client.py"]
-needs = ["T0123-05", "T0123-06", "T0120-06"]
+needs = ["T0123-03", "T0123-06", "T0123-08", "T0120-07"]
 check = '''
 import os
 from streamlit.testing.v1 import AppTest
@@ -192,15 +235,18 @@ del os.environ["MEETING_NOTES_FAKE_MODEL"]
 os.environ["MEETING_NOTES_OLLAMA_URL"] = "http://127.0.0.1:9"
 at = AppTest.from_file(os.path.abspath("app.py")).run(timeout=60)
 assert not at.exception, at.exception
-assert any("Ollama" in w.value for w in at.sidebar.warning)
+assert any("Ollama" in w.value for w in at.sidebar.warning), [w.value for w in at.sidebar.warning]
+del os.environ["MEETING_NOTES_OLLAMA_URL"]
 '''
 
 [[tasks]]
 id = "T0123-R1"
 reserve = true
-title = "Read the Ollama address from the environment"
-why = "Some people run Ollama on another port. An environment variable lets them point the app at it without editing code."
-deliverable = "base_url_from_env() in meeting_notes/ollama_client.py reading MEETING_NOTES_OLLAMA_URL (default DEFAULT_URL, trailing slash removed), used by make_client, with tests."
+title = "Read the Ollama address from the environment in one place"
+complexity = "S"
+objective = "Some people run Ollama on another port. One helper keeps the environment lookup consistent everywhere."
+behaviour = "base_url_from_env() in meeting_notes/ollama_client.py returns MEETING_NOTES_OLLAMA_URL without a trailing slash, or DEFAULT_URL when unset."
+hint = "return os.environ.get('MEETING_NOTES_OLLAMA_URL', DEFAULT_URL).rstrip('/')."
 files = ["meeting_notes/ollama_client.py", "tests/test_ollama_env_url.py"]
 test = "tests/test_ollama_env_url.py"
 needs = ["T0123-01"]
@@ -211,19 +257,68 @@ os.environ.pop("MEETING_NOTES_OLLAMA_URL", None)
 assert base_url_from_env() == DEFAULT_URL
 os.environ["MEETING_NOTES_OLLAMA_URL"] = "http://127.0.0.1:11500/"
 assert base_url_from_env() == "http://127.0.0.1:11500"
+del os.environ["MEETING_NOTES_OLLAMA_URL"]
 '''
 
 [[tasks]]
 id = "T0123-R2"
 reserve = true
 title = "Explain what to do when no models are installed"
-why = "A fresh Ollama install has no models. An empty select box gives no hint, so the sidebar should show the exact pull command."
-deliverable = "no_models_message() in meeting_notes/ui_sidebar.py, shown with st.info when the model list is empty, with tests."
-files = ["meeting_notes/ui_sidebar.py", "tests/test_sidebar_no_models.py"]
-test = "tests/test_sidebar_no_models.py"
-needs = ["T0123-07"]
+complexity = "S"
+objective = "A fresh Ollama install has no models. The app should show the exact pull command, recommending Gemma 4."
+behaviour = "no_models_message() in meeting_notes/model_choice.py returns a sentence containing 'ollama pull gemma4:e4b'."
+hint = "Return a constant string, for example 'No models are installed. Open a terminal and run: ollama pull gemma4:e4b'."
+files = ["meeting_notes/model_choice.py", "tests/test_model_choice_message.py"]
+test = "tests/test_model_choice_message.py"
+needs = ["T0123-06"]
 check = '''
-from meeting_notes.ui_sidebar import no_models_message
-m = no_models_message()
-assert "ollama pull" in m and "qwen2.5:7b" in m
+from meeting_notes.model_choice import no_models_message
+assert "ollama pull gemma4:e4b" in no_models_message()
+'''
+
+[[tasks]]
+id = "T0123-R3"
+reserve = true
+title = "Report the Ollama version"
+complexity = "S"
+objective = "Knowing the Ollama version helps diagnose problems, and the self-check will show it."
+behaviour = "OllamaClient.version() returns the 'version' string from GET base_url + '/api/version'."
+hint = "r = self.session.get(f'{self.base_url}/api/version', timeout=self.timeout); r.raise_for_status(); return r.json()['version']."
+files = ["meeting_notes/ollama_client.py", "tests/test_ollama_version.py"]
+test = "tests/test_ollama_version.py"
+needs = ["T0123-01"]
+check = '''
+from meeting_notes.ollama_client import OllamaClient
+class Resp:
+    def json(self): return {"version": "0.40.20"}
+    def raise_for_status(self): pass
+class Session:
+    def get(self, url, **kw):
+        assert url.endswith("/api/version")
+        return Resp()
+assert OllamaClient(session=Session()).version() == "0.40.20"
+'''
+
+[[tasks]]
+id = "T0123-R4"
+reserve = true
+title = "Turn a slow model answer into a clear timeout error"
+complexity = "S"
+objective = "Long transcripts on a laptop can exceed the timeout. The error should say how long it waited and that a longer timeout or smaller model helps."
+behaviour = "chat_json raises OllamaTimeout whose message contains the timeout in seconds when the request times out."
+hint = "except requests.Timeout as e: raise OllamaTimeout(f'No answer after {self.timeout} seconds. Try a longer timeout or a smaller model.') from e."
+files = ["meeting_notes/ollama_client.py", "tests/test_ollama_chat_timeout.py"]
+test = "tests/test_ollama_chat_timeout.py"
+needs = ["T0123-03", "T0123-04"]
+check = '''
+import requests
+from meeting_notes.ollama_client import OllamaClient, OllamaTimeout
+class Slow:
+    def post(self, url, **kw): raise requests.Timeout("slow")
+try:
+    OllamaClient(session=Slow(), timeout=42).chat_json("m", "s", "u")
+except OllamaTimeout as e:
+    assert "42" in str(e) and "seconds" in str(e)
+else:
+    raise AssertionError("expected OllamaTimeout")
 '''

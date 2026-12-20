@@ -5,6 +5,7 @@ The model sees only the files a task lists. Checks and tests run with a
 minimal environment, so nothing secret can reach model-written code.
 """
 import argparse
+import ast
 import datetime as dt
 import json
 import os
@@ -146,17 +147,62 @@ def summarize(problem, limit=25):
     return "\n".join([lines[0], *(key or lines[1:])[:limit]])
 
 
+TASKS = {}  # every backlog task by ID, for dependency information; filled in main()
+
+
+def objective(task):
+    return task.get("objective") or task.get("why", "")
+
+
+def behaviour(task):
+    return task.get("behaviour") or task.get("deliverable", "")
+
+
+def api_map(limit=180):
+    """Signatures of the project's existing code, so the model reuses real names instead of guessing them."""
+    out = []
+    paths = sorted((ROOT / "meeting_notes").glob("*.py")) + sorted((ROOT / "evaluation").glob("*.py")) + [ROOT / "app.py"]
+    for path in paths:
+        try:
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+        except (OSError, SyntaxError, ValueError):
+            continue
+        lines = []
+        for node in tree.body:
+            if isinstance(node, ast.FunctionDef) and not node.name.startswith("_"):
+                ret = f" -> {ast.unparse(node.returns)}" if node.returns else ""
+                lines.append(f"  def {node.name}({ast.unparse(node.args)}){ret}")
+            elif isinstance(node, ast.ClassDef):
+                lines.append(f"  class {node.name}({', '.join(ast.unparse(b) for b in node.bases)}):")
+                for item in node.body:
+                    if isinstance(item, ast.AnnAssign):
+                        lines.append(f"      {ast.unparse(item)[:120]}")
+                    elif isinstance(item, ast.FunctionDef) and not item.name.startswith("_"):
+                        lines.append(f"      def {item.name}({ast.unparse(item.args)})")
+            elif isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id.isupper() for t in node.targets):
+                value = ast.unparse(node.value)
+                lines.append(f"  {ast.unparse(node.targets[0])} = {value if len(value) <= 60 else '...'}")
+        if lines:
+            out += [path.relative_to(ROOT).as_posix()] + lines
+    return "\n".join(out[:limit]) or "(no code yet)"
+
+
 def build_prompt(task, writable, previous=None, failure=""):
-    """previous: the model's files from its last attempt, shown as the files to fix (not the originals)."""
+    """Stable parts first, so Ollama can reuse its cached prompt on retries; previous: the model's last files."""
     previous = previous or {}
-    parts = [f"# Task {task['id']}: {task['title']}", f"Why: {task['why']}", f"Deliverable: {task['deliverable']}"]
+    parts = [f"# Task {task['id']}: {task['title']} (complexity {task.get('complexity', 'M')})",
+             f"Objective: {objective(task)}", f"Expected behaviour: {behaviour(task)}"]
+    if task.get("hint"):
+        parts.append(f"Implementation guidance: {task['hint']}")
+    deps = [TASKS[n] for n in task.get("needs", []) if n in TASKS]
+    if deps:
+        parts.append("Builds on finished tasks: " + "; ".join(
+            f"{d['id']} {d['title']} ({', '.join(p for p in d['files'] if not p.startswith('tests/'))})" for d in deps))
     if task.get("test"):
         parts.append(f"Write tests in {task['test']}. They must fail without your implementation and pass with it.")
     parts.append("Acceptance check. It fails now and must pass after your change:\n```python\n"
                  + textwrap.dedent(task["check"]).strip() + "\n```")
-    if failure:
-        parts.append("## Your previous attempt failed\n" + failure
-                     + "\nFix exactly this problem in your previous version below. Keep everything that already works.")
+    parts.append("Existing project code (signatures only):\n" + api_map())
     parts.append("Project files (names only):\n" + project_listing())
     for path in task["context"]:
         parts.append(f"Read-only file {path}:\n```\n{read(path) or '(missing)'}\n```")
@@ -167,8 +213,8 @@ def build_prompt(task, writable, previous=None, failure=""):
             current = read(path)
             parts.append(f"File you may write: {path}\n" + ("(new file)" if current is None else f"```\n{current}\n```"))
     if failure:
-        lines = failure.splitlines()
-        parts.append("Remember the failure: " + (lines[1] if len(lines) > 1 else lines[0]).strip())
+        parts.append("## Your previous attempt failed\n" + failure
+                     + "\nFix exactly this problem in your previous version above. Keep everything that already works.")
     parts.append("Files you may write: " + ", ".join(writable))
     return "\n\n".join(parts)
 
@@ -274,9 +320,9 @@ def develop(task, model, stats):
 
 def commit(task, files, stats, model, run_url):
     ops.git("add", "--", *files)
-    why = textwrap.fill(task["why"], 72)
+    why = textwrap.fill(objective(task), 72)
     updated = stats.get("updated_tests") or []
-    msg = (f"{task['id']}: {task['title']}\n\n{why}\n\nDeliverable: {task['deliverable']}\n"
+    msg = (f"{task['id']}: {task['title']}\n\n{why}\n\nDeliverable: {behaviour(task)}\n"
            f"Acceptance check: failed before this change and passes after it.\n"
            + (f"Test check: {stats['red_green']}.\n" if stats.get("red_green") else "")
            + (f"Updated existing tests for the changed behaviour: {', '.join(updated)}\n" if updated else "")
@@ -338,6 +384,7 @@ def main():
     known = {t["id"] for b in [backlog, *earlier] for t in b["tasks"]}
     every = [ops.load_backlog(f) for f in sorted((ROOT / "backlog").glob("*.toml"))] + [backlog]
     TEST_OWNERS.update({t["test"]: t for b in every for t in b["tasks"] if t.get("test")})
+    TASKS.update({t["id"]: t for b in every for t in b["tasks"]})
     run_url = os.environ.get("RUN_URL", "local run")
     done = ops.done_ids("HEAD")
     count = len(ops.qualifying("HEAD", day, known))
