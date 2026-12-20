@@ -76,12 +76,26 @@ def acceptance(task):
                     "--rootdir", tmp, str(test)], timeout=600)
 
 
+_capabilities = {}
+
+
+def capabilities(model):
+    if model not in _capabilities:
+        req = urllib.request.Request(f"{OLLAMA}/api/show", json.dumps({"model": model}).encode(),
+                                     {"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=60) as r:
+            _capabilities[model] = json.load(r).get("capabilities", [])
+    return _capabilities[model]
+
+
 def chat(model, prompt, attempt=1, timeout=1800):
     # A new seed and more temperature on each retry, otherwise the model repeats the same wrong answer.
     body = {"model": model, "stream": False, "keep_alive": "60m",
             "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}],
             "options": {"temperature": (0.2, 0.6, 0.9)[min(attempt, 3) - 1], "num_ctx": 16384,
                         "num_predict": 6144, "seed": attempt}}
+    if "thinking" in capabilities(model):
+        body["think"] = False  # reasoning tokens are too slow on a CPU runner
     req = urllib.request.Request(f"{OLLAMA}/api/chat", json.dumps(body).encode(), {"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         data = json.load(r)
@@ -191,7 +205,9 @@ def develop(task, model, stats):
                         stats["tests"] = out.splitlines()[-1] if out else "no tests"
         if problem is None:
             return "done", f"passed on attempt {attempt}", files
-        stats["log"].append(f"attempt {attempt}: {problem.splitlines()[0][:200]}")
+        reason = next((l.strip() for l in problem.splitlines() if l.startswith("E ")), problem.splitlines()[0])
+        stats["log"].append(f"attempt {attempt}: {problem.splitlines()[0]} {reason[:200]}")
+        stats["last_problem"] = problem[:2000]
         if stray:
             problem += f"\n(Ignored files you may not write: {', '.join(stray)})"
         shown = "\n".join(f"FILE: {p}\n```\n{c}\n```" for p, c in files.items())[:6000]
