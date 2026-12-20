@@ -77,7 +77,7 @@ def acceptance(task):
         test.write_text("def test_acceptance():\n" + textwrap.indent(textwrap.dedent(task["check"]).strip(), "    ") + "\n",
                         encoding="utf-8")
         (Path(tmp) / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
-        return run([PY, "-m", "pytest", "-q", "-vv", "--tb=short", "-p", "no:cacheprovider", "-c", str(Path(tmp) / "pytest.ini"),
+        return run([PY, "-m", "pytest", "-q", "-vv", "--tb=long", "-p", "no:cacheprovider", "-c", str(Path(tmp) / "pytest.ini"),
                     "--rootdir", tmp, str(test)], timeout=600)
 
 
