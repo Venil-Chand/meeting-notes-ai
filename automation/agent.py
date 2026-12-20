@@ -37,7 +37,8 @@ Rules:
   exactly as written: same function names, arguments, return values, spelling and letter case.
 - Write only the files listed under "Files you may write". Always write each file in full.
 - Keep existing behaviour and existing public functions unless the task says otherwise.
-- Use the Pydantic v2 API (field_validator, model_validator, model_dump), never v1 `validator`.
+- Prefer plain functions and the standard library. Use Pydantic only for data models, and then
+  only the v2 API (field_validator, model_validator, model_dump), never v1 `validator`.
 - Tests use pytest, are deterministic and never call a real model or the network (use fakes).
 - App tests use streamlit.testing.v1.AppTest.from_file with the absolute path of app.py and set the
   environment variable MEETING_NOTES_FAKE_MODEL=1 (monkeypatch.setenv) so no real model is called.
@@ -75,10 +76,12 @@ def acceptance(task):
                     "--rootdir", tmp, str(test)], timeout=600)
 
 
-def chat(model, prompt, timeout=1800):
+def chat(model, prompt, attempt=1, timeout=1800):
+    # A new seed and more temperature on each retry, otherwise the model repeats the same wrong answer.
     body = {"model": model, "stream": False, "keep_alive": "60m",
             "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}],
-            "options": {"temperature": 0.2, "num_ctx": 16384, "num_predict": 6144, "seed": 7}}
+            "options": {"temperature": (0.2, 0.6, 0.9)[min(attempt, 3) - 1], "num_ctx": 16384,
+                        "num_predict": 6144, "seed": attempt}}
     req = urllib.request.Request(f"{OLLAMA}/api/chat", json.dumps(body).encode(), {"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         data = json.load(r)
@@ -147,7 +150,7 @@ def develop(task, model, stats):
         stats["attempts"] = attempt
         t0 = time.time()
         try:
-            text, meta = chat(stats["model"], build_prompt(task, feedback))
+            text, meta = chat(stats["model"], build_prompt(task, feedback), attempt)
         except Exception as e:  # noqa: BLE001 - any model failure is retried and reported
             feedback = f"(model call failed: {e})"
             stats["log"].append(f"attempt {attempt}: model call failed: {e}")

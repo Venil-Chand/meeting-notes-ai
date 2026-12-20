@@ -96,7 +96,7 @@ WEAK = GOOD.replace("from meeting_notes.calc import double\n\ndef test_double():
 
 def test_develop_commits_only_after_red_green(repo, monkeypatch):
     answers = iter([WEAK, GOOD])  # first answer's test cannot detect anything, so it is retried
-    monkeypatch.setattr(agent, "chat", lambda model, prompt: (next(answers), {"eval_count": 10}))
+    monkeypatch.setattr(agent, "chat", lambda model, prompt, attempt=1: (next(answers), {"eval_count": 10}))
     stats = {"model": "fake", "attempts": 0, "model_seconds": 0.0, "eval_seconds": 0.0,
              "prompt_tokens": 0, "output_tokens": 0, "log": []}
     status, detail, files = agent.develop(TASK, "fake", stats)
