@@ -26,7 +26,8 @@ PY = sys.executable
 MAX_ATTEMPTS = 3
 # Different runs explore different answers; within a run each retry also changes seed and temperature.
 SEED_BASE = int(os.environ.get("SEED_BASE", "0") or 0)
-ENV = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "LANG", "SYSTEMROOT", "TEMP", "TMP", "OLLAMA_MODEL")}
+ENV = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA",
+                                                    "LOCALAPPDATA", "LANG", "SYSTEMROOT", "TEMP", "TMP", "OLLAMA_MODEL")}
 ENV.update(PYTHONPATH=str(ROOT), PYTHONDONTWRITEBYTECODE="1", PYTHONUTF8="1", OLLAMA_HOST="127.0.0.1:11434")
 
 SYSTEM = """You are a careful Python developer on "Meeting Notes AI", a Streamlit app that turns a pasted
