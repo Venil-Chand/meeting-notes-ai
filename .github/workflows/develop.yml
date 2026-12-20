@@ -192,6 +192,7 @@ jobs:
             $result = "$result; the app generated notes for the pricing sample: $out"
           } else { $result = "$result (the app pipeline does not exist yet on this branch)" }
           if (Test-Path meeting_notes\selfcheck.py) { .venv\Scripts\python -m meeting_notes.selfcheck }
+          Write-Output $result  # in the log as well as the summary, so it can be checked through the API
           $result >> $env:GITHUB_STEP_SUMMARY
           "result=passed: $result" >> $env:GITHUB_OUTPUT
 
@@ -224,7 +225,7 @@ jobs:
           url="https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag"
           python3 -I automation/ops.py report --rev origin/main --contributions "$RUNNER_TEMP/contributions.json" \
             --release-url "$url" --suite "$SUITE" --windows "$WINDOWS_RESULT" --out "$RUNNER_TEMP/report.md"
-          cat "$RUNNER_TEMP/report.md" >> "$GITHUB_STEP_SUMMARY"
+          tee -a "$GITHUB_STEP_SUMMARY" < "$RUNNER_TEMP/report.md"
           if [ "$MODE" != schedule ]; then echo "Rehearsal: report shown above only; no tag or release created."; exit 0; fi
           if gh release view "$tag" > /dev/null 2>&1; then
             gh release edit "$tag" --notes-file "$RUNNER_TEMP/report.md"
