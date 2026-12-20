@@ -23,7 +23,7 @@ import ops
 ROOT = ops.ROOT
 OLLAMA = "http://127.0.0.1:11434"
 PY = sys.executable
-MAX_ATTEMPTS = 3
+MAX_ATTEMPTS = 4
 # Different runs explore different answers; within a run each retry also changes seed and temperature.
 SEED_BASE = int(os.environ.get("SEED_BASE", "0") or 0)
 ENV = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA",
@@ -43,6 +43,8 @@ Rules:
 - Prefer plain functions and the standard library. Use Pydantic only for data models, and then
   only the v2 API (field_validator, model_validator, model_dump), never v1 `validator`.
 - Tests use pytest, are deterministic and never call a real model or the network (use fakes).
+- Be brief: at most 4 focused test functions per test file, no explanations outside the FILE blocks,
+  and comments only where the code cannot speak for itself. Shorter answers finish faster on a CPU.
 - App tests use streamlit.testing.v1.AppTest.from_file with the absolute path of app.py and set the
   environment variable MEETING_NOTES_FAKE_MODEL=1 (monkeypatch.setenv) so no real model is called.
 - Use only fictional people and meetings. Never log or print transcript text.
@@ -95,7 +97,7 @@ def chat(model, prompt, attempt=1, timeout=1800):
     # A new seed and more temperature on each retry, otherwise the model repeats the same wrong answer.
     body = {"model": model, "stream": False, "keep_alive": "60m",
             "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}],
-            "options": {"temperature": (0.2, 0.6, 0.9)[min(attempt, 3) - 1], "num_ctx": 16384,
+            "options": {"temperature": (0.2, 0.4, 0.6, 0.8)[min(attempt, 4) - 1], "num_ctx": 16384,
                         "num_predict": 6144, "seed": SEED_BASE * 10 + attempt}}
     if "thinking" in capabilities(model):
         body["think"] = False  # reasoning tokens are too slow on a CPU runner
@@ -137,20 +139,36 @@ def project_listing():
     return "\n".join(names) or "(no project files yet)"
 
 
-def build_prompt(task, feedback, writable):
+def summarize(problem, limit=25):
+    """The lines a small model needs: pytest's failing statement (>) and explanation (E), not the whole log."""
+    lines = problem.splitlines()
+    key = [l for l in lines[1:] if l.startswith(("E ", ">", "FAILED", "ERROR"))]
+    return "\n".join([lines[0], *(key or lines[1:])[:limit]])
+
+
+def build_prompt(task, writable, previous=None, failure=""):
+    """previous: the model's files from its last attempt, shown as the files to fix (not the originals)."""
+    previous = previous or {}
     parts = [f"# Task {task['id']}: {task['title']}", f"Why: {task['why']}", f"Deliverable: {task['deliverable']}"]
     if task.get("test"):
         parts.append(f"Write tests in {task['test']}. They must fail without your implementation and pass with it.")
     parts.append("Acceptance check. It fails now and must pass after your change:\n```python\n"
                  + textwrap.dedent(task["check"]).strip() + "\n```")
+    if failure:
+        parts.append("## Your previous attempt failed\n" + failure
+                     + "\nFix exactly this problem in your previous version below. Keep everything that already works.")
     parts.append("Project files (names only):\n" + project_listing())
     for path in task["context"]:
         parts.append(f"Read-only file {path}:\n```\n{read(path) or '(missing)'}\n```")
     for path in writable:
-        current = read(path)
-        parts.append(f"File you may write: {path}\n" + ("(new file)" if current is None else f"```\n{current}\n```"))
-    if feedback:
-        parts.append("Your previous answer did not work. Fix it.\n" + feedback)
+        if path in previous:
+            parts.append(f"Your previous version of {path} (fix it):\n```\n{previous[path]}\n```")
+        else:
+            current = read(path)
+            parts.append(f"File you may write: {path}\n" + ("(new file)" if current is None else f"```\n{current}\n```"))
+    if failure:
+        lines = failure.splitlines()
+        parts.append("Remember the failure: " + (lines[1] if len(lines) > 1 else lines[0]).strip())
     parts.append("Files you may write: " + ", ".join(writable))
     return "\n\n".join(parts)
 
@@ -170,16 +188,16 @@ def develop(task, model, stats):
         return "blocked", "acceptance check already passes before any change, so there is nothing meaningful to commit", {}
     writable = list(task["files"])
     before = {p: read(p) for p in writable}
-    feedback = ""
+    failure, previous = "", {}
     files = {}
     for attempt in range(1, MAX_ATTEMPTS + 1):
         write_all(before)
         stats["attempts"] = attempt
         t0 = time.time()
         try:
-            text, meta = chat(stats["model"], build_prompt(task, feedback, writable), attempt)
+            text, meta = chat(stats["model"], build_prompt(task, writable, previous, failure), attempt)
         except Exception as e:  # noqa: BLE001 - any model failure is retried and reported
-            feedback = f"(model call failed: {e})"
+            failure = f"(model call failed: {e})"
             stats["log"].append(f"attempt {attempt}: model call failed: {e}")
             continue
         stats["model_seconds"] += time.time() - t0
@@ -234,8 +252,10 @@ def develop(task, model, stats):
                         "your code so they pass. Never delete checks of behaviour your task does not change.")
         if stray:
             problem += f"\n(Ignored files you may not write: {', '.join(stray)})"
-        shown = "\n".join(f"FILE: {p}\n```\n{c}\n```" for p, c in files.items())[:6000]
-        feedback = f"{problem}\n\nYour previous files were:\n{shown}" if shown else problem
+        failure = summarize(problem)
+        if newly_writable:  # keep the instruction about old tests, which summarize() would drop
+            failure += "\n" + problem[problem.index("These existing tests now fail"):].split("\n(Ignored")[0]
+        previous = {**previous, **files}
     write_all(before)
     return "blocked", f"still failing after {MAX_ATTEMPTS} attempts: {stats['log'][-1] if stats['log'] else 'unknown'}", {}
 

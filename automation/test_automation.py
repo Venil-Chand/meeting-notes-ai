@@ -172,3 +172,9 @@ def test_backlog_index_lists_every_task():
     for f in sorted((ops.ROOT / "backlog").glob("*.toml")):
         for t in ops.load_backlog(f)["tasks"]:
             assert f"| {t['id']}" in index and t["title"] in index, t["id"]
+
+
+def test_summarize_keeps_only_the_failing_lines():
+    out = "The acceptance check failed:\n=== FAILURES ===\n    def test_x():\n>       assert f(1) == 2\nE       assert 3 == 2\n\nsome/path.py:9: AssertionError\nFAILED x.py::test_x"
+    assert agent.summarize(out) == ("The acceptance check failed:\n>       assert f(1) == 2\nE       assert 3 == 2\nFAILED x.py::test_x")
+    assert agent.summarize("No usable FILE blocks were found.") == "No usable FILE blocks were found."
