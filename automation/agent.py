@@ -37,7 +37,10 @@ Rules:
   exactly as written: same function names, arguments, return values, spelling and letter case.
 - Write only the files listed under "Files you may write". Always write each file in full.
 - Keep existing behaviour and existing public functions unless the task says otherwise.
+- Use the Pydantic v2 API (field_validator, model_validator, model_dump), never v1 `validator`.
 - Tests use pytest, are deterministic and never call a real model or the network (use fakes).
+- App tests use streamlit.testing.v1.AppTest.from_file with the absolute path of app.py and set the
+  environment variable MEETING_NOTES_FAKE_MODEL=1 (monkeypatch.setenv) so no real model is called.
 - Use only fictional people and meetings. Never log or print transcript text.
 - Reply with one block per file, exactly like this, and nothing else:
 
@@ -62,13 +65,14 @@ def pytest(*paths):
 
 
 def acceptance(task):
-    fd, path = tempfile.mkstemp(suffix=".py")
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write(textwrap.dedent(task["check"]))
-    try:
-        return run([PY, path], timeout=600)
-    finally:
-        os.unlink(path)
+    """Run the task's check as a pytest test so failures show the actual values, not a bare AssertionError."""
+    with tempfile.TemporaryDirectory() as tmp:
+        test = Path(tmp) / "test_acceptance.py"
+        test.write_text("def test_acceptance():\n" + textwrap.indent(textwrap.dedent(task["check"]).strip(), "    ") + "\n",
+                        encoding="utf-8")
+        (Path(tmp) / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
+        return run([PY, "-m", "pytest", "-q", "--tb=short", "-p", "no:cacheprovider", "-c", str(Path(tmp) / "pytest.ini"),
+                    "--rootdir", tmp, str(test)], timeout=600)
 
 
 def chat(model, prompt, timeout=1800):
