@@ -124,6 +124,8 @@ def test_develop_may_update_an_old_test_that_checks_changed_behaviour(repo, monk
     impl = "FILE: meeting_notes/greet.py\n```python\ndef greet(name):\n    return f'Hello, {name}!'\n```\n"
     new_test = "FILE: tests/test_greet_new.py\n```python\nfrom meeting_notes.greet import greet\n\ndef test_new():\n    assert greet('Sam') == 'Hello, Sam!'\n```\n"
     old_fixed = "FILE: tests/test_greet_old.py\n```python\nfrom meeting_notes.greet import greet\n\ndef test_old():\n    assert greet('Priya').startswith('Hello')\n```\n"
+    owner = {"id": "R-97", "title": "Greet people", "check": "from meeting_notes.greet import greet\nassert greet('Priya').startswith('Hello')\n"}
+    monkeypatch.setitem(agent.TEST_OWNERS, "tests/test_greet_old.py", owner)
     prompts, answers = [], iter([impl + new_test, impl + new_test + old_fixed])
     monkeypatch.setattr(agent, "chat", lambda model, prompt, attempt=1: (prompts.append(prompt), (next(answers), {}))[1])
     stats = {"model": "fake", "attempts": 0, "model_seconds": 0.0, "eval_seconds": 0.0, "prompt_tokens": 0, "output_tokens": 0, "log": []}
@@ -134,6 +136,7 @@ def test_develop_may_update_an_old_test_that_checks_changed_behaviour(repo, monk
     sha = agent.commit(task, files, stats, "fake", "local run")
     msg = subprocess.run(["git", "log", "-1", "--format=%B", sha], cwd=repo, capture_output=True, text=True).stdout
     assert "Updated existing tests for the changed behaviour: tests/test_greet_old.py" in msg
+    assert "Original acceptance checks still pass: R-97" in msg
     changed = subprocess.run(["git", "show", "--name-only", "--format=", sha], cwd=repo, capture_output=True, text=True).stdout.split()
     assert sorted(changed) == ["meeting_notes/greet.py", "tests/test_greet_new.py", "tests/test_greet_old.py"]
 
@@ -178,3 +181,23 @@ def test_summarize_keeps_only_the_failing_lines():
     out = "The acceptance check failed:\n=== FAILURES ===\n    def test_x():\n>       assert f(1) == 2\nE       assert 3 == 2\n\nsome/path.py:9: AssertionError\nFAILED x.py::test_x"
     assert agent.summarize(out) == ("The acceptance check failed:\n>       assert f(1) == 2\nE       assert 3 == 2\nFAILED x.py::test_x")
     assert agent.summarize("No usable FILE blocks were found.") == "No usable FILE blocks were found."
+
+
+def test_develop_refuses_an_old_test_edit_that_breaks_its_original_requirement(repo, monkeypatch):
+    make_commit(repo, "meeting_notes/greet.py", 'def greet(name):\n    return "Hello"\n', "old", author=("O", "o@x"), committer=("O", "o@x"))
+    make_commit(repo, "tests/test_greet_old.py", "from meeting_notes.greet import greet\n\ndef test_old():\n    assert greet('Priya') == 'Hello'\n",
+                "old test", author=("O", "o@x"), committer=("O", "o@x"))
+    monkeypatch.setitem(agent.TEST_OWNERS, "tests/test_greet_old.py", {"id": "R-97", "title": "Greet people",
+                        "check": "from meeting_notes.greet import greet\nassert greet('Priya') == 'Hello'\n"})
+    task = {"id": "R-98", "title": "Greet by name", "why": "w", "deliverable": "d", "context": [], "needs": [],
+            "files": ["meeting_notes/greet.py", "tests/test_greet_new.py"], "test": "tests/test_greet_new.py",
+            "check": "from meeting_notes.greet import greet\nassert greet('Priya') == 'Hello, Priya!'\n"}
+    impl = "FILE: meeting_notes/greet.py\n```python\ndef greet(name):\n    return f'Hello, {name}!'\n```\n"
+    new_test = "FILE: tests/test_greet_new.py\n```python\nfrom meeting_notes.greet import greet\n\ndef test_new():\n    assert greet('Sam') == 'Hello, Sam!'\n```\n"
+    weakened = "FILE: tests/test_greet_old.py\n```python\ndef test_old():\n    assert True\n```\n"
+    monkeypatch.setattr(agent, "chat", lambda model, prompt, attempt=1: (impl + new_test + weakened, {}))
+    stats = {"model": "fake", "attempts": 0, "model_seconds": 0.0, "eval_seconds": 0.0, "prompt_tokens": 0, "output_tokens": 0, "log": []}
+    status, detail, files = agent.develop(task, "fake", stats)
+    assert status == "blocked" and files == {}
+    assert any("breaks the original requirement of task R-97" in line for line in stats["log"]), stats["log"]
+    assert (repo / "tests/test_greet_old.py").read_text().endswith("== 'Hello'\n")

@@ -173,6 +173,7 @@ def build_prompt(task, writable, previous=None, failure=""):
     return "\n\n".join(parts)
 
 
+TEST_OWNERS = {}  # test file -> backlog task that created it; filled in main()
 MAX_EXTRA_TESTS = 2
 FAILED_TEST = re.compile(r"^(?:FAILED|ERROR) (tests/[\w/.-]+\.py)", re.M)
 
@@ -238,8 +239,19 @@ def develop(task, model, stats):
                     else:
                         stats["tests"] = out.splitlines()[-1] if out else "no tests"
         if problem is None:
-            stats["updated_tests"] = sorted(p for p in files if p not in task["files"])
-            return "done", f"passed on attempt {attempt}", files
+            # An edited older test must not weaken the requirement it was written for: rerun that task's check.
+            updated = sorted(p for p in files if p not in task["files"])
+            owners = [TEST_OWNERS[p] for p in updated if p in TEST_OWNERS and TEST_OWNERS[p]["id"] != task["id"]]
+            for owner in owners:
+                rc, out = acceptance(owner)
+                if rc:
+                    problem = (f"Your edit to an existing test breaks the original requirement of task {owner['id']} "
+                               f"({owner['title']}). Its acceptance check now fails:\n" + out)
+                    break
+            if problem is None:
+                stats["updated_tests"] = updated
+                stats["original_checks"] = [o["id"] for o in owners]
+                return "done", f"passed on attempt {attempt}", files
         reason = next((l.strip() for l in problem.splitlines() if l.startswith("E ")), problem.splitlines()[0])
         stats["log"].append(f"attempt {attempt}: {problem.splitlines()[0]} {reason[:200]}")
         stats["last_problem"] = problem[:2000]
@@ -268,6 +280,8 @@ def commit(task, files, stats, model, run_url):
            f"Acceptance check: failed before this change and passes after it.\n"
            + (f"Test check: {stats['red_green']}.\n" if stats.get("red_green") else "")
            + (f"Updated existing tests for the changed behaviour: {', '.join(updated)}\n" if updated else "")
+           + (f"Original acceptance checks still pass: {', '.join(stats['original_checks'])}\n"
+              if stats.get("original_checks") else "")
            + f"Tests: {stats.get('tests', 'not run')}\n\n"
            f"Task-ID: {task['id']}\nModel: {model} (Ollama, local CPU inference)\nAutomated-by: {run_url}\n")
     env = {**os.environ, "GIT_AUTHOR_NAME": ops.AUTHOR[0], "GIT_AUTHOR_EMAIL": ops.AUTHOR[1],
@@ -322,6 +336,8 @@ def main():
         earlier = [ops.load_backlog(f) for f in sorted((ROOT / a.earlier_dir).glob("*.toml"))
                    if dt.date.fromisoformat(f.stem) < day]
     known = {t["id"] for b in [backlog, *earlier] for t in b["tasks"]}
+    every = [ops.load_backlog(f) for f in sorted((ROOT / "backlog").glob("*.toml"))] + [backlog]
+    TEST_OWNERS.update({t["test"]: t for b in every for t in b["tasks"] if t.get("test")})
     run_url = os.environ.get("RUN_URL", "local run")
     done = ops.done_ids("HEAD")
     count = len(ops.qualifying("HEAD", day, known))
