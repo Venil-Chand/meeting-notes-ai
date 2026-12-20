@@ -1,0 +1,218 @@
+name: Development round
+
+# One round: the read-only develop job makes at most one tested commit, then the publish job
+# validates it with git alone and pushes it. develop.yml chains up to seven rounds per run, so
+# progress reaches the working branch after every task and an interruption loses at most one.
+on:
+  workflow_call:
+    inputs:
+      model:
+        type: string
+        required: true
+      backlog:
+        type: string
+        default: ""
+      branch:
+        type: string
+        default: ""
+      skip:
+        type: string
+        default: ""
+      windows:
+        type: string
+        default: "false"
+      final:
+        type: string
+        default: "false"
+    outputs:
+      go:
+        value: ${{ jobs.develop.outputs.go }}
+      more:
+        value: ${{ jobs.develop.outputs.more == 'true' && jobs.publish.result == 'success' }}
+      blocked:
+        value: ${{ jobs.develop.outputs.blocked }}
+      date:
+        value: ${{ jobs.develop.outputs.date }}
+      branch:
+        value: ${{ jobs.develop.outputs.branch }}
+      suite:
+        value: ${{ jobs.develop.outputs.suite }}
+      windows:
+        value: ${{ jobs.develop.outputs.windows }}
+      final:
+        value: ${{ jobs.develop.outputs.final }}
+
+permissions: {}
+
+env:
+  OLLAMA_VERSION: v0.40.20
+  MODEL: ${{ inputs.model }}
+  MODE: ${{ github.event_name == 'schedule' && 'schedule' || 'rehearsal' }}
+
+jobs:
+  develop:
+    name: Develop with the local model (read-only)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    permissions:
+      contents: read
+    outputs:
+      go: ${{ steps.gate.outputs.go }}
+      date: ${{ steps.gate.outputs.date }}
+      backlog: ${{ steps.gate.outputs.backlog }}
+      branch: ${{ steps.gate.outputs.branch }}
+      target: ${{ steps.gate.outputs.target }}
+      base: ${{ steps.gate.outputs.base }}
+      windows: ${{ steps.gate.outputs.windows }}
+      final: ${{ steps.gate.outputs.final }}
+      bundle: ${{ steps.bundle.outputs.bundle }}
+      suite: ${{ steps.verify.outputs.suite }}
+      merge_ready: ${{ steps.decide.outputs.merge_ready }}
+      more: ${{ steps.decide.outputs.more }}
+      blocked: ${{ steps.agent.outputs.blocked || inputs.skip }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false # no repository credentials in this job
+
+      - name: Check the date window and count landed tasks
+        id: gate
+        env:
+          BACKLOG: ${{ inputs.backlog }}
+          BRANCH: ${{ inputs.branch }}
+          WINDOWS: ${{ inputs.windows }}
+          FINAL: ${{ inputs.final }}
+        run: python3 -I automation/ops.py gate --mode "$MODE" --backlog "$BACKLOG" --branch "$BRANCH" --windows "$WINDOWS" --final "$FINAL"
+
+      - name: Resume from the working branch
+        if: steps.gate.outputs.go == 'true'
+        env:
+          START: ${{ steps.gate.outputs.start }}
+        run: git checkout -q -B work "$START" && git log --oneline -3
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: steps.gate.outputs.go == 'true'
+        with:
+          python-version: "3.12"
+
+      - name: Install app dependencies
+        if: steps.gate.outputs.go == 'true'
+        run: |
+          # constraints.txt pins every transitive package to versions verified before the schedule started
+          if [ -f constraints.txt ]; then python -m pip install -q -r requirements.txt -c constraints.txt; else python -m pip install -q -r requirements.txt; fi
+          python -m pip freeze | tee "$RUNNER_TEMP/freeze.txt"
+          { echo "<details><summary>Python packages</summary>"; echo; echo '```'; cat "$RUNNER_TEMP/freeze.txt"; echo '```'; echo "</details>"; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Install Ollama (local-only) and pull the model
+        if: steps.gate.outputs.need_ollama == 'true'
+        run: |
+          start=$(date +%s)
+          curl -fsSL "https://github.com/ollama/ollama/releases/download/${OLLAMA_VERSION}/ollama-linux-amd64.tar.zst" | sudo tar -x --zstd -C /usr
+          OLLAMA_HOST=127.0.0.1:11434 OLLAMA_NO_CLOUD=1 nohup ollama serve > "$RUNNER_TEMP/ollama.log" 2>&1 &
+          for i in $(seq 60); do curl -fsS http://127.0.0.1:11434/api/version && break; sleep 1; done
+          ollama pull "$MODEL" 2>&1 | tail -1
+          ollama list
+          echo "Ollama ${OLLAMA_VERSION} installed and \`$MODEL\` pulled in $(( $(date +%s) - start )) s. Listening on 127.0.0.1 only." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Develop the next task with the local model
+        id: agent
+        if: steps.gate.outputs.need_model == 'true'
+        timeout-minutes: 300
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          OLLAMA_MODEL: ${{ env.MODEL }}
+          SEED_BASE: ${{ github.run_number }}
+          BACKLOG: ${{ steps.gate.outputs.backlog }}
+          DAY: ${{ steps.gate.outputs.date }}
+          SKIP: ${{ inputs.skip }}
+        run: |
+          earlier=""
+          [ "$MODE" = schedule ] && earlier="--earlier-dir backlog"
+          python automation/agent.py --backlog "$BACKLOG" --date "$DAY" --model "$MODEL" --max-tasks 1 --skip "$SKIP" $earlier
+
+      - name: Verify the branch from a clean checkout
+        id: verify
+        if: always() && steps.gate.outputs.go == 'true'
+        env:
+          BACKLOG: ${{ steps.gate.outputs.backlog }}
+          DAY: ${{ steps.gate.outputs.date }}
+        run: python automation/ops.py verify --mode "$MODE" --date "$DAY" --backlog "$BACKLOG"
+
+      - name: Real-model integration tests before a merge
+        id: integration
+        if: always() && steps.gate.outputs.need_ollama == 'true' && fromJSON(steps.verify.outputs.count || '0') >= 7
+        continue-on-error: true # reported and blocks the merge, but does not hide the rest of the round
+        env:
+          OLLAMA_MODEL: ${{ env.MODEL }}
+        run: |
+          set +e
+          out=$(python -m pytest -q -p no:cacheprovider -m ollama 2>&1); rc=$?
+          echo "$out" | tail -5
+          echo "Integration tests against \`$MODEL\`: $(echo "$out" | tail -1) (exit $rc; 5 means none exist yet)" >> "$GITHUB_STEP_SUMMARY"
+          [ $rc -eq 0 ] || [ $rc -eq 5 ]
+
+      - name: Package new commits for the publish job
+        id: bundle
+        if: always() && steps.gate.outputs.go == 'true'
+        env:
+          START: ${{ steps.gate.outputs.start }}
+        run: python3 -I automation/ops.py bundle --since "$START"
+
+      - name: Decide whether to merge and whether another round is needed
+        id: decide
+        if: always() && steps.gate.outputs.go == 'true'
+        env:
+          SUITE_OK: ${{ steps.verify.outputs.suite_ok }}
+          COUNT: ${{ steps.verify.outputs.count }}
+          INTEGRATION: ${{ steps.integration.outcome }}
+          NEW: ${{ steps.bundle.outputs.new_commits }}
+        run: |
+          ready=false; more=false
+          if [ "$SUITE_OK" = true ] && [ "${COUNT:-0}" -ge 7 ] && [ "$INTEGRATION" != failure ]; then ready=true; fi
+          if [ "${NEW:-0}" -ge 1 ] && [ "${COUNT:-0}" -lt 7 ]; then more=true; fi
+          echo "merge_ready=$ready" >> "$GITHUB_OUTPUT"; echo "more=$more" >> "$GITHUB_OUTPUT"
+          echo "Round result: ${NEW:-0} new commit(s); ${COUNT:-0} for today on the branch; full suite ok: $SUITE_OK; integration: ${INTEGRATION:-not run}; merge ready: $ready; another round: $more." >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    name: Validate and push (write access, runs no project code)
+    needs: develop
+    if: ${{ !cancelled() && needs.develop.outputs.go == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Validate, push, merge and verify on the remote
+        env:
+          BUNDLE: ${{ needs.develop.outputs.bundle }}
+          DAY: ${{ needs.develop.outputs.date }}
+          BACKLOG: ${{ needs.develop.outputs.backlog }}
+          BRANCH: ${{ needs.develop.outputs.branch }}
+          TARGET: ${{ needs.develop.outputs.target }}
+          BASE: ${{ needs.develop.outputs.base }}
+          READY: ${{ needs.develop.outputs.merge_ready }}
+          SUITE: ${{ needs.develop.outputs.suite }}
+        run: |
+          echo "Full suite on the branch tip (clean checkout, develop job): $SUITE" >> "$GITHUB_STEP_SUMMARY"
+          python3 -I automation/ops.py publish --mode "$MODE" --date "$DAY" --backlog "$BACKLOG" \
+            --branch "$BRANCH" --target "$TARGET" --base "$BASE" --merge-ready "$READY"
+
+      - name: Check how GitHub attributes the latest commit and profile contributions
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ needs.develop.outputs.branch }}
+          DAY: ${{ needs.develop.outputs.date }}
+        run: |
+          git fetch -q origin
+          sha=$(git rev-parse "origin/$BRANCH" 2>/dev/null) || exit 0
+          gh api "repos/$GITHUB_REPOSITORY/commits/$sha" --jq '"Latest commit on the branch \(.sha[0:7]): GitHub shows author **\(.author.login // "not linked")** and committer **\(.committer.login // "not linked")**."' >> "$GITHUB_STEP_SUMMARY"
+          gh api graphql -f login=Venil-Chand -f from="${DAY}T00:00:00Z" -f to="${DAY}T23:59:59Z" -f query='
+            query($login:String!,$from:DateTime!,$to:DateTime!){user(login:$login){contributionsCollection(from:$from,to:$to){
+              contributionCalendar{weeks{contributionDays{date contributionCount}}}}}}' \
+            --jq '"GitHub profile contributions reported for \(.data.user.contributionsCollection.contributionCalendar.weeks[0].contributionDays[0].date): \(.data.user.contributionsCollection.contributionCalendar.weeks[0].contributionDays[0].contributionCount) (all public activity, counted separately from the commits above)."' \
+            >> "$GITHUB_STEP_SUMMARY" || echo "Profile contribution count unavailable." >> "$GITHUB_STEP_SUMMARY"

@@ -157,6 +157,8 @@ def cmd_gate(a):
         windows, final = a.windows == "true", a.final == "true"
     outputs(go="true", date=day, backlog=backlog, branch=branch, target=target, base=base, start=start,
             landed=landed, on_branch=on_branch, need_model="true" if on_branch < TARGET else "false",
+            # a pending merge still needs Ollama for the real-model integration tests
+            need_ollama="true" if on_branch < TARGET or landed < TARGET else "false",
             windows=str(windows).lower(), final=str(final).lower())
     summary(f"Auckland date {day}: {landed} task commits landed on `{target}`, {on_branch} on `{branch}`; target {TARGET}.")
 

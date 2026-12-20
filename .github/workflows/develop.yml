@@ -1,6 +1,8 @@
 name: Automated development
 
-# The schedule is added only after the hosted rehearsal has passed.
+# Each run chains up to seven rounds (round.yml). A round makes at most one tested commit with the
+# local model in a read-only job, then a separate write job validates and pushes it.
+# The schedule is added only after the hosted rehearsal and recovery checks have passed.
 on:
   workflow_dispatch:
     inputs:
@@ -12,9 +14,9 @@ on:
         default: rehearsal/run-1
       model:
         description: Ollama model
-        default: qwen2.5-coder:7b
+        default: qwen3.5:9b
       max_tasks:
-        description: Stop after this many new commits (a small number tests recovery)
+        description: Rounds to run, one new commit each (at most 7)
         default: "7"
       windows:
         description: Also run the Windows verification job
@@ -33,160 +35,104 @@ concurrency:
 
 env:
   OLLAMA_VERSION: v0.40.20
-  MODEL: ${{ inputs.model || 'qwen2.5-coder:7b' }}
-  MAX_TASKS: ${{ inputs.max_tasks || '7' }}
   MODE: ${{ github.event_name == 'schedule' && 'schedule' || 'rehearsal' }}
 
 jobs:
-  develop:
-    name: Develop with the local model (read-only)
-    runs-on: ubuntu-24.04
-    timeout-minutes: 350
-    permissions:
-      contents: read
-    outputs:
-      go: ${{ steps.gate.outputs.go }}
-      date: ${{ steps.gate.outputs.date }}
-      backlog: ${{ steps.gate.outputs.backlog }}
-      branch: ${{ steps.gate.outputs.branch }}
-      target: ${{ steps.gate.outputs.target }}
-      base: ${{ steps.gate.outputs.base }}
-      bundle: ${{ steps.bundle.outputs.bundle }}
-      merge_ready: ${{ steps.verify.outputs.merge_ready }}
-      suite: ${{ steps.verify.outputs.suite }}
-      windows: ${{ steps.gate.outputs.windows }}
-      final: ${{ steps.gate.outputs.final }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false # no repository credentials in this job
-
-      - name: Check the date window and count landed tasks
-        id: gate
-        env:
-          BACKLOG: ${{ inputs.backlog }}
-          BRANCH: ${{ inputs.branch }}
-          WINDOWS: ${{ inputs.windows || false }}
-          FINAL: ${{ inputs.final || false }}
-        run: python3 -I automation/ops.py gate --mode "$MODE" --backlog "$BACKLOG" --branch "$BRANCH" --windows "$WINDOWS" --final "$FINAL"
-
-      - name: Resume from the working branch
-        if: steps.gate.outputs.go == 'true'
-        env:
-          START: ${{ steps.gate.outputs.start }}
-        run: git checkout -q -B work "$START" && git log --oneline -3
-
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        if: steps.gate.outputs.go == 'true'
-        with:
-          python-version: "3.12"
-
-      - name: Install app dependencies
-        if: steps.gate.outputs.go == 'true'
-        run: |
-          # constraints.txt pins every transitive package to versions verified before the schedule started
-          if [ -f constraints.txt ]; then python -m pip install -q -r requirements.txt -c constraints.txt; else python -m pip install -q -r requirements.txt; fi
-          python -m pip freeze | tee "$RUNNER_TEMP/freeze.txt"
-          { echo "<details><summary>Python packages</summary>"; echo; echo '```'; cat "$RUNNER_TEMP/freeze.txt"; echo '```'; echo "</details>"; } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Install Ollama (local-only) and pull the model
-        if: steps.gate.outputs.need_model == 'true'
-        run: |
-          start=$(date +%s)
-          curl -fsSL "https://github.com/ollama/ollama/releases/download/${OLLAMA_VERSION}/ollama-linux-amd64.tar.zst" | sudo tar -x --zstd -C /usr
-          OLLAMA_HOST=127.0.0.1:11434 OLLAMA_NO_CLOUD=1 nohup ollama serve > "$RUNNER_TEMP/ollama.log" 2>&1 &
-          for i in $(seq 60); do curl -fsS http://127.0.0.1:11434/api/version && break; sleep 1; done
-          ollama pull "$MODEL" 2>&1 | tail -1
-          ollama list
-          echo "Ollama ${OLLAMA_VERSION} installed and \`$MODEL\` pulled in $(( $(date +%s) - start )) s. Listening on 127.0.0.1 only." >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Develop tasks with the local model
-        if: steps.gate.outputs.need_model == 'true'
-        timeout-minutes: 300
-        env:
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          OLLAMA_MODEL: ${{ env.MODEL }}
-          BACKLOG: ${{ steps.gate.outputs.backlog }}
-          DAY: ${{ steps.gate.outputs.date }}
-        run: |
-          earlier=""
-          [ "$MODE" = schedule ] && earlier="--earlier-dir backlog"
-          python automation/agent.py --backlog "$BACKLOG" --date "$DAY" --model "$MODEL" --max-tasks "$MAX_TASKS" $earlier
-
-      - name: Real-model integration tests
-        if: always() && steps.gate.outputs.need_model == 'true'
-        env:
-          OLLAMA_MODEL: ${{ env.MODEL }}
-        run: |
-          set +e
-          out=$(python -m pytest -q -p no:cacheprovider -m ollama 2>&1); rc=$?
-          echo "$out" | tail -5
-          echo "Integration tests against \`$MODEL\`: $(echo "$out" | tail -1) (exit $rc; 5 means none exist yet)" >> "$GITHUB_STEP_SUMMARY"
-          [ $rc -eq 0 ] || [ $rc -eq 5 ]
-
-      - name: Verify the branch from a clean checkout
-        id: verify
-        if: always() && steps.gate.outputs.go == 'true'
-        env:
-          BACKLOG: ${{ steps.gate.outputs.backlog }}
-          DAY: ${{ steps.gate.outputs.date }}
-        run: python automation/ops.py verify --mode "$MODE" --date "$DAY" --backlog "$BACKLOG"
-
-      - name: Package new commits for the publish job
-        id: bundle
-        if: always() && steps.gate.outputs.go == 'true'
-        env:
-          START: ${{ steps.gate.outputs.start }}
-        run: python3 -I automation/ops.py bundle --since "$START"
-
-  publish:
-    name: Validate and push (write access, runs no project code)
-    needs: develop
-    if: ${{ !cancelled() && needs.develop.outputs.go == 'true' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
+  round-1:
+    name: Round 1
+    uses: ./.github/workflows/round.yml
     permissions:
       contents: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
+    with:
+      model: ${{ inputs.model || 'qwen3.5:9b' }}
+      backlog: ${{ inputs.backlog }}
+      branch: ${{ inputs.branch }}
+      skip: ""
+      windows: ${{ inputs.windows && 'true' || 'false' }}
+      final: ${{ inputs.final && 'true' || 'false' }}
 
-      - name: Validate, push, merge and verify on the remote
-        env:
-          BUNDLE: ${{ needs.develop.outputs.bundle }}
-          DAY: ${{ needs.develop.outputs.date }}
-          BACKLOG: ${{ needs.develop.outputs.backlog }}
-          BRANCH: ${{ needs.develop.outputs.branch }}
-          TARGET: ${{ needs.develop.outputs.target }}
-          BASE: ${{ needs.develop.outputs.base }}
-          READY: ${{ needs.develop.outputs.merge_ready }}
-          SUITE: ${{ needs.develop.outputs.suite }}
-        run: |
-          echo "Full suite on the branch tip (clean checkout, develop job): $SUITE" >> "$GITHUB_STEP_SUMMARY"
-          python3 -I automation/ops.py publish --mode "$MODE" --date "$DAY" --backlog "$BACKLOG" \
-            --branch "$BRANCH" --target "$TARGET" --base "$BASE" --merge-ready "$READY"
+  round-2:
+    name: Round 2
+    needs: round-1
+    if: ${{ !cancelled() && needs.round-1.outputs.more == 'true' && fromJSON(inputs.max_tasks || '7') >= 2 }}
+    uses: ./.github/workflows/round.yml
+    permissions:
+      contents: write
+    with:
+      model: ${{ inputs.model || 'qwen3.5:9b' }}
+      backlog: ${{ inputs.backlog }}
+      branch: ${{ inputs.branch }}
+      skip: ${{ needs.round-1.outputs.blocked }}
 
-      - name: Check how GitHub attributes the latest commit and profile contributions
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BRANCH: ${{ needs.develop.outputs.branch }}
-          DAY: ${{ needs.develop.outputs.date }}
-        run: |
-          git fetch -q origin
-          sha=$(git rev-parse "origin/$BRANCH" 2>/dev/null) || exit 0
-          gh api "repos/$GITHUB_REPOSITORY/commits/$sha" --jq '"Latest commit on the branch \(.sha[0:7]): GitHub shows author **\(.author.login // "not linked")** and committer **\(.committer.login // "not linked")**."' >> "$GITHUB_STEP_SUMMARY"
-          gh api graphql -f login=Venil-Chand -f from="${DAY}T00:00:00Z" -f to="${DAY}T23:59:59Z" -f query='
-            query($login:String!,$from:DateTime!,$to:DateTime!){user(login:$login){contributionsCollection(from:$from,to:$to){
-              contributionCalendar{weeks{contributionDays{date contributionCount}}}}}}' \
-            --jq '"GitHub profile contributions reported for \(.data.user.contributionsCollection.contributionCalendar.weeks[0].contributionDays[0].date): \(.data.user.contributionsCollection.contributionCalendar.weeks[0].contributionDays[0].contributionCount) (all public activity, counted separately from the commits above)."' \
-            >> "$GITHUB_STEP_SUMMARY" || echo "Profile contribution count unavailable." >> "$GITHUB_STEP_SUMMARY"
+  round-3:
+    name: Round 3
+    needs: round-2
+    if: ${{ !cancelled() && needs.round-2.outputs.more == 'true' && fromJSON(inputs.max_tasks || '7') >= 3 }}
+    uses: ./.github/workflows/round.yml
+    permissions:
+      contents: write
+    with:
+      model: ${{ inputs.model || 'qwen3.5:9b' }}
+      backlog: ${{ inputs.backlog }}
+      branch: ${{ inputs.branch }}
+      skip: ${{ needs.round-2.outputs.blocked }}
+
+  round-4:
+    name: Round 4
+    needs: round-3
+    if: ${{ !cancelled() && needs.round-3.outputs.more == 'true' && fromJSON(inputs.max_tasks || '7') >= 4 }}
+    uses: ./.github/workflows/round.yml
+    permissions:
+      contents: write
+    with:
+      model: ${{ inputs.model || 'qwen3.5:9b' }}
+      backlog: ${{ inputs.backlog }}
+      branch: ${{ inputs.branch }}
+      skip: ${{ needs.round-3.outputs.blocked }}
+
+  round-5:
+    name: Round 5
+    needs: round-4
+    if: ${{ !cancelled() && needs.round-4.outputs.more == 'true' && fromJSON(inputs.max_tasks || '7') >= 5 }}
+    uses: ./.github/workflows/round.yml
+    permissions:
+      contents: write
+    with:
+      model: ${{ inputs.model || 'qwen3.5:9b' }}
+      backlog: ${{ inputs.backlog }}
+      branch: ${{ inputs.branch }}
+      skip: ${{ needs.round-4.outputs.blocked }}
+
+  round-6:
+    name: Round 6
+    needs: round-5
+    if: ${{ !cancelled() && needs.round-5.outputs.more == 'true' && fromJSON(inputs.max_tasks || '7') >= 6 }}
+    uses: ./.github/workflows/round.yml
+    permissions:
+      contents: write
+    with:
+      model: ${{ inputs.model || 'qwen3.5:9b' }}
+      backlog: ${{ inputs.backlog }}
+      branch: ${{ inputs.branch }}
+      skip: ${{ needs.round-5.outputs.blocked }}
+
+  round-7:
+    name: Round 7
+    needs: round-6
+    if: ${{ !cancelled() && needs.round-6.outputs.more == 'true' && fromJSON(inputs.max_tasks || '7') >= 7 }}
+    uses: ./.github/workflows/round.yml
+    permissions:
+      contents: write
+    with:
+      model: ${{ inputs.model || 'qwen3.5:9b' }}
+      backlog: ${{ inputs.backlog }}
+      branch: ${{ inputs.branch }}
+      skip: ${{ needs.round-6.outputs.blocked }}
 
   windows:
     name: Verify on Windows (read-only)
-    needs: [develop, publish]
-    if: ${{ !cancelled() && needs.develop.outputs.go == 'true' && needs.develop.outputs.windows == 'true' }}
+    needs: [round-1, round-2, round-3, round-4, round-5, round-6, round-7]
+    if: ${{ !cancelled() && needs.round-1.outputs.go == 'true' && needs.round-1.outputs.windows == 'true' }}
     runs-on: windows-2025
     timeout-minutes: 120
     permissions:
@@ -198,7 +144,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.develop.outputs.branch }}
+          ref: ${{ needs.round-1.outputs.branch }}
           persist-credentials: false
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -244,8 +190,8 @@ jobs:
 
   final-report:
     name: Final report and release (write access, runs no project code)
-    needs: [develop, publish, windows]
-    if: ${{ !cancelled() && needs.develop.outputs.final == 'true' }}
+    needs: [round-1, round-2, round-3, round-4, round-5, round-6, round-7, windows]
+    if: ${{ !cancelled() && needs.round-1.outputs.final == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -258,7 +204,7 @@ jobs:
       - name: Write the report and publish it with the release
         env:
           GH_TOKEN: ${{ github.token }}
-          SUITE: ${{ needs.develop.outputs.suite }}
+          SUITE: ${{ needs.round-7.outputs.suite || needs.round-6.outputs.suite || needs.round-5.outputs.suite || needs.round-4.outputs.suite || needs.round-3.outputs.suite || needs.round-2.outputs.suite || needs.round-1.outputs.suite }}
           WINDOWS_RESULT: ${{ needs.windows.outputs.result || needs.windows.result }}
         run: |
           git fetch -q origin

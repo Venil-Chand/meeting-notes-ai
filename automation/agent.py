@@ -24,6 +24,8 @@ ROOT = ops.ROOT
 OLLAMA = "http://127.0.0.1:11434"
 PY = sys.executable
 MAX_ATTEMPTS = 3
+# Different runs explore different answers; within a run each retry also changes seed and temperature.
+SEED_BASE = int(os.environ.get("SEED_BASE", "0") or 0)
 ENV = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "LANG", "SYSTEMROOT", "TEMP", "TMP", "OLLAMA_MODEL")}
 ENV.update(PYTHONPATH=str(ROOT), PYTHONDONTWRITEBYTECODE="1", PYTHONUTF8="1", OLLAMA_HOST="127.0.0.1:11434")
 
@@ -93,7 +95,7 @@ def chat(model, prompt, attempt=1, timeout=1800):
     body = {"model": model, "stream": False, "keep_alive": "60m",
             "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}],
             "options": {"temperature": (0.2, 0.6, 0.9)[min(attempt, 3) - 1], "num_ctx": 16384,
-                        "num_predict": 6144, "seed": attempt}}
+                        "num_predict": 6144, "seed": SEED_BASE * 10 + attempt}}
     if "thinking" in capabilities(model):
         body["think"] = False  # reasoning tokens are too slow on a CPU runner
     req = urllib.request.Request(f"{OLLAMA}/api/chat", json.dumps(body).encode(), {"Content-Type": "application/json"})
@@ -287,8 +289,10 @@ def main():
     p.add_argument("--earlier-dir", default="", help="backlog folder for carry-over tasks (scheduled mode)")
     p.add_argument("--max-tasks", type=int, default=ops.TARGET, help="stop after this many new commits")
     p.add_argument("--budget-minutes", type=float, default=230, help="start no new task after this")
+    p.add_argument("--skip", default="", help="comma-separated task IDs already blocked in this run")
     p.add_argument("--out", default="")
     a = p.parse_args()
+    skip = {i for i in a.skip.split(",") if i}
     started = time.time()
     day = dt.date.fromisoformat(a.date)
     backlog = ops.load_backlog(ROOT / a.backlog)
@@ -300,7 +304,7 @@ def main():
     run_url = os.environ.get("RUN_URL", "local run")
     done = ops.done_ids("HEAD")
     count = len(ops.qualifying("HEAD", day, known))
-    pending = [t for t in candidates(backlog, earlier) if t["id"] not in done]
+    pending = [t for t in candidates(backlog, earlier) if t["id"] not in done and t["id"] not in skip]
     results, made = [], 0
     env_line = environment(a.model)
     print(f"Environment: {env_line}\nAlready done today: {count}", flush=True)
@@ -337,6 +341,8 @@ def main():
         if missing and not task["reserve"] and task["date"] == backlog["date"]:
             results.append({"id": task["id"], "status": "blocked", "detail": f"waiting on {', '.join(missing)}"})
     elapsed = time.time() - started
+    blocked = skip | {r["id"] for r in results if r["status"] == "blocked" and not r["detail"].startswith("waiting on")}
+    ops.outputs(made=made, count=count, blocked=",".join(sorted(blocked)))
     if a.out:
         Path(a.out).write_text(json.dumps({"environment": env_line, "minutes": round(elapsed / 60, 1),
                                            "count": count, "results": results}, indent=2), encoding="utf-8")
