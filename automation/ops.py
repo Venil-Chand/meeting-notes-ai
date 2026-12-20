@@ -117,6 +117,7 @@ def run_suite(cwd):
     """Deterministic test suite. Exit code 5 means no tests yet, which is fine before day one."""
     env = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "LANG", "SYSTEMROOT", "TEMP", "TMP")}
     env["PYTHONPATH"] = str(cwd)
+    env["PYTHONUTF8"] = "1"
     p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider"], cwd=cwd, env=env,
                        capture_output=True, text=True, encoding="utf-8", timeout=1800)
     tail = (p.stdout + p.stderr).strip().splitlines()[-1:] or ["no output"]

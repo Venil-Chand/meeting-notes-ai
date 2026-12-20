@@ -25,7 +25,7 @@ OLLAMA = "http://127.0.0.1:11434"
 PY = sys.executable
 MAX_ATTEMPTS = 3
 ENV = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "LANG", "SYSTEMROOT", "TEMP", "TMP", "OLLAMA_MODEL")}
-ENV.update(PYTHONPATH=str(ROOT), PYTHONDONTWRITEBYTECODE="1", OLLAMA_HOST="127.0.0.1:11434")
+ENV.update(PYTHONPATH=str(ROOT), PYTHONDONTWRITEBYTECODE="1", PYTHONUTF8="1", OLLAMA_HOST="127.0.0.1:11434")
 
 SYSTEM = """You are a careful Python developer on "Meeting Notes AI", a Streamlit app that turns a pasted
 meeting transcript into a summary, confirmed decisions, action items and open questions, using a

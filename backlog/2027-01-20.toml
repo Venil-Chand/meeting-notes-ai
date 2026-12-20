@@ -5,7 +5,7 @@ theme = "Build a runnable Streamlit skeleton with a clearly labelled sample tran
 id = "T0120-01"
 title = "Add fictional sample meeting transcripts"
 why = "People need something to try before pasting their own meeting. Fictional samples also give every later test a shared, privacy-safe input, including the Alex and Priya pricing example that defines the core behaviour."
-deliverable = "SAMPLES, sample_names() and get_sample(name) in meeting_notes/samples.py, with tests."
+deliverable = "SAMPLES, sample_names() and get_sample(name) in meeting_notes/samples.py, with tests. Transcripts contain both ' and \" characters, so store each one as a triple-double-quoted string (\"\"\"...\"\"\") or build it with explicit \\n line breaks."
 files = ["meeting_notes/samples.py", "tests/test_samples.py"]
 test = "tests/test_samples.py"
 check = '''
@@ -142,7 +142,7 @@ assert "0.1.0" in side and "stay on this computer" in side
 id = "T0120-07"
 title = "Check that example quotes really appear in the samples"
 why = "The examples teach what good evidence looks like. A quote that does not appear word for word in its sample would teach the opposite, so the data must check itself."
-deliverable = "example_problems() in meeting_notes/examples.py returning a list of problems (empty when all quotes appear in their sample), with tests."
+deliverable = "example_problems() in meeting_notes/examples.py returning a list of strings, one per problem, each naming the sample (empty when every quote appears word for word in its sample), with tests."
 files = ["meeting_notes/examples.py", "tests/test_example_problems.py"]
 test = "tests/test_example_problems.py"
 context = ["meeting_notes/samples.py"]
