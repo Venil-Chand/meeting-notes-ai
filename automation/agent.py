@@ -33,6 +33,8 @@ locally installed Ollama model. Python 3.12. Libraries available: the standard l
 pydantic (v2), requests, pytest. Nothing else.
 
 Rules:
+- The acceptance check is the specification and cannot change. Make every assertion in it pass
+  exactly as written: same function names, arguments, return values, spelling and letter case.
 - Write only the files listed under "Files you may write". Always write each file in full.
 - Keep existing behaviour and existing public functions unless the task says otherwise.
 - Tests use pytest, are deterministic and never call a real model or the network (use fakes).
