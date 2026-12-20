@@ -48,6 +48,7 @@ jobs:
       backlog: ${{ inputs.backlog }}
       branch: ${{ inputs.branch }}
       skip: ""
+      last: ${{ fromJSON(inputs.max_tasks || '7') <= 1 && 'true' || 'false' }}
       windows: ${{ inputs.windows && 'true' || 'false' }}
       final: ${{ inputs.final && 'true' || 'false' }}
 
@@ -63,6 +64,7 @@ jobs:
       backlog: ${{ inputs.backlog }}
       branch: ${{ inputs.branch }}
       skip: ${{ needs.round-1.outputs.blocked }}
+      last: ${{ fromJSON(inputs.max_tasks || '7') <= 2 && 'true' || 'false' }}
 
   round-3:
     name: Round 3
@@ -76,6 +78,7 @@ jobs:
       backlog: ${{ inputs.backlog }}
       branch: ${{ inputs.branch }}
       skip: ${{ needs.round-2.outputs.blocked }}
+      last: ${{ fromJSON(inputs.max_tasks || '7') <= 3 && 'true' || 'false' }}
 
   round-4:
     name: Round 4
@@ -89,6 +92,7 @@ jobs:
       backlog: ${{ inputs.backlog }}
       branch: ${{ inputs.branch }}
       skip: ${{ needs.round-3.outputs.blocked }}
+      last: ${{ fromJSON(inputs.max_tasks || '7') <= 4 && 'true' || 'false' }}
 
   round-5:
     name: Round 5
@@ -102,6 +106,7 @@ jobs:
       backlog: ${{ inputs.backlog }}
       branch: ${{ inputs.branch }}
       skip: ${{ needs.round-4.outputs.blocked }}
+      last: ${{ fromJSON(inputs.max_tasks || '7') <= 5 && 'true' || 'false' }}
 
   round-6:
     name: Round 6
@@ -115,6 +120,7 @@ jobs:
       backlog: ${{ inputs.backlog }}
       branch: ${{ inputs.branch }}
       skip: ${{ needs.round-5.outputs.blocked }}
+      last: ${{ fromJSON(inputs.max_tasks || '7') <= 6 && 'true' || 'false' }}
 
   round-7:
     name: Round 7
@@ -128,6 +134,7 @@ jobs:
       backlog: ${{ inputs.backlog }}
       branch: ${{ inputs.branch }}
       skip: ${{ needs.round-6.outputs.blocked }}
+      last: ${{ 'true' }}
 
   windows:
     name: Verify on Windows (read-only)

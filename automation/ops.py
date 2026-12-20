@@ -247,7 +247,8 @@ def cmd_publish(a):
     target_ref = f"origin/{a.target}" if ref_exists(f"origin/{a.target}") else "origin/main"
     rows = qualifying(tip, day, known)
     merged = False
-    if a.merge_ready == "true" and len(rows) >= TARGET:
+    # merge_ready is set on a run's last round after the clean-checkout suite and integration tests pass
+    if a.merge_ready == "true" and git("rev-parse", tip) != git("rev-parse", target_ref):
         problems = validate(target_ref, tip, known)
         if problems:
             summary("### Merge refused\n" + "\n".join(f"- {p}" for p in problems))

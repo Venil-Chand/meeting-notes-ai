@@ -24,6 +24,10 @@ on:
       final:
         type: string
         default: "false"
+      last:
+        description: "true when the caller runs no round after this one"
+        type: string
+        default: "false"
     outputs:
       go:
         value: ${{ jobs.develop.outputs.go }}
@@ -139,9 +143,29 @@ jobs:
           DAY: ${{ steps.gate.outputs.date }}
         run: python automation/ops.py verify --mode "$MODE" --date "$DAY" --backlog "$BACKLOG"
 
-      - name: Real-model integration tests before a merge
+      - name: Package new commits for the publish job
+        id: bundle
+        if: always() && steps.gate.outputs.go == 'true'
+        env:
+          START: ${{ steps.gate.outputs.start }}
+        run: python3 -I automation/ops.py bundle --since "$START"
+
+      - name: Is this the last round of the run?
+        id: last
+        if: always() && steps.gate.outputs.go == 'true'
+        env:
+          COUNT: ${{ steps.verify.outputs.count }}
+          NEW: ${{ steps.bundle.outputs.new_commits }}
+          LAST: ${{ inputs.last }}
+        run: |
+          # The run stops when the date has seven, when nothing more could be done, or after its final round.
+          last=false
+          if [ "${NEW:-0}" -lt 1 ] || [ "${COUNT:-0}" -ge 7 ] || [ "$LAST" = true ]; then last=true; fi
+          echo "last=$last" >> "$GITHUB_OUTPUT"
+
+      - name: Real-model integration tests before merging
         id: integration
-        if: always() && steps.gate.outputs.need_ollama == 'true' && fromJSON(steps.verify.outputs.count || '0') >= 7
+        if: always() && steps.last.outputs.last == 'true' && steps.gate.outputs.need_ollama == 'true'
         continue-on-error: true # reported and blocks the merge, but does not hide the rest of the round
         env:
           OLLAMA_MODEL: ${{ env.MODEL }}
@@ -152,13 +176,6 @@ jobs:
           echo "Integration tests against \`$MODEL\`: $(echo "$out" | tail -1) (exit $rc; 5 means none exist yet)" >> "$GITHUB_STEP_SUMMARY"
           [ $rc -eq 0 ] || [ $rc -eq 5 ]
 
-      - name: Package new commits for the publish job
-        id: bundle
-        if: always() && steps.gate.outputs.go == 'true'
-        env:
-          START: ${{ steps.gate.outputs.start }}
-        run: python3 -I automation/ops.py bundle --since "$START"
-
       - name: Decide whether to merge and whether another round is needed
         id: decide
         if: always() && steps.gate.outputs.go == 'true'
@@ -167,12 +184,14 @@ jobs:
           COUNT: ${{ steps.verify.outputs.count }}
           INTEGRATION: ${{ steps.integration.outcome }}
           NEW: ${{ steps.bundle.outputs.new_commits }}
+          LAST: ${{ steps.last.outputs.last }}
         run: |
+          # Merge at the end of every run, so a date that falls short still lands its tested work on main.
           ready=false; more=false
-          if [ "$SUITE_OK" = true ] && [ "${COUNT:-0}" -ge 7 ] && [ "$INTEGRATION" != failure ]; then ready=true; fi
-          if [ "${NEW:-0}" -ge 1 ] && [ "${COUNT:-0}" -lt 7 ]; then more=true; fi
+          if [ "$LAST" = true ] && [ "$SUITE_OK" = true ] && [ "$INTEGRATION" != failure ]; then ready=true; fi
+          if [ "$LAST" != true ]; then more=true; fi
           echo "merge_ready=$ready" >> "$GITHUB_OUTPUT"; echo "more=$more" >> "$GITHUB_OUTPUT"
-          echo "Round result: ${NEW:-0} new commit(s); ${COUNT:-0} for today on the branch; full suite ok: $SUITE_OK; integration: ${INTEGRATION:-not run}; merge ready: $ready; another round: $more." >> "$GITHUB_STEP_SUMMARY"
+          echo "Round result: ${NEW:-0} new commit(s); ${COUNT:-0} for today on the branch; full suite ok: $SUITE_OK; integration: ${INTEGRATION:-not run}; last round: $LAST; merge ready: $ready." >> "$GITHUB_STEP_SUMMARY"
 
   publish:
     name: Validate and push (write access, runs no project code)
