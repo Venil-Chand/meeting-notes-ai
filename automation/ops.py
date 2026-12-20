@@ -275,7 +275,7 @@ cd meeting-notes-ai
 py -3.12 -m venv .venv
 Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 .venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
+python -m pip install -r requirements.txt -c constraints.txt
 ollama pull qwen2.5:7b
 streamlit run app.py"""
 

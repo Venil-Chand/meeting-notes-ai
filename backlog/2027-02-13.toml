@@ -13,7 +13,7 @@ test = "tests/test_docs_install_windows.py"
 check = '''
 text = open("docs/install-windows.md", encoding="utf-8").read()
 for cmd in ("git clone https://github.com/Venil-Chand/meeting-notes-ai.git", "cd meeting-notes-ai", "py -3.12 -m venv .venv",
-            ".venv\\Scripts\\Activate.ps1", "python -m pip install -r requirements.txt", "ollama pull qwen2.5:7b",
+            ".venv\\Scripts\\Activate.ps1", "python -m pip install -r requirements.txt -c constraints.txt", "ollama pull qwen2.5:7b",
             "streamlit run app.py", "Set-ExecutionPolicy -Scope Process"):
     assert cmd in text, cmd
 assert "# Install on Windows" in text and "1." in text
