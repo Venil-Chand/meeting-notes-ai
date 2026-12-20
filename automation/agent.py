@@ -371,6 +371,7 @@ def main():
     p.add_argument("--max-tasks", type=int, default=ops.TARGET, help="stop after this many new commits")
     p.add_argument("--budget-minutes", type=float, default=230, help="start no new task after this")
     p.add_argument("--skip", default="", help="comma-separated task IDs already blocked in this run")
+    p.add_argument("--tasks", default="", help="benchmark: comma-separated task IDs to attempt, in order")
     p.add_argument("--out", default="")
     a = p.parse_args()
     skip = {i for i in a.skip.split(",") if i}
@@ -389,6 +390,9 @@ def main():
     done = ops.done_ids("HEAD")
     count = len(ops.qualifying("HEAD", day, known))
     pending = [t for t in candidates(backlog, earlier) if t["id"] not in done and t["id"] not in skip]
+    if a.tasks:  # benchmark mode: exactly these backlog tasks, in this order
+        pending = [TASKS[i] for i in a.tasks.split(",") if i]
+        known |= set(TASKS)
     results, made = [], 0
     env_line = environment(a.model)
     print(f"Environment: {env_line}\nAlready done today: {count}", flush=True)

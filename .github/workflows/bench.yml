@@ -1,0 +1,102 @@
+name: Model benchmark
+
+# Compares local models on identical backlog tasks on standard GitHub-hosted CPU runners.
+# Read-only: commits stay on the runner and are thrown away. Never part of the daily development.
+on:
+  workflow_dispatch:
+    inputs:
+      models:
+        description: Comma-separated Ollama models
+        default: qwen3.5:9b,gemma4:e4b-it-q4_K_M,mimo-v2.6:9b,qwen2.5-coder:7b,qwen3.5:4b,gemma4:12b-it-qat
+      tasks:
+        description: Comma-separated backlog task IDs, attempted in this order
+        default: T0120-01,T0120-04,T0120-05,T0121-01,T0121-03,T0121-04,T0122-01,T0122-02,T0122-07,T0123-06,T0120-07
+
+permissions: {}
+
+concurrency:
+  group: model-benchmark
+  cancel-in-progress: false
+
+env:
+  OLLAMA_VERSION: v0.40.20
+
+jobs:
+  models:
+    runs-on: ubuntu-24.04
+    outputs:
+      list: ${{ steps.split.outputs.list }}
+    steps:
+      - id: split
+        env:
+          MODELS: ${{ inputs.models }}
+        run: echo "list=$(python3 -c 'import json, os; print(json.dumps([m.strip() for m in os.environ["MODELS"].split(",") if m.strip()]))')" >> "$GITHUB_OUTPUT"
+
+  bench:
+    name: ${{ matrix.model }}
+    needs: models
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        model: ${{ fromJSON(needs.models.outputs.list) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install app dependencies (pinned)
+        run: python -m pip install -q -r requirements.txt -c constraints.txt
+
+      - name: Install Ollama (local-only) and pull the model
+        env:
+          MODEL: ${{ matrix.model }}
+        run: |
+          curl -fsSL "https://github.com/ollama/ollama/releases/download/${OLLAMA_VERSION}/ollama-linux-amd64.tar.zst" | sudo tar -x --zstd -C /usr
+          OLLAMA_HOST=127.0.0.1:11434 OLLAMA_NO_CLOUD=1 nohup ollama serve > "$RUNNER_TEMP/ollama.log" 2>&1 &
+          for i in $(seq 60); do curl -fsS http://127.0.0.1:11434/api/version && break; sleep 1; done
+          ollama pull "$MODEL" 2>&1 | tail -1
+          ollama list
+
+      - name: Run the benchmark tasks
+        env:
+          MODEL: ${{ matrix.model }}
+          TASKS: ${{ inputs.tasks }}
+          OLLAMA_MODEL: ${{ matrix.model }}
+        run: |
+          git config user.name bench; git config user.email bench@example.invalid
+          # peak resident memory of all ollama processes, sampled every 5 s
+          ( while true; do ps -C ollama -o rss= | awk '{s+=$1} END {print s+0}' >> "$RUNNER_TEMP/rss.txt"; sleep 5; done ) &
+          start=$(date +%s)
+          python automation/agent.py --backlog backlog/2027-01-20.toml --date 2027-01-20 --model "$MODEL" \
+            --tasks "$TASKS" --max-tasks 99 --budget-minutes 300 --out "$RUNNER_TEMP/results.json" > "$RUNNER_TEMP/agent.log" 2>&1 || true
+          end=$(date +%s)
+          ollama ps | tee "$RUNNER_TEMP/ps.txt"
+          suite=$(python -m pytest -q -p no:cacheprovider 2>&1 | tail -1)
+          peak=$(sort -n "$RUNNER_TEMP/rss.txt" | tail -1)
+          python3 - "$RUNNER_TEMP/results.json" "$MODEL" "$((end - start))" "$peak" "$suite" <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import json, sys
+          path, model, secs, peak, suite = sys.argv[1:6]
+          r = json.load(open(path))["results"]
+          tried = [x for x in r if x.get("attempts")]
+          done = [x for x in tried if x["status"] == "done"]
+          first = [x for x in done if x["attempts"] == 1]
+          retried = [x for x in tried if x["attempts"] > 1 or x["status"] != "done"]
+          rescued = [x for x in done if x["attempts"] > 1]
+          out = sum(x.get("output_tokens", 0) for x in tried); ev = sum(x.get("eval_seconds", 0) for x in tried)
+          pin = sum(x.get("prompt_tokens", 0) for x in tried); pt = sum(x.get("model_seconds", 0) - x.get("eval_seconds", 0) for x in tried)
+          row = {"model": model, "tasks": len(r), "attempted": len(tried), "done": len(done), "first_attempt": len(first),
+                 "retry_success": f"{len(rescued)}/{len(retried)}", "gen_tok_s": round(out / ev, 2) if ev else 0,
+                 "prompt_tok_s": round(pin / pt, 1) if pt else 0, "peak_ollama_rss_gb": round(int(peak or 0) / 1048576, 1),
+                 "minutes": round(int(secs) / 60, 1), "suite_after": suite,
+                 "blocked": [x["id"] for x in r if x["status"] != "done"]}
+          print("BENCH " + json.dumps(row))
+          PY
+          grep -E '^\{"id"' "$RUNNER_TEMP/agent.log" | cut -c1-400 || true
