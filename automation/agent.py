@@ -134,7 +134,7 @@ def project_listing():
     return "\n".join(names) or "(no project files yet)"
 
 
-def build_prompt(task, feedback):
+def build_prompt(task, feedback, writable):
     parts = [f"# Task {task['id']}: {task['title']}", f"Why: {task['why']}", f"Deliverable: {task['deliverable']}"]
     if task.get("test"):
         parts.append(f"Write tests in {task['test']}. They must fail without your implementation and pass with it.")
@@ -143,28 +143,38 @@ def build_prompt(task, feedback):
     parts.append("Project files (names only):\n" + project_listing())
     for path in task["context"]:
         parts.append(f"Read-only file {path}:\n```\n{read(path) or '(missing)'}\n```")
-    for path in task["files"]:
+    for path in writable:
         current = read(path)
         parts.append(f"File you may write: {path}\n" + ("(new file)" if current is None else f"```\n{current}\n```"))
     if feedback:
         parts.append("Your previous answer did not work. Fix it.\n" + feedback)
-    parts.append("Files you may write: " + ", ".join(task["files"]))
+    parts.append("Files you may write: " + ", ".join(writable))
     return "\n\n".join(parts)
 
 
+MAX_EXTRA_TESTS = 2
+FAILED_TEST = re.compile(r"^(?:FAILED|ERROR) (tests/[\w/.-]+\.py)", re.M)
+
+
 def develop(task, model, stats):
-    """Try a task up to MAX_ATTEMPTS times. Returns (status, detail, written files)."""
+    """Try a task up to MAX_ATTEMPTS times. Returns (status, detail, written files).
+
+    If existing tests fail, the next attempt may update them (at most MAX_EXTRA_TESTS files), because a
+    task can deliberately change behaviour an older test checked. The commit message names them.
+    """
     rc, out = acceptance(task)
     if rc == 0:
         return "blocked", "acceptance check already passes before any change, so there is nothing meaningful to commit", {}
-    before = {p: read(p) for p in task["files"]}
+    writable = list(task["files"])
+    before = {p: read(p) for p in writable}
     feedback = ""
+    files = {}
     for attempt in range(1, MAX_ATTEMPTS + 1):
         write_all(before)
         stats["attempts"] = attempt
         t0 = time.time()
         try:
-            text, meta = chat(stats["model"], build_prompt(task, feedback), attempt)
+            text, meta = chat(stats["model"], build_prompt(task, feedback, writable), attempt)
         except Exception as e:  # noqa: BLE001 - any model failure is retried and reported
             feedback = f"(model call failed: {e})"
             stats["log"].append(f"attempt {attempt}: model call failed: {e}")
@@ -174,9 +184,9 @@ def develop(task, model, stats):
         stats["output_tokens"] += meta.get("eval_count", 0)
         stats["eval_seconds"] += meta.get("eval_duration", 0) / 1e9
         files = parse_files(text)
-        stray = sorted(set(files) - set(task["files"]))
-        files = {p: c for p, c in files.items() if p in task["files"]}
-        problem = None
+        stray = sorted(set(files) - set(writable))
+        files = {p: c for p, c in files.items() if p in writable}
+        problem, newly_writable = None, []
         if not files:
             problem = "No usable FILE blocks were found. Use the exact reply format."
         elif task.get("test") and task["test"] not in files:
@@ -187,7 +197,7 @@ def develop(task, model, stats):
             if rc:
                 problem = "The acceptance check failed:\n" + out
             else:
-                impl = {p: before[p] for p in files if p != task.get("test")}
+                impl = {p: before[p] for p in files if not p.startswith("tests/")}
                 if task.get("test") and impl:
                     write_all(impl)  # put the old implementation back and run only the new test
                     rc, out = pytest(task["test"])
@@ -201,13 +211,24 @@ def develop(task, model, stats):
                     rc, out = pytest()
                     if rc not in (0, 5):
                         problem = "The full test suite failed:\n" + out
+                        room = MAX_EXTRA_TESTS - (len(writable) - len(task["files"]))
+                        newly_writable = [f for f in dict.fromkeys(FAILED_TEST.findall(out))
+                                          if f not in writable and (ROOT / f).exists()][:max(room, 0)]
                     else:
                         stats["tests"] = out.splitlines()[-1] if out else "no tests"
         if problem is None:
+            stats["updated_tests"] = sorted(p for p in files if p not in task["files"])
             return "done", f"passed on attempt {attempt}", files
         reason = next((l.strip() for l in problem.splitlines() if l.startswith("E ")), problem.splitlines()[0])
         stats["log"].append(f"attempt {attempt}: {problem.splitlines()[0]} {reason[:200]}")
         stats["last_problem"] = problem[:2000]
+        if newly_writable:
+            for f in newly_writable:
+                before[f] = read(f)
+            writable += newly_writable
+            problem += ("\n\nThese existing tests now fail: " + ", ".join(newly_writable) + ". If your task deliberately "
+                        "changes the behaviour they check, update those tests (you may now write them). Otherwise fix "
+                        "your code so they pass. Never delete checks of behaviour your task does not change.")
         if stray:
             problem += f"\n(Ignored files you may not write: {', '.join(stray)})"
         shown = "\n".join(f"FILE: {p}\n```\n{c}\n```" for p, c in files.items())[:6000]
@@ -219,9 +240,11 @@ def develop(task, model, stats):
 def commit(task, files, stats, model, run_url):
     ops.git("add", "--", *files)
     why = textwrap.fill(task["why"], 72)
+    updated = stats.get("updated_tests") or []
     msg = (f"{task['id']}: {task['title']}\n\n{why}\n\nDeliverable: {task['deliverable']}\n"
            f"Acceptance check: failed before this change and passes after it.\n"
            + (f"Test check: {stats['red_green']}.\n" if stats.get("red_green") else "")
+           + (f"Updated existing tests for the changed behaviour: {', '.join(updated)}\n" if updated else "")
            + f"Tests: {stats.get('tests', 'not run')}\n\n"
            f"Task-ID: {task['id']}\nModel: {model} (Ollama, local CPU inference)\nAutomated-by: {run_url}\n")
     env = {**os.environ, "GIT_AUTHOR_NAME": ops.AUTHOR[0], "GIT_AUTHOR_EMAIL": ops.AUTHOR[1],
