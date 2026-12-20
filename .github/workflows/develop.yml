@@ -16,6 +16,14 @@ on:
       max_tasks:
         description: Stop after this many new commits (a small number tests recovery)
         default: "7"
+      windows:
+        description: Also run the Windows verification job
+        type: boolean
+        default: false
+      final:
+        description: Also write the final report (rehearsal shows it in the summary only)
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -46,6 +54,8 @@ jobs:
       bundle: ${{ steps.bundle.outputs.bundle }}
       merge_ready: ${{ steps.verify.outputs.merge_ready }}
       suite: ${{ steps.verify.outputs.suite }}
+      windows: ${{ steps.gate.outputs.windows }}
+      final: ${{ steps.gate.outputs.final }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -57,7 +67,9 @@ jobs:
         env:
           BACKLOG: ${{ inputs.backlog }}
           BRANCH: ${{ inputs.branch }}
-        run: python3 -I automation/ops.py gate --mode "$MODE" --backlog "$BACKLOG" --branch "$BRANCH"
+          WINDOWS: ${{ inputs.windows || false }}
+          FINAL: ${{ inputs.final || false }}
+        run: python3 -I automation/ops.py gate --mode "$MODE" --backlog "$BACKLOG" --branch "$BRANCH" --windows "$WINDOWS" --final "$FINAL"
 
       - name: Resume from the working branch
         if: steps.gate.outputs.go == 'true'
@@ -168,3 +180,100 @@ jobs:
               contributionCalendar{weeks{contributionDays{date contributionCount}}}}}}' \
             --jq '"GitHub profile contributions reported for \(.data.user.contributionsCollection.contributionCalendar.weeks[0].contributionDays[0].date): \(.data.user.contributionsCollection.contributionCalendar.weeks[0].contributionDays[0].contributionCount) (all public activity, counted separately from the commits above)."' \
             >> "$GITHUB_STEP_SUMMARY" || echo "Profile contribution count unavailable." >> "$GITHUB_STEP_SUMMARY"
+
+  windows:
+    name: Verify on Windows (read-only)
+    needs: [develop, publish]
+    if: ${{ !cancelled() && needs.develop.outputs.go == 'true' && needs.develop.outputs.windows == 'true' }}
+    runs-on: windows-2025
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    outputs:
+      result: ${{ steps.real.outputs.result }}
+    env:
+      WIN_MODEL: qwen2.5:7b # the model the Windows guide tells people to pull
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.develop.outputs.branch }}
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install the app as the Windows guide says and run the tests
+        shell: pwsh
+        run: |
+          python -m venv .venv
+          .venv\Scripts\Activate.ps1
+          python -m pip install -q -r requirements.txt
+          python -m pytest -q -p no:cacheprovider
+          $rc = $LASTEXITCODE
+          if ($rc -ne 0 -and $rc -ne 5) { exit $rc }
+          "Windows ($((Get-CimInstance Win32_OperatingSystem).Caption)): dependencies installed; deterministic tests exit code $rc (5 means no tests yet)." >> $env:GITHUB_STEP_SUMMARY
+          exit 0
+
+      - name: Run Ollama for Windows (local-only) and get a real response
+        id: real
+        shell: pwsh
+        run: |
+          $zip = "$env:RUNNER_TEMP\ollama.zip"; $dir = "$env:RUNNER_TEMP\ollama"
+          Invoke-WebRequest "https://github.com/ollama/ollama/releases/download/$env:OLLAMA_VERSION/ollama-windows-amd64.zip" -OutFile $zip
+          Expand-Archive $zip -DestinationPath $dir
+          $env:OLLAMA_HOST = "127.0.0.1:11434"; $env:OLLAMA_NO_CLOUD = "1"
+          Start-Process -FilePath "$dir\ollama.exe" -ArgumentList "serve" -WindowStyle Hidden
+          for ($i = 0; $i -lt 60; $i++) { try { Invoke-RestMethod http://127.0.0.1:11434/api/version | Out-Null; break } catch { Start-Sleep 1 } }
+          & "$dir\ollama.exe" pull $env:WIN_MODEL
+          $body = @{ model = $env:WIN_MODEL; stream = $false; messages = @(@{ role = "user"; content = "Reply with one word: ready" }) } | ConvertTo-Json -Depth 5
+          $reply = (Invoke-RestMethod -Method Post http://127.0.0.1:11434/api/chat -ContentType "application/json" -Body $body).message.content
+          $result = "Ollama $env:OLLAMA_VERSION on Windows answered with $env:WIN_MODEL ('$($reply.Trim())')"
+          if (Test-Path meeting_notes\pipeline.py) {
+            .venv\Scripts\Activate.ps1
+            $code = 'from meeting_notes.pipeline import generate_notes; from meeting_notes.ollama_client import OllamaClient; from meeting_notes.samples import get_sample; n = generate_notes(get_sample("Pricing check-in"), OllamaClient(timeout=1800), "' + $env:WIN_MODEL + '"); print(f"{len(n.action_items)} action items, {len(n.decisions)} decisions, {len(n.open_questions)} open questions; owners {[a.owner for a in n.action_items]}")'
+            $out = python -c $code
+            if ($LASTEXITCODE -ne 0) { "$result, but the app pipeline failed." >> $env:GITHUB_STEP_SUMMARY; "result=failed: app pipeline error" >> $env:GITHUB_OUTPUT; exit 1 }
+            $result = "$result; the app generated notes for the pricing sample: $out"
+          } else { $result = "$result (the app pipeline does not exist yet on this branch)" }
+          if (Test-Path meeting_notes\selfcheck.py) { .venv\Scripts\python -m meeting_notes.selfcheck }
+          $result >> $env:GITHUB_STEP_SUMMARY
+          "result=passed: $result" >> $env:GITHUB_OUTPUT
+
+  final-report:
+    name: Final report and release (write access, runs no project code)
+    needs: [develop, publish, windows]
+    if: ${{ !cancelled() && needs.develop.outputs.final == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Write the report and publish it with the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SUITE: ${{ needs.develop.outputs.suite }}
+          WINDOWS_RESULT: ${{ needs.windows.outputs.result || needs.windows.result }}
+        run: |
+          git fetch -q origin
+          gh api graphql -f login=Venil-Chand -f query='query($login:String!){user(login:$login){contributionsCollection(
+              from:"2027-01-20T00:00:00Z",to:"2027-02-14T23:59:59Z"){contributionCalendar{weeks{contributionDays{date contributionCount}}}}}}' \
+            --jq '[.data.user.contributionsCollection.contributionCalendar.weeks[].contributionDays[] | {(.date): .contributionCount}] | add' \
+            > "$RUNNER_TEMP/contributions.json" || echo '{}' > "$RUNNER_TEMP/contributions.json"
+          version=$(git show origin/main:meeting_notes/__init__.py 2>/dev/null | sed -n 's/^__version__ = "\(.*\)"/\1/p')
+          if [ "$version" = "1.0.0" ]; then tag=v1.0.0; flags=""; else tag=final-report-2027-02-14; flags="--prerelease"; fi
+          url="https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag"
+          python3 -I automation/ops.py report --rev origin/main --contributions "$RUNNER_TEMP/contributions.json" \
+            --release-url "$url" --suite "$SUITE" --windows "$WINDOWS_RESULT" --out "$RUNNER_TEMP/report.md"
+          cat "$RUNNER_TEMP/report.md" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$MODE" != schedule ]; then echo "Rehearsal: report shown above only; no tag or release created."; exit 0; fi
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh release edit "$tag" --notes-file "$RUNNER_TEMP/report.md"
+          else
+            gh release create "$tag" --target "$(git rev-parse origin/main)" --title "Meeting Notes AI ${version:-final report}" \
+              --notes-file "$RUNNER_TEMP/report.md" $flags
+          fi

@@ -148,8 +148,15 @@ def cmd_gate(a):
     landed = len(qualifying(base, day, known))
     on_branch = len(qualifying(start, day, known))
     # Seven or more already on the branch: skip the model; the verify step still runs the suite before any merge.
+    if a.mode == "schedule":
+        windows = day >= WINDOW[1] - dt.timedelta(days=1)  # Windows verification on the last two dates
+        last_run = dt.datetime.now(dt.timezone.utc).hour >= 8  # the 21:17 Auckland run
+        final = day == WINDOW[1] and (last_run or landed >= TARGET)
+    else:
+        windows, final = a.windows == "true", a.final == "true"
     outputs(go="true", date=day, backlog=backlog, branch=branch, target=target, base=base, start=start,
-            landed=landed, on_branch=on_branch, need_model="true" if on_branch < TARGET else "false")
+            landed=landed, on_branch=on_branch, need_model="true" if on_branch < TARGET else "false",
+            windows=str(windows).lower(), final=str(final).lower())
     summary(f"Auckland date {day}: {landed} task commits landed on `{target}`, {on_branch} on `{branch}`; target {TARGET}.")
 
 
@@ -258,27 +265,53 @@ def cmd_publish(a):
     summary("\n".join(lines))
 
 
+WINDOWS_COMMANDS = r"""git clone https://github.com/Venil-Chand/meeting-notes-ai.git
+cd meeting-notes-ai
+py -3.12 -m venv .venv
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+ollama pull qwen2.5:7b
+streamlit run app.py"""
+
+
 def cmd_report(a):
-    """Final report: one row per date from the default branch history."""
-    rev = a.rev
-    lines = ["| Date | Features delivered (task IDs) | Qualifying commits | Tests at last commit | Shortfall |",
-             "|---|---|---|---|---|"]
-    total = 0
-    day = WINDOW[0]
+    """Final report: one row per date from the default branch history, plus release, Windows and limitations."""
+    contributions = json.loads(Path(a.contributions).read_text(encoding="utf-8")) if a.contributions else {}
     known = all_task_ids()
+    titles = {t["id"]: t["title"] for p in sorted((ROOT / "backlog").glob("*.toml")) for t in load_backlog(p)["tasks"]}
+    lines = ["# Final report: automated development, 20 January to 14 February 2027", "",
+             f"Release: {a.release_url or 'not created (see below)'}  ", f"Full test suite on `main` at report time: {a.suite or 'not recorded'}  ",
+             f"Windows verification (GitHub-hosted Windows runner): {a.windows or 'not recorded'}", "",
+             "Qualifying commits are commits on `main` with one task ID, authored on that Auckland date, not merges, "
+             "counted once per task. Profile contributions are GitHub's own count for the account on that UTC date "
+             "across all public activity, shown separately and not used for the totals.", "",
+             "| Date | Features delivered (task IDs) | Qualifying commits | Tests at last commit | Shortfall | Profile contributions |",
+             "|---|---|---|---|---|---|"]
+    total, details = 0, []
+    day = WINDOW[0]
     while day <= WINDOW[1]:
-        rows = qualifying(rev, day, known)
+        rows = qualifying(a.rev, day, known)
         total += len(rows)
         tests = "n/a"
         if rows:
-            body = git("log", "-1", "--format=%b", rows[-1]["sha"])
-            m = re.search(r"^Tests: (.+)$", body, re.M)
+            m = re.search(r"^Tests: (.+)$", git("log", "-1", "--format=%b", rows[-1]["sha"]), re.M)
             tests = m.group(1) if m else "not recorded"
         ids = ", ".join(c["ids"][0] for c in rows) or "none"
-        lines.append(f"| {day} | {ids} | {len(rows)} | {tests} | {max(0, TARGET - len(rows))} |")
+        lines.append(f"| {day} | {ids} | {len(rows)} | {tests} | {max(0, TARGET - len(rows))} | {contributions.get(str(day), 'n/a')} |")
+        if rows:
+            details.append(f"- **{day}**: " + "; ".join(f"{c['ids'][0]} {titles.get(c['ids'][0], c['subject'])}" for c in rows))
         day += dt.timedelta(days=1)
-    lines.append(f"\nTotal qualifying commits: {total} (target {TARGET * 26}).")
-    Path(a.out).write_text("\n".join(lines) + "\n", encoding="utf-8") if a.out else print("\n".join(lines))
+    lines += ["", f"**Total qualifying commits: {total}** (target {TARGET * 26}; shortfall {max(0, TARGET * 26 - total)}).", "",
+              "## Features by date", "", *details, "", "## Run it on Windows", "", "```powershell", WINDOWS_COMMANDS, "```", "",
+              "Then open the address Streamlit prints (usually http://localhost:8501). Full guide: `docs/install-windows.md`.", "",
+              "## Known limitations", "",
+              "- See `docs/limitations.md` for the app's own limitations, written and evaluated during the project.",
+              "- All code was written by a small open-weight model running on a CPU, one task at a time. Each change passed its "
+              "acceptance check and the full test suite, but it has not been reviewed by a person.",
+              "- Tasks that stayed blocked are listed in the daily run summaries with their reasons."]
+    text = "\n".join(lines) + "\n"
+    Path(a.out).write_text(text, encoding="utf-8") if a.out else print(text)
 
 
 def main(argv=None):
@@ -288,6 +321,8 @@ def main(argv=None):
     g.add_argument("--mode", choices=["schedule", "rehearsal"], required=True)
     g.add_argument("--backlog", default="")
     g.add_argument("--branch", default="")
+    g.add_argument("--windows", default="false")
+    g.add_argument("--final", default="false")
     v = sub.add_parser("verify")
     for s in (v,):
         s.add_argument("--mode", required=True)
@@ -302,6 +337,8 @@ def main(argv=None):
     r = sub.add_parser("report")
     r.add_argument("--rev", default="origin/main")
     r.add_argument("--out", default="")
+    for k in ("contributions", "release-url", "suite", "windows"):
+        r.add_argument(f"--{k}", default="")
     a = p.parse_args(argv)
     {"gate": cmd_gate, "verify": cmd_verify, "bundle": cmd_bundle, "publish": cmd_publish, "report": cmd_report}[a.cmd](a)
 
