@@ -148,3 +148,24 @@ for h in ("## Summary", "## Decisions", "## Action items", "## Open questions"):
 assert md.index("## Decisions") < md.index("_None_") < md.index("## Action items")
 assert "Priya" in md and "Friday" in md and "Redesign the website?" in md
 '''
+
+[[tasks]]
+id = "R-09"
+reserve = true
+title = "Read a JSON object out of a chatty model answer"
+why = "Local models often wrap JSON in code fences or add a sentence before it. Pulling out the first JSON object, and failing with one clear message otherwise, keeps good answers usable."
+deliverable = "extract_json_object(text) in meeting_notes/jsontext.py returning a dict, raising ValueError mentioning 'JSON' when no object can be parsed, with tests."
+files = ["meeting_notes/jsontext.py", "tests/test_jsontext.py"]
+test = "tests/test_jsontext.py"
+check = '''
+from meeting_notes.jsontext import extract_json_object
+assert extract_json_object('{"a": 1}') == {"a": 1}
+assert extract_json_object('Here you go:\n```json\n{"summary": "ok", "items": [1, 2]}\n```\nThanks!') == {"summary": "ok", "items": [1, 2]}
+for bad in ("no json at all", "[1, 2, 3]", '{"a": '):
+    try:
+        extract_json_object(bad)
+    except ValueError as e:
+        assert "JSON" in str(e)
+    else:
+        raise AssertionError(bad)
+'''
