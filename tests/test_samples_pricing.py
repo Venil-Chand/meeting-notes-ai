@@ -20,4 +20,4 @@ def test_pricing_check_in_content():
 def test_sample_names_returns_list():
     names = sample_names()
     assert isinstance(names, list)
-    assert len(names) == 1
+    assert len(names) == 3
