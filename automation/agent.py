@@ -44,6 +44,8 @@ Rules:
 - Prefer plain functions and the standard library. Use Pydantic only for data models, and then
   only the v2 API (field_validator, model_validator, model_dump), never v1 `validator`.
 - Tests use pytest, are deterministic and never call a real model or the network (use fakes).
+- In tests write non-ASCII text directly (for example 'María') or with a single backslash escape;
+  never double the backslash in an escape such as \ufeff.
 - Tests never change module-level data such as dicts or lists in the code under test; build their own
   copies or use monkeypatch, so one test cannot break another.
 - Be brief: at most 4 focused test functions per test file, no explanations outside the FILE blocks,

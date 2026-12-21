@@ -137,10 +137,9 @@ title = "Check in a test that every requirement is pinned"
 complexity = "S"
 objective = "Unpinned dependencies can break an install months later."
 behaviour = "requirement_lines() in meeting_notes/release_check.py returns the non-empty, non-comment lines of requirements.txt; a test asserts each contains '=='."
-hint = "[l.strip() for l in Path('requirements.txt').read_text().splitlines() if l.strip() and not l.startswith('#')]."
+hint = "[l.strip() for l in Path('requirements.txt').read_text().splitlines() if l.strip() and not l.startswith('#')]. Create the file if it does not exist; keep any existing functions in it."
 files = ["meeting_notes/release_check.py", "tests/test_requirements_pinned.py"]
 test = "tests/test_requirements_pinned.py"
-needs = ["T0214-04"]
 check = '''
 from meeting_notes.release_check import requirement_lines
 lines = requirement_lines()

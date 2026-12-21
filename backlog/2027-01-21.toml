@@ -28,10 +28,9 @@ title = "Reject empty transcripts with a clear message"
 complexity = "S"
 objective = "An empty transcript would waste a slow model run. One validation function gives the same clear message for pasted, uploaded or chosen text."
 behaviour = "validate_transcript(text) in meeting_notes/inputs.py returns the text with line endings normalised and outer whitespace stripped; blank text raises ValueError('Paste or upload a transcript first.')."
-hint = "text = text.replace('\\r\\n', '\\n').replace('\\r', '\\n').strip(); if not text: raise ValueError(...). Newlines inside the text are normal and must be kept."
+hint = "text = text.replace('\\r\\n', '\\n').replace('\\r', '\\n').strip(); if not text: raise ValueError(...). Newlines inside the text are normal and must be kept. Create the file if it does not exist; keep any existing functions in it."
 files = ["meeting_notes/inputs.py", "tests/test_inputs_validate.py"]
 test = "tests/test_inputs_validate.py"
-needs = ["T0121-01"]
 check = '''
 from meeting_notes.inputs import validate_transcript
 assert validate_transcript("  Alex: Hi\r\nPriya: Hello  \n") == "Alex: Hi\nPriya: Hello"
@@ -87,11 +86,11 @@ title = "Summarise what was read from a transcript"
 complexity = "S"
 objective = "A line such as '14 words, 3 lines, 2 speakers' confirms the right text was read before a slow model run starts."
 behaviour = "transcript_stats(text) in meeting_notes/inputs.py returns {'words', 'lines', 'speakers'} counting words in turn texts only (not speaker labels), non-empty lines and distinct speakers; describe_transcript(text) returns 'Transcript ready: W words, L lines, S speakers.'."
-hint = "turns = split_turns(text); words = sum(len(t.split()) for _, t in turns); lines = number of non-empty lines; speakers = len({s for s, _ in turns})."
+hint = "turns = split_turns(text); words = sum(len(t.split()) for _, t in turns); lines = number of non-empty lines; speakers = len({s for s, _ in turns}). Create the file if it does not exist; keep any existing functions in it."
 files = ["meeting_notes/inputs.py", "tests/test_inputs_stats.py"]
 test = "tests/test_inputs_stats.py"
 context = ["meeting_notes/speakers.py"]
-needs = ["T0121-01", "T0121-03"]
+needs = ["T0121-03"]
 check = '''
 from meeting_notes.inputs import transcript_stats, describe_transcript
 t = "Alex: Maybe we should redesign the website.\nPriya: I'll check the pricing page by Friday.\nAlex: OK."

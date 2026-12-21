@@ -268,10 +268,9 @@ title = "Explain what to do when no models are installed"
 complexity = "S"
 objective = "A fresh Ollama install has no models. The app should show the exact pull command, recommending Gemma 4."
 behaviour = "no_models_message() in meeting_notes/model_choice.py returns a sentence containing 'ollama pull gemma4:e4b'."
-hint = "Return a constant string, for example 'No models are installed. Open a terminal and run: ollama pull gemma4:e4b'."
+hint = "Return a constant string, for example 'No models are installed. Open a terminal and run: ollama pull gemma4:e4b'. Create the file if it does not exist; keep any existing functions in it."
 files = ["meeting_notes/model_choice.py", "tests/test_model_choice_message.py"]
 test = "tests/test_model_choice_message.py"
-needs = ["T0123-06"]
 check = '''
 from meeting_notes.model_choice import no_models_message
 assert "ollama pull gemma4:e4b" in no_models_message()
