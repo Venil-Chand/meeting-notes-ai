@@ -25,6 +25,7 @@ ROOT = ops.ROOT
 OLLAMA = "http://127.0.0.1:11434"
 PY = sys.executable
 MAX_ATTEMPTS = 4
+REAL_MODEL_ATTEMPTS = 2  # a check that runs the real model can take many minutes per attempt on a CPU
 # Different runs explore different answers; within a run each retry also changes seed and temperature.
 SEED_BASE = int(os.environ.get("SEED_BASE", "0") or 0)
 ENV = {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA",
@@ -285,7 +286,8 @@ def develop(task, model, stats):
     before = {p: read(p) for p in writable}
     failure, previous = "", {}
     files = {}
-    for attempt in range(1, MAX_ATTEMPTS + 1):
+    tries = REAL_MODEL_ATTEMPTS if "OLLAMA_MODEL" in task["check"] else MAX_ATTEMPTS
+    for attempt in range(1, tries + 1):
         write_all(before)
         stats["attempts"] = attempt
         t0 = time.time()
@@ -376,7 +378,7 @@ def develop(task, model, stats):
             failure += "\n" + problem[problem.index("These existing tests now fail"):].split("\n(Ignored")[0]
         previous = {**previous, **files}
     write_all(before)
-    return "blocked", f"still failing after {MAX_ATTEMPTS} attempts: {stats['log'][-1] if stats['log'] else 'unknown'}", {}
+    return "blocked", f"still failing after {tries} attempts: {stats['log'][-1] if stats['log'] else 'unknown'}", {}
 
 
 def commit(task, files, stats, model, run_url):

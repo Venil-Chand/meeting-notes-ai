@@ -177,7 +177,7 @@ id = "T0124-09"
 title = "Verify one real generation with a local model"
 complexity = "M"
 objective = "Fakes prove the wiring, but only a real model proves the prompt and parser work together. This integration test runs against the Ollama model named in OLLAMA_MODEL."
-behaviour = "tests/test_integration_generate.py marked @pytest.mark.ollama: skipped when OLLAMA_MODEL is unset, otherwise generate_notes(SAMPLES['Pricing check-in'], OllamaClient(timeout=900), model) returns MeetingNotes."
+behaviour = "tests/test_integration_generate.py marked @pytest.mark.ollama: skipped when OLLAMA_MODEL is unset, otherwise generate_notes(SAMPLES['Pricing check-in'], OllamaClient(timeout=600), model) returns MeetingNotes."
 hint = "pytestmark = pytest.mark.ollama; model = os.environ.get('OLLAMA_MODEL'); if not model: pytest.skip(...). Assert isinstance(notes, MeetingNotes) only; real output varies."
 files = ["tests/test_integration_generate.py"]
 test = "tests/test_integration_generate.py"
@@ -189,7 +189,7 @@ assert os.environ.get("OLLAMA_MODEL"), "this check needs a real local model"
 text = open("tests/test_integration_generate.py", encoding="utf-8").read()
 assert "pytest.mark.ollama" in text and "OLLAMA_MODEL" in text
 p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-m", "ollama",
-                    "tests/test_integration_generate.py"], capture_output=True, text=True, timeout=1800)
+                    "tests/test_integration_generate.py"], capture_output=True, text=True, timeout=900)
 assert p.returncode == 0 and " passed" in p.stdout and "skipped" not in p.stdout, p.stdout[-2000:]
 '''
 
