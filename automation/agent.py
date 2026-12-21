@@ -50,10 +50,12 @@ Rules:
   never put two backslashes before a "u" escape, which turns it into plain text.
 - Tests never change module-level data such as dicts or lists in the code under test; build their own
   copies or use monkeypatch, so one test cannot break another.
-- Be brief: at most 4 focused test functions per test file, no explanations outside the FILE blocks,
+- Be brief: at most 3 focused test functions per test file, no explanations outside the FILE blocks,
   and comments only where the code cannot speak for itself. Shorter answers finish faster on a CPU.
 - App tests use streamlit.testing.v1.AppTest.from_file with the absolute path of app.py and set the
   environment variable MEETING_NOTES_FAKE_MODEL=1 (monkeypatch.setenv) so no real model is called.
+- AppTest.from_function(page) runs only the text of page itself, not the test around it: put every
+  import and all the data page needs inside page (no outer variables or closures).
 - Use only fictional people and meetings. Never log or print transcript text.
 - Reply with one block per file, exactly like this, and nothing else:
 
@@ -104,7 +106,8 @@ def chat(model, prompt, attempt=1, timeout=1800):
     # A new seed and more temperature on each retry, otherwise the model repeats the same wrong answer.
     body = {"model": model, "stream": False, "keep_alive": "60m",
             "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}],
-            "options": {"temperature": (0.2, 0.4, 0.6, 0.8)[min(attempt, 4) - 1], "num_ctx": 16384,
+            # 0.8 lost the reply format in 4 of 68 simulated attempts without solving more than 0.6 did
+            "options": {"temperature": (0.2, 0.4, 0.5, 0.6)[min(attempt, 4) - 1], "num_ctx": 16384,
                         "num_predict": 6144, "seed": SEED_BASE * 10 + attempt}}
     if "thinking" in capabilities(model):
         body["think"] = False  # reasoning tokens are too slow on a CPU runner
@@ -154,7 +157,20 @@ def summarize(problem, limit=25):
     # A crash during the app run is logged as "Uncaught app execution" + traceback; its last line is the error.
     for i, line in enumerate(lines):
         if line.endswith("Uncaught app execution"):
-            found += [n[:300] for n in lines[i + 1:] if n and not n.startswith((" ", "Traceback"))][:1]
+            rest = lines[i + 1:]
+            end = next((j for j, n in enumerate(rest) if n and not n.startswith((" ", "Traceback"))), None)
+            if end is None:
+                continue
+            # where it happened: the last traceback frame inside this project, with its code line
+            frames = [(j, m) for j, n in enumerate(rest[:end])
+                      if (m := re.match(r'\s+File "(.+)", line (\d+), in (\S+)', n)) and "site-packages" not in m[1]]
+            where = ""
+            if frames:
+                j, m = frames[-1]
+                code = rest[j + 1].strip() if j + 1 < end and not rest[j + 1].lstrip().startswith("File ") else ""
+                path = m[1].replace(str(ROOT) + os.sep, "").replace(os.sep, "/")
+                where = f" (in {path}, line {m[2]}, in {m[3]}{': ' + code if code else ''})"
+            found.append(rest[end][:300] + where)
     app_errors = [f"The app raised: {m}" for m in dict.fromkeys(found)]
     key = [l[:400] for l in lines[1:] if l.startswith(("E ", ">", "FAILED", "ERROR"))]
     key += [l.strip()[:300] for l in lines if "SyntaxWarning" in l]  # e.g. "\u" in a bytes literal
@@ -162,6 +178,12 @@ def summarize(problem, limit=25):
     hints = [f"Hint: `{n}` is used but never defined or imported in the file that uses it. Define it there, or import it "
              f"at the top{' (import streamlit as st)' if n == 'st' else ''}."
              for n in dict.fromkeys(re.findall(r"name '(\w+)' is not defined", problem))]
+    hints += [f"Hint: the exact text '{t}' must appear, with the same letter case and spacing."
+              for t in dict.fromkeys(re.findall(r"^E\s+assert '([^'\n]{1,80})' in ", problem, flags=re.M))]
+    # from_function scripts run from a temporary file named by a 32-digit hash
+    if "is not defined" in problem and ("from_function" in problem or re.search(r"[/\\][0-9a-f]{32}\b", problem)):
+        hints.append("Hint: AppTest.from_function runs only the function's own text. Move the imports and data it "
+                     "uses inside that function.")
     if "IndexError" in problem:  # an AppTest lookup such as [b for b in at.button if b.label == "X"][0] found nothing
         hints += [f"Hint: the app shows no {kind} labelled '{label}' at that point. If the app raised an error, fix that "
                   f"first; otherwise add st.{kind}('{label}', ...) to the app code where the task says. A test alone is not enough."
@@ -307,7 +329,9 @@ def develop(task, model, stats):
                         problem = "The full test suite failed:\n" + out
                         if set(FAILED_TEST.findall(out)) == {task.get("test")}:
                             problem = (f"The acceptance check passes, but your own new test file {task['test']} fails, "
-                                       "so the test itself is probably wrong. Fix the test and keep the implementation:\n" + out)
+                                       "so the test itself is probably wrong. Keep the implementation. Fix or delete the "
+                                       "failing test functions listed below; one test that checks the same things as the "
+                                       "acceptance check is enough:\n" + out)
                         room = MAX_EXTRA_TESTS - (len(writable) - len(task["files"]))
                         newly_writable = [f for f in dict.fromkeys(FAILED_TEST.findall(out))
                                           if f not in writable and (ROOT / f).exists()][:max(room, 0)]

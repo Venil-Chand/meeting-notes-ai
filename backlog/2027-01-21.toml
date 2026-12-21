@@ -105,7 +105,7 @@ title = "Paste a transcript into the app"
 complexity = "M"
 objective = "Pasting is the main way people bring a meeting in. The panel validates the text, stores it for later steps and confirms what was read, or shows the validation message."
 behaviour = "render_input() in meeting_notes/ui_input.py shows a 'Transcript source' radio with options Paste, Upload a file, Try a sample (default 'Try a sample', keeping the existing sample picker). For Paste: a 'Meeting transcript' text area and a 'Use this transcript' button that stores validate_transcript(text) in st.session_state['transcript'] and shows st.success(describe_transcript(...)), or st.error(str(error)). app.py calls render_input()."
-hint = "source = st.radio('Transcript source', ['Paste', 'Upload a file', 'Try a sample'], index=2). Move the existing sample picker into the 'Try a sample' branch so the example results still work. Wrap validation in try/except ValueError."
+hint = "source = st.radio('Transcript source', ['Paste', 'Upload a file', 'Try a sample'], index=2). Leave the existing sample picker in app.py as it is. Wrap validation in try/except ValueError."
 files = ["meeting_notes/ui_input.py", "app.py", "tests/test_app_paste.py"]
 test = "tests/test_app_paste.py"
 context = ["meeting_notes/inputs.py"]
@@ -165,7 +165,7 @@ title = "Use a fictional sample as the transcript"
 complexity = "M"
 objective = "Trying a sample should feed the same pipeline as a pasted meeting, so people can test the whole flow without real data."
 behaviour = "Directly below the existing 'Sample transcript' select box, a 'Use this sample' button stores the chosen sample (stripped) in st.session_state['transcript'] and shows the 'Transcript ready:' success message; the 'Show example results' button keeps working."
-hint = "Do not add another select box: Streamlit rejects two with the same label. Find the one existing 'Sample transcript' select box (in app.py or in render_input) and, in that same file right below it, add: if st.button('Use this sample'): text = validate_transcript(SAMPLES[name]); st.session_state['transcript'] = text; st.success(describe_transcript(text)) where name is the value the select box returned. Import what you use."
+hint = "In meeting_notes/ui_input.py add use_sample_button(name): if st.button('Use this sample'): text = validate_transcript(SAMPLES[name]); st.session_state['transcript'] = text; st.success(describe_transcript(text)) (import SAMPLES there). Then, in the file that has the one existing 'Sample transcript' select box, call use_sample_button(name) on the line right after it, with the name the select box returned. Change nothing else in that file except the import. Do not add another select box."
 files = ["meeting_notes/ui_input.py", "app.py", "tests/test_app_sample_input.py"]
 test = "tests/test_app_sample_input.py"
 context = ["meeting_notes/samples.py", "meeting_notes/inputs.py"]

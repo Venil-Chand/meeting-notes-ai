@@ -228,8 +228,16 @@ def test_summarize_surfaces_streamlit_app_errors():
     assert "`SAMPLES` is used but never defined or imported" in agent.summarize("x\nE   NameError: name 'SAMPLES' is not defined")
     crash = ("x\n>       [b for b in at.button if b.label == \"Go\"][0]\nE       IndexError: list index out of range\n"
              "2026-12-21 18:00:57.776 Uncaught app execution\nTraceback (most recent call last):\n"
-             "  File \"app.py\", line 34, in <module>\nNameError: name 'source' is not defined")
-    assert agent.summarize(crash).splitlines()[1] == "The app raised: NameError: name 'source' is not defined"
+             f"  File \"{agent.ROOT / 'app.py'}\", line 34, in <module>\n    if source == 'x':\n"
+             "NameError: name 'source' is not defined")
+    assert agent.summarize(crash).splitlines()[1] == ("The app raised: NameError: name 'source' is not defined "
+                                                      "(in app.py, line 34, in <module>: if source == 'x':)")
+    closure = ("x\nE   AssertionError: [\"name 'render_results' is not defined\"]\nUncaught app execution\nTraceback (most recent call last):\n"
+               "  File \"C:/T/tmpab12/c84dd9b3f77575ec685aaf7ffc3952ef\", line 2, in page\n    render_results(notes)\n"
+               "NameError: name 'render_results' is not defined")
+    assert "Move the imports and data it uses inside that function" in agent.summarize(closure)
+    case = "x\nE           AssertionError: at most 5 sentences\nE           assert 'at most 5 sentences' in \"At most 5 sentences.\""
+    assert "exact text 'at most 5 sentences' must appear, with the same letter case" in agent.summarize(case)
     warn = 'x\n  tests/t.py:13: SyntaxWarning: "\\u" is an invalid escape sequence.\nE   assert 1 == 2'
     assert "SyntaxWarning" in agent.summarize(warn)
     missing = ('x\n>       [b for b in at.button if b.label == "Use this sample"][0].click().run()\n'
