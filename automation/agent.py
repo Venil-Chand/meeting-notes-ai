@@ -150,12 +150,23 @@ def summarize(problem, limit=25):
     """The lines a small model needs: pytest's failing statement (>) and explanation (E), not the whole log."""
     lines = problem.splitlines()
     # Streamlit AppTest dumps can hide the app's own error deep inside a huge repr; surface it first.
-    app_errors = [f"The app raised: {m}" for m in dict.fromkeys(re.findall(r'Exception\(message="([^"]{1,300})"', problem))]
+    found = re.findall(r'Exception\(message="([^"]{1,300})"', problem)
+    # A crash during the app run is logged as "Uncaught app execution" + traceback; its last line is the error.
+    for i, line in enumerate(lines):
+        if line.endswith("Uncaught app execution"):
+            found += [n[:300] for n in lines[i + 1:] if n and not n.startswith((" ", "Traceback"))][:1]
+    app_errors = [f"The app raised: {m}" for m in dict.fromkeys(found)]
     key = [l[:400] for l in lines[1:] if l.startswith(("E ", ">", "FAILED", "ERROR"))]
-    # Small models keep missing the same import; name it outright.
-    hints = [f"Hint: `{n}` is used but never imported or defined. Add the import (for example "
-             f"`{'import streamlit as st' if n == 'st' else 'from ... import ' + n}`) at the top of the file that uses it."
+    key += [l.strip()[:300] for l in lines if "SyntaxWarning" in l]  # e.g. "\u" in a bytes literal
+    # Small models keep missing the same import or variable; name it outright.
+    hints = [f"Hint: `{n}` is used but never defined or imported in the file that uses it. Define it there, or import it "
+             f"at the top{' (import streamlit as st)' if n == 'st' else ''}."
              for n in dict.fromkeys(re.findall(r"name '(\w+)' is not defined", problem))]
+    if "IndexError" in problem:  # an AppTest lookup such as [b for b in at.button if b.label == "X"][0] found nothing
+        hints += [f"Hint: the app shows no {kind} labelled '{label}' at that point. If the app raised an error, fix that "
+                  f"first; otherwise add st.{kind}('{label}', ...) to the app code where the task says. A test alone is not enough."
+                  for kind, label in dict.fromkeys(re.findall(
+                      r"^>.*at\.(\w+) if \w+\.label == [\"']([^\"']+)[\"']\]\[0\]", problem, flags=re.M))]
     return "\n".join([lines[0], *app_errors, *(key or lines[1:])[:limit], *hints])
 
 
@@ -227,6 +238,9 @@ def build_prompt(task, writable, previous=None, failure=""):
     if failure:
         parts.append("## Your previous attempt failed\n" + failure
                      + "\nFix exactly this problem in your previous version above. Keep everything that already works.")
+    # Small models lose the task behind long file listings; repeat it last, right before they answer.
+    parts.append(f"Reminder of the change to make: {behaviour(task)}"
+                 + (f"\nHow: {task['hint']}" if task.get("hint") else ""))
     parts.append("Files you may write: " + ", ".join(writable))
     return "\n\n".join(parts)
 
@@ -291,6 +305,9 @@ def develop(task, model, stats):
                     rc, out = pytest()
                     if rc not in (0, 5):
                         problem = "The full test suite failed:\n" + out
+                        if set(FAILED_TEST.findall(out)) == {task.get("test")}:
+                            problem = (f"The acceptance check passes, but your own new test file {task['test']} fails, "
+                                       "so the test itself is probably wrong. Fix the test and keep the implementation:\n" + out)
                         room = MAX_EXTRA_TESTS - (len(writable) - len(task["files"]))
                         newly_writable = [f for f in dict.fromkeys(FAILED_TEST.findall(out))
                                           if f not in writable and (ROOT / f).exists()][:max(room, 0)]

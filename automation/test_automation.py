@@ -113,6 +113,17 @@ def test_develop_commits_only_after_red_green(repo, monkeypatch):
     assert body.startswith(f"{ops.AUTHOR[0]}|{ops.BOT[1]}|R-99: Add double") and "Task-ID: R-99" in body
 
 
+def test_develop_says_when_only_the_new_test_is_wrong(repo, monkeypatch):
+    wrong_test = GOOD.replace("assert double(3) == 6", "assert double(3) == 7")
+    answers = iter([wrong_test, GOOD])
+    monkeypatch.setattr(agent, "chat", lambda model, prompt, attempt=1: (next(answers), {"eval_count": 10}))
+    stats = {"model": "fake", "attempts": 0, "model_seconds": 0.0, "eval_seconds": 0.0,
+             "prompt_tokens": 0, "output_tokens": 0, "log": []}
+    status, detail, _ = agent.develop(TASK, "fake", stats)
+    assert status == "done" and stats["attempts"] == 2, (detail, stats["log"])
+    assert "your own new test file tests/test_calc.py fails" in stats["log"][0], stats["log"]
+
+
 def test_develop_blocks_when_check_already_passes(repo, monkeypatch):
     task = {**TASK, "check": "assert True\n"}
     status, detail, _ = agent.develop(task, "fake", {"log": []})
@@ -214,7 +225,16 @@ def test_summarize_surfaces_streamlit_app_errors():
     lines = agent.summarize(dump).splitlines()
     assert lines[1] == "The app raised: name 'st' is not defined"
     assert "import streamlit as st" in lines[-1]
-    assert "from ... import SAMPLES" in agent.summarize("x\nE   NameError: name 'SAMPLES' is not defined")
+    assert "`SAMPLES` is used but never defined or imported" in agent.summarize("x\nE   NameError: name 'SAMPLES' is not defined")
+    crash = ("x\n>       [b for b in at.button if b.label == \"Go\"][0]\nE       IndexError: list index out of range\n"
+             "2026-12-21 18:00:57.776 Uncaught app execution\nTraceback (most recent call last):\n"
+             "  File \"app.py\", line 34, in <module>\nNameError: name 'source' is not defined")
+    assert agent.summarize(crash).splitlines()[1] == "The app raised: NameError: name 'source' is not defined"
+    warn = 'x\n  tests/t.py:13: SyntaxWarning: "\\u" is an invalid escape sequence.\nE   assert 1 == 2'
+    assert "SyntaxWarning" in agent.summarize(warn)
+    missing = ('x\n>       [b for b in at.button if b.label == "Use this sample"][0].click().run()\n'
+               'E       IndexError: list index out of range')
+    assert "no button labelled 'Use this sample'" in agent.summarize(missing)
 
 
 def test_candidates_put_earlier_unfinished_work_first():

@@ -7,7 +7,7 @@ title = "Decode uploaded transcripts as UTF-8"
 complexity = "S"
 objective = "Uploads arrive as bytes. Accepting UTF-8 with or without a byte-order mark and normalising Windows line endings avoids garbled text."
 behaviour = "decode_upload(data) in meeting_notes/inputs.py returns text: UTF-8 with an optional BOM, with \\r\\n and \\r turned into \\n; invalid UTF-8 raises ValueError whose message contains 'UTF-8'."
-hint = "text = data.decode('utf-8-sig') inside try/except UnicodeDecodeError -> raise ValueError('This file is not UTF-8 text. Save it as UTF-8 and try again.'); then text.replace('\\r\\n', '\\n').replace('\\r', '\\n')."
+hint = "text = data.decode('utf-8-sig') inside try/except UnicodeDecodeError -> raise ValueError('This file is not UTF-8 text. Save it as UTF-8 and try again.'); then text.replace('\\r\\n', '\\n').replace('\\r', '\\n'). In tests build BOM bytes with 'María: hi'.encode('utf-8-sig'); a bytes literal such as b'\\ufeff' is not a BOM."
 files = ["meeting_notes/inputs.py", "tests/test_inputs_decode.py"]
 test = "tests/test_inputs_decode.py"
 check = '''
@@ -133,11 +133,11 @@ title = "Upload a UTF-8 text file"
 complexity = "M"
 objective = "Many meeting tools export transcripts as text files. Uploading avoids copy-paste mistakes, and the same validation applies."
 behaviour = "read_upload(file) in meeting_notes/ui_input.py returns validate_transcript(decode_upload(file.getvalue())); the 'Upload a file' option shows st.file_uploader('Upload a UTF-8 .txt file', type=['txt']) and stores an uploaded file's text as the transcript."
-hint = "uploaded = st.file_uploader(...); if uploaded is not None: try: st.session_state['transcript'] = read_upload(uploaded) ... except ValueError as e: st.error(str(e))."
+hint = "uploaded = st.file_uploader(...); if uploaded is not None: try: st.session_state['transcript'] = read_upload(uploaded) ... except ValueError as e: st.error(str(e)). AppTest cannot upload files: test read_upload with a small class that has getvalue(), and in AppTest only check that choosing 'Upload a file' shows no error and that at.get('file_uploader') is not empty."
 files = ["meeting_notes/ui_input.py", "tests/test_app_upload.py"]
 test = "tests/test_app_upload.py"
 context = ["meeting_notes/inputs.py"]
-needs = ["T0121-06"]
+needs = ["T0121-06", "T0121-01"]
 check = '''
 import os
 from streamlit.testing.v1 import AppTest
@@ -164,11 +164,11 @@ id = "T0121-08"
 title = "Use a fictional sample as the transcript"
 complexity = "M"
 objective = "Trying a sample should feed the same pipeline as a pasted meeting, so people can test the whole flow without real data."
-behaviour = "In the 'Try a sample' option a 'Use this sample' button stores the chosen sample (stripped) in st.session_state['transcript'] and shows the 'Transcript ready:' success message; the 'Show example results' button keeps working."
-hint = "if st.button('Use this sample'): text = validate_transcript(get_sample(name)); st.session_state['transcript'] = text; st.success(describe_transcript(text))."
-files = ["meeting_notes/ui_input.py", "tests/test_app_sample_input.py"]
+behaviour = "Directly below the existing 'Sample transcript' select box, a 'Use this sample' button stores the chosen sample (stripped) in st.session_state['transcript'] and shows the 'Transcript ready:' success message; the 'Show example results' button keeps working."
+hint = "Do not add another select box: Streamlit rejects two with the same label. Find the one existing 'Sample transcript' select box (in app.py or in render_input) and, in that same file right below it, add: if st.button('Use this sample'): text = validate_transcript(SAMPLES[name]); st.session_state['transcript'] = text; st.success(describe_transcript(text)) where name is the value the select box returned. Import what you use."
+files = ["meeting_notes/ui_input.py", "app.py", "tests/test_app_sample_input.py"]
 test = "tests/test_app_sample_input.py"
-context = ["meeting_notes/samples.py", "meeting_notes/inputs.py", "app.py"]
+context = ["meeting_notes/samples.py", "meeting_notes/inputs.py"]
 needs = ["T0121-06"]
 check = '''
 import os
