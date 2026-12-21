@@ -1,0 +1,11 @@
+import os
+import meeting_notes
+from streamlit.testing.v1 import AppTest
+
+
+def test_version_and_privacy_in_sidebar():
+    os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
+    at = AppTest.from_file(os.path.abspath("app.py")).run(timeout=60)
+    assert not (errors := [e.message for e in at.exception]), errors
+    side = " ".join(e.value for e in list(at.sidebar.caption) + list(at.sidebar.markdown))
+    assert "0.1.0" in side and "stay on this computer" in side, side
