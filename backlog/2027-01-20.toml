@@ -125,7 +125,7 @@ title = "Create the Streamlit page with a sample picker"
 complexity = "M"
 objective = "This is the first runnable version of the app: a titled page that says it runs locally and lets someone choose a sample and read it."
 behaviour = "app.py shows the title 'Meeting Notes AI', a caption mentioning 'your computer', a 'Sample transcript' select box listing sample_names(), and the chosen transcript in a read-only text area."
-hint = "st.title('Meeting Notes AI'); st.caption('Runs on your computer. ...'); name = st.selectbox('Sample transcript', sample_names()); st.text_area('Transcript', SAMPLES[name], disabled=True). Do not give the text area a key, so it follows the chosen sample. Test with AppTest.from_file(path to app.py)."
+hint = "Start app.py with: import streamlit as st, then from meeting_notes.samples import sample_names, SAMPLES. Then st.title('Meeting Notes AI'); st.caption('Runs on your computer. ...'); name = st.selectbox('Sample transcript', sample_names()); st.text_area('Transcript', SAMPLES[name], disabled=True). Do not give the text area a key, so it follows the chosen sample. Test with AppTest.from_file(path to app.py)."
 files = ["app.py", "tests/test_app_page.py"]
 test = "tests/test_app_page.py"
 context = ["meeting_notes/samples.py"]

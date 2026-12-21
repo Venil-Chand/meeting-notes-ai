@@ -41,6 +41,8 @@ Rules:
   exactly as written: same function names, arguments, return values, spelling and letter case.
 - Write only the files listed under "Files you may write". Always write each file in full.
 - Keep existing behaviour and existing public functions unless the task says otherwise.
+- Every file imports everything it uses at the top; a file that calls st.something starts with
+  `import streamlit as st`.
 - Prefer plain functions and the standard library. Use Pydantic only for data models, and then
   only the v2 API (field_validator, model_validator, model_dump), never v1 `validator`.
 - Tests use pytest, are deterministic and never call a real model or the network (use fakes).
@@ -150,7 +152,11 @@ def summarize(problem, limit=25):
     # Streamlit AppTest dumps can hide the app's own error deep inside a huge repr; surface it first.
     app_errors = [f"The app raised: {m}" for m in dict.fromkeys(re.findall(r'Exception\(message="([^"]{1,300})"', problem))]
     key = [l[:400] for l in lines[1:] if l.startswith(("E ", ">", "FAILED", "ERROR"))]
-    return "\n".join([lines[0], *app_errors, *(key or lines[1:])[:limit]])
+    # Small models keep missing the same import; name it outright.
+    hints = [f"Hint: `{n}` is used but never imported or defined. Add the import (for example "
+             f"`{'import streamlit as st' if n == 'st' else 'from ... import ' + n}`) at the top of the file that uses it."
+             for n in dict.fromkeys(re.findall(r"name '(\w+)' is not defined", problem))]
+    return "\n".join([lines[0], *app_errors, *(key or lines[1:])[:limit], *hints])
 
 
 TASKS = {}  # every backlog task by ID, for dependency information; filled in main()
