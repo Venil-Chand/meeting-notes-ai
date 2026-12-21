@@ -7,7 +7,7 @@ title = "Use Unassigned for vague or missing owners"
 complexity = "S"
 objective = "An owner like 'someone', 'we' or 'they' means nobody is accountable. Showing 'Unassigned' makes the gap visible."
 behaviour = "normalize_owner(name) in meeting_notes/owners.py returns 'Unassigned' for None, blank text and vague words (someone, somebody, anyone, we, us, the team, team, everyone, all of us, both of us, tbd, tbc, unknown, n/a, none, nobody, they, he, she, them, you), case-insensitive; otherwise the stripped name."
-hint = "VAGUE = {...}; if name is None or name.strip().lower() in VAGUE or not name.strip(): return 'Unassigned'; return name.strip()."
+hint = "VAGUE = a set of every vague word listed in the expected behaviour, written out; if name is None or name.strip().lower() in VAGUE or not name.strip(): return 'Unassigned'; return name.strip()."
 files = ["meeting_notes/owners.py", "tests/test_owners_normalize.py"]
 test = "tests/test_owners_normalize.py"
 check = '''

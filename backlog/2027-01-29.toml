@@ -40,7 +40,7 @@ title = "Recognise explicit calendar dates"
 complexity = "S"
 objective = "Only an explicit date can clarify relative wording safely. Telling explicit dates apart from relative ones comes first."
 behaviour = "is_explicit_date(text) in meeting_notes/deadlines.py is True for '5 February 2027', 'February 5, 2027', '3 March', 'March 3rd' and '2027-03-03'; False for relative words, a bare month and numeric dates like '3/4/2027'."
-hint = "MONTHS = 'January|...|December'; patterns: r'^\\d{1,2}(st|nd|rd|th)? (MONTHS)( \\d{4})?$', r'^(MONTHS) \\d{1,2}(st|nd|rd|th)?(, \\d{4})?$', r'^\\d{4}-\\d{2}-\\d{2}$'; match case-insensitively."
+hint = "MONTHS = 'january|february|march|april|may|june|july|august|september|october|november|december' (all twelve written out). DAY = r'\\d{1,2}(st|nd|rd|th)?'. PATTERNS = [r'^' + DAY + ' (' + MONTHS + r')( \\d{4})?$', r'^(' + MONTHS + ') ' + DAY + r'(, \\d{4})?$', r'^\\d{4}-\\d{2}-\\d{2}$']. return any(re.match(p, text.strip(), re.IGNORECASE) for p in PATTERNS)."
 files = ["meeting_notes/deadlines.py", "tests/test_deadlines_explicit.py"]
 test = "tests/test_deadlines_explicit.py"
 check = '''

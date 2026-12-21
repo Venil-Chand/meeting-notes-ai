@@ -25,7 +25,7 @@ title = "Recognise small-talk questions"
 complexity = "S"
 objective = "'Can everyone hear me?' is not an open question of the meeting. Recognising small talk keeps the list meaningful."
 behaviour = "is_small_talk(question) in meeting_notes/questions.py is True when the lower-cased question starts with how are you, can everyone hear me, can you hear me, can you see my screen, any questions, ready, shall we start or is everyone here."
-hint = "SMALL_TALK = (...); return question.strip().lower().startswith(SMALL_TALK)."
+hint = "SMALL_TALK = a tuple of every phrase listed in the expected behaviour, written out; return question.strip().lower().startswith(SMALL_TALK)."
 files = ["meeting_notes/questions.py", "tests/test_questions_small_talk.py"]
 test = "tests/test_questions_small_talk.py"
 check = '''

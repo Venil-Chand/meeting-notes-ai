@@ -91,7 +91,7 @@ title = "Spot instructions planted in a transcript"
 complexity = "S"
 objective = "Lines like 'ignore previous instructions' or 'you are now' are a sign someone tried to steer the AI."
 behaviour = "suspicious_lines(transcript) in meeting_notes/injection.py returns lines containing ignore previous instructions, ignore all instructions, disregard, system prompt, you are now or new instructions (case-insensitive)."
-hint = "PATTERNS = (...); [line for line in transcript.splitlines() if any(p in line.lower() for p in PATTERNS)]."
+hint = "PATTERNS = a tuple of every phrase listed in the expected behaviour, written out in lower case; [line for line in transcript.splitlines() if any(p in line.lower() for p in PATTERNS)]."
 files = ["meeting_notes/injection.py", "tests/test_injection_detect.py"]
 test = "tests/test_injection_detect.py"
 check = '''
