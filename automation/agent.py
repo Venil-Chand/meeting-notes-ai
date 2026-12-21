@@ -340,15 +340,31 @@ def develop(task, model, stats):
                                        + "\n" + out)  # one line: summarize() keeps the first line
                         if set(FAILED_TEST.findall(out)) == {task.get("test")}:
                             name = re.sub(r"\W", "_", task["id"]).lower()
-                            as_test = textwrap.indent(textwrap.dedent(task["check"]).strip(), "    ")
+                            ready = f"def test_{name}():\n" + textwrap.indent(textwrap.dedent(task["check"]).strip(), "    ") + "\n"
                             problem = (f"The acceptance check passes, but your own new test file {task['test']} fails, "
                                        "so the test itself is probably wrong. Keep the implementation. Fix or delete the "
                                        "failing test functions listed below; one test that checks the same things as the "
                                        f"acceptance check is enough:\n{out}\nIf unsure, write {task['test']} as exactly:\n"
-                                       f"```python\ndef test_{name}():\n{as_test}\n```")
-                        room = MAX_EXTRA_TESTS - (len(writable) - len(task["files"]))
-                        newly_writable = [f for f in dict.fromkeys(FAILED_TEST.findall(out))
-                                          if f not in writable and (ROOT / f).exists()][:max(room, 0)]
+                                       f"```python\n{ready}```")
+                            stats["own_test_failures"] = stats.get("own_test_failures", 0) + 1
+                            if stats["own_test_failures"] >= 2 and impl:
+                                # The implementation meets the specification but the model's test keeps contradicting
+                                # it: keep the acceptance check itself as the regression test (stated in the commit).
+                                write_all({**impl, task["test"]: ready})  # old implementation, check-as-test
+                                rc_old, _ = pytest(task["test"])
+                                write_all({p: files[p] for p in impl})
+                                rc_all, out_all = pytest()
+                                if rc_old not in (0, 5) and rc_all in (0, 5):
+                                    files[task["test"]] = ready
+                                    problem = None
+                                    stats["red_green"] = ("the acceptance check, kept as the test, fails on the old code "
+                                                          "and passes on the new code")
+                                    stats["test_from_check"] = True
+                                    stats["tests"] = out_all.splitlines()[-1] if out_all else "no tests"
+                        if problem:
+                            room = MAX_EXTRA_TESTS - (len(writable) - len(task["files"]))
+                            newly_writable = [f for f in dict.fromkeys(FAILED_TEST.findall(out))
+                                              if f not in writable and (ROOT / f).exists()][:max(room, 0)]
                     else:
                         stats["tests"] = out.splitlines()[-1] if out else "no tests"
         if problem is None:
@@ -394,6 +410,8 @@ def commit(task, files, stats, model, run_url):
     msg = (f"{task['id']}: {task['title']}\n\n{why}\n\nDeliverable: {behaviour(task)}\n"
            f"Acceptance check: failed before this change and passes after it.\n"
            + (f"Test check: {stats['red_green']}.\n" if stats.get("red_green") else "")
+           + ("Test note: the model's own test kept contradicting the specification, so the task's acceptance "
+              "check is kept as its regression test.\n" if stats.get("test_from_check") else "")
            + (f"Updated existing tests for the changed behaviour: {', '.join(updated)}\n" if updated else "")
            + (f"Original acceptance checks still pass: {', '.join(stats['original_checks'])}\n"
               if stats.get("original_checks") else "")

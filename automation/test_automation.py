@@ -152,6 +152,19 @@ def test_develop_says_when_only_the_new_test_is_wrong(repo, monkeypatch):
     assert suggestion.endswith("If unsure, write tests/t.py as exactly:\n```python\ndef test_r_99():\n    pass\n```")
 
 
+def test_develop_keeps_the_check_as_the_test_when_the_models_test_contradicts_it(repo, monkeypatch):
+    contradicting = GOOD.replace("assert double(3) == 6", "assert double(3) == 7")
+    monkeypatch.setattr(agent, "chat", lambda model, prompt, attempt=1: (contradicting, {"eval_count": 10}))
+    stats = {"model": "fake", "attempts": 0, "model_seconds": 0.0, "eval_seconds": 0.0,
+             "prompt_tokens": 0, "output_tokens": 0, "log": []}
+    status, detail, files = agent.develop(TASK, "fake", stats)
+    assert status == "done" and stats["attempts"] == 2 and stats["test_from_check"], (detail, stats["log"])
+    assert files["tests/test_calc.py"].startswith("def test_r_99():\n    from meeting_notes.calc import double")
+    sha = agent.commit(TASK, files, stats, "fake", "local run")
+    body = subprocess.run(["git", "log", "-1", "--format=%B", sha], cwd=repo, capture_output=True, text=True).stdout
+    assert "acceptance check is kept as its regression test" in body and "kept as the test, fails on the old code" in body
+
+
 def test_develop_names_the_earlier_feature_a_change_broke(repo, monkeypatch):
     make_commit(repo, "tests/test_old_double.py", "from meeting_notes.calc import double\n\ndef test_old():\n    assert double(1) == 2\n",
                 "old test", author=("O", "o@x"), committer=("O", "o@x"))
