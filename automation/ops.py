@@ -47,6 +47,12 @@ def in_window(day):
     return WINDOW[0] <= day <= WINDOW[1]
 
 
+def day_cap(day):
+    """Seven is the floor, not the ceiling: later runs keep working through unfinished tasks so carried-over
+    work catches up. Only the last date stops at seven, so the release and final report happen once."""
+    return TARGET if day == WINDOW[1] else 999
+
+
 def load_backlog(path):
     data = tomllib.loads(Path(path).read_text(encoding="utf-8"))
     for t in data["tasks"]:
@@ -158,10 +164,11 @@ def cmd_gate(a):
         final = day == WINDOW[1] and (last_run or landed >= TARGET)
     else:
         windows, final = a.windows == "true", a.final == "true"
+    cap = day_cap(day)
     outputs(go="true", date=day, backlog=backlog, branch=branch, target=target, base=base, start=start,
-            landed=landed, on_branch=on_branch, need_model="true" if on_branch < TARGET else "false",
+            landed=landed, on_branch=on_branch, cap=cap, need_model="true" if on_branch < cap else "false",
             # a pending merge still needs Ollama for the real-model integration tests
-            need_ollama="true" if on_branch < TARGET or landed < TARGET else "false",
+            need_ollama="true" if on_branch < cap or landed < on_branch else "false",
             windows=str(windows).lower(), final=str(final).lower())
     summary(f"Auckland date {day}: {landed} task commits landed on `{target}`, {on_branch} on `{branch}`; target {TARGET}.")
 

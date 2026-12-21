@@ -155,12 +155,14 @@ jobs:
         if: always() && steps.gate.outputs.go == 'true'
         env:
           COUNT: ${{ steps.verify.outputs.count }}
+          CAP: ${{ steps.gate.outputs.cap }}
           NEW: ${{ steps.bundle.outputs.new_commits }}
           LAST: ${{ inputs.last }}
         run: |
-          # The run stops when the date has seven, when nothing more could be done, or after its final round.
+          # Seven is the floor: a run keeps going after seven while unfinished tasks remain. It stops when nothing
+          # more could be done, after its final round, or (on the last date only) at seven.
           last=false
-          if [ "${NEW:-0}" -lt 1 ] || [ "${COUNT:-0}" -ge 7 ] || [ "$LAST" = true ]; then last=true; fi
+          if [ "${NEW:-0}" -lt 1 ] || [ "${COUNT:-0}" -ge "${CAP:-999}" ] || [ "$LAST" = true ]; then last=true; fi
           echo "last=$last" >> "$GITHUB_OUTPUT"
 
       - name: Real-model integration tests before merging

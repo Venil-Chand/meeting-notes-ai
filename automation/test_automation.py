@@ -39,6 +39,11 @@ def test_window_is_inclusive():
     assert not ops.in_window(dt.date(2028, 1, 25))
 
 
+def test_seven_is_a_floor_except_on_the_release_date():
+    assert ops.day_cap(dt.date(2027, 2, 14)) == ops.TARGET == 7
+    assert ops.day_cap(dt.date(2027, 1, 20)) > 21 and ops.day_cap(dt.date(2027, 2, 13)) > 21
+
+
 def test_qualifying_counts_unique_ids_on_the_auckland_date(repo):
     make_commit(repo, "meeting_notes/a.py", "1", "T1\n\nTask-ID: T0120-01")
     make_commit(repo, "meeting_notes/a.py", "2", "again\n\nTask-ID: T0120-01")  # duplicate ID counts once

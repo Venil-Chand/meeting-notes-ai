@@ -408,7 +408,7 @@ def main():
     if a.tasks:  # benchmark mode: exactly these backlog tasks, in this order
         pending = [TASKS[i] for i in a.tasks.split(",") if i]
         known |= set(TASKS)
-    target = len(pending) if a.tasks else ops.TARGET  # a benchmark attempts every listed task
+    target = len(pending) if a.tasks else ops.day_cap(day)  # a benchmark attempts every listed task
     results, made = [], 0
     env_line = environment(a.model)
     print(f"Environment: {env_line}\nAlready done today: {count}", flush=True)
@@ -451,7 +451,7 @@ def main():
         Path(a.out).write_text(json.dumps({"environment": env_line, "minutes": round(elapsed / 60, 1),
                                            "count": count, "results": results}, indent=2), encoding="utf-8")
     lines = [f"### Development run for {day}", f"Environment: {env_line}",
-             f"Wall time: {elapsed / 60:.1f} min. Qualifying commits for {day} on this branch: {count} (target {target}).",
+             f"Wall time: {elapsed / 60:.1f} min. Qualifying commits for {day} on this branch: {count} (at least {ops.TARGET}).",
              "", "| Task | Result | Attempts | Minutes | Output tokens | tok/s | Detail |", "|---|---|---|---|---|---|---|"]
     for r in results:
         tps = r["output_tokens"] / r["eval_seconds"] if r.get("eval_seconds") else 0
