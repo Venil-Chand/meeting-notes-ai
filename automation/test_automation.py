@@ -39,6 +39,32 @@ def test_window_is_inclusive():
     assert not ops.in_window(dt.date(2028, 1, 25))
 
 
+def test_gate_in_schedule_mode(repo, monkeypatch, tmp_path_factory):
+    import argparse, pathlib, shutil
+    (repo / "backlog").mkdir()
+    for day in ("2027-01-20", "2027-02-13", "2027-02-14"):
+        shutil.copy(pathlib.Path(__file__).parent.parent / "backlog" / f"{day}.toml", repo / "backlog")
+    git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    out = tmp_path_factory.mktemp("gh") / "out.txt"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(out))
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+
+    def gate(day):
+        out.write_text("")
+        monkeypatch.setattr(ops, "auckland_today", lambda: day)
+        ops.cmd_gate(argparse.Namespace(mode="schedule", backlog="", branch="", windows="false", final="false"))
+        return dict(line.split("=", 1) for line in out.read_text().splitlines())
+
+    assert gate(dt.date(2027, 1, 19)) == {"go": "false"}  # outside the window: stop before anything else
+    g = gate(dt.date(2027, 1, 20))
+    assert (g["go"], g["backlog"], g["branch"], g["target"], g["base"], g["start"]) == (
+        "true", "backlog/2027-01-20.toml", "auto/2027-01-20", "main", "origin/main", "origin/main")
+    assert (g["need_model"], g["need_ollama"], g["cap"], g["windows"]) == ("true", "true", "999", "false")
+    assert gate(dt.date(2027, 2, 13))["windows"] == "true"
+    g = gate(dt.date(2027, 2, 14))
+    assert (g["cap"], g["windows"]) == ("7", "true")
+
+
 def test_seven_is_a_floor_except_on_the_release_date():
     assert ops.day_cap(dt.date(2027, 2, 14)) == ops.TARGET == 7
     assert ops.day_cap(dt.date(2027, 1, 20)) > 21 and ops.day_cap(dt.date(2027, 2, 13)) > 21
