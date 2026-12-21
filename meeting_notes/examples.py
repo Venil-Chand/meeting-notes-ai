@@ -18,6 +18,24 @@ EXAMPLE_RESULTS = {
                 "quote": "The current layout feels outdated."
             }
         ]
+    },
+    "Office move": {
+        "summary": "Agreement to relocate the team to Harbour Street.",
+        "decisions": [
+            {
+                "text": "Move to the Harbour Street office in March",
+                "quote": "We agreed to move to the Harbour Street office in March."
+            }
+        ],
+        "action_items": [
+            {
+                "task": "Update calendar invite",
+                "owner": "Taylor",
+                "deadline": "Before the move",
+                "quote": "I'll update the calendar invite."
+            }
+        ],
+        "open_questions": []
     }
 }
 

@@ -8,6 +8,9 @@ Taylor: "I will draft the email blast while Jordan prepares the slides."''',
     "Support rota": '''Casey: "Who is covering the night shift this week?"
 Morgan: "I can take Monday and Wednesday if needed."
 Riley: "Let's rotate so everyone gets a break every two weeks."''',
+    "Office move": '''Jordan: "We agreed to move to the Harbour Street office in March."
+Sam: "That sounds good for the team."
+Taylor: "I'll update the calendar invite."''',
 }
 
 
