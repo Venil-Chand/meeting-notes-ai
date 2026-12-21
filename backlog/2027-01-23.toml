@@ -78,8 +78,8 @@ else:
 id = "T0123-04"
 title = "Ask a model for a JSON answer"
 complexity = "S"
-objective = "Generation is one chat request with the rules, the transcript and an output format. One tested method makes temperature, streaming and format explicit."
-behaviour = "OllamaClient.chat_json(model, system, user, schema=None) posts to base_url + '/api/chat' with json={'model', 'messages': [system, user], 'stream': False, 'format': schema or 'json', 'options': {'temperature': 0}} and timeout=self.timeout, and returns response.json()['message']['content']."
+objective = "Generation is one chat request with the rules, the transcript and an output format. One tested method makes temperature, streaming, format and thinking explicit: thinking models such as Qwen 3.5 otherwise spend the answer on hidden reasoning and return empty content (seen with qwen3.5:9b through Ollama v0.40.20), while models without thinking accept think=False."
+behaviour = "OllamaClient.chat_json(model, system, user, schema=None) posts to base_url + '/api/chat' with json={'model', 'messages': [system, user], 'stream': False, 'think': False, 'format': schema or 'json', 'options': {'temperature': 0}} and timeout=self.timeout, and returns response.json()['message']['content']."
 hint = "messages = [{'role': 'system', 'content': system}, {'role': 'user', 'content': user}]. Call self.session.post(url, json=body, timeout=self.timeout); raise_for_status() before reading the JSON."
 files = ["meeting_notes/ollama_client.py", "tests/test_ollama_chat_json.py"]
 test = "tests/test_ollama_chat_json.py"
@@ -98,7 +98,7 @@ assert OllamaClient(session=s, timeout=30).chat_json("gemma4:e4b", "rules", "tra
 url, kw = s.calls[0]
 body = kw["json"]
 assert url == "http://127.0.0.1:11434/api/chat" and kw["timeout"] == 30
-assert body["model"] == "gemma4:e4b" and body["stream"] is False
+assert body["model"] == "gemma4:e4b" and body["stream"] is False and body["think"] is False
 assert body["messages"] == [{"role": "system", "content": "rules"}, {"role": "user", "content": "transcript"}]
 assert body["format"] == {"type": "object"} and body["options"]["temperature"] == 0
 OllamaClient(session=s).chat_json("m", "s", "u")
