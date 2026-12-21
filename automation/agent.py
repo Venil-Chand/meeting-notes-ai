@@ -315,6 +315,9 @@ def develop(task, model, stats):
         if stray:
             problem += f"\n(Ignored files you may not write: {', '.join(stray)})"
         failure = summarize(problem)
+        if files and all(previous.get(p) == c for p, c in files.items()):
+            failure += "
+Your last answer repeated the previous code exactly, so it failed the same way. Take a different approach."
         if newly_writable:  # keep the instruction about old tests, which summarize() would drop
             failure += "\n" + problem[problem.index("These existing tests now fail"):].split("\n(Ignored")[0]
         previous = {**previous, **files}

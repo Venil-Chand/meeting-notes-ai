@@ -69,7 +69,7 @@ title = "Join wrapped lines to the previous speaker's turn"
 complexity = "S"
 objective = "Exports often wrap long sentences onto a new line with no speaker label. Those lines belong to the previous turn, otherwise words go missing."
 behaviour = "In split_turns, a non-empty line without a colon is appended to the previous turn's text with exactly one space between them."
-hint = "Keep turns as a list of [speaker, text] lists. If a line has no ':' and turns is not empty: turns[-1][1] = turns[-1][1] + ' ' + line.strip(). Convert to tuples at the end."
+hint = "A line is a continuation only when it contains no ':' at all; a line with 'Name:' always starts a new turn, even if its text starts with a quote mark. In the loop, first: if ':' not in line: if turns: turns[-1] = (turns[-1][0], turns[-1][1] + ' ' + line.strip()); continue. Keep the existing speaker-line handling unchanged after that."
 files = ["meeting_notes/speakers.py", "tests/test_speakers_wrapped.py"]
 test = "tests/test_speakers_wrapped.py"
 needs = ["T0121-03"]

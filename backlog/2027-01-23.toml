@@ -111,7 +111,7 @@ title = "Tell people how to install a missing model"
 complexity = "S"
 objective = "Choosing a model that is not pulled gives a bare 404. Turning it into 'ollama pull <model>' gives the exact fix."
 behaviour = "ModelNotFound(OllamaError) in meeting_notes/ollama_client.py; chat_json raises it with a message containing 'ollama pull <model>' when the response status is 404, and OllamaUnavailable on connection errors."
-hint = "After session.post: if r.status_code == 404: raise ModelNotFound(f'Model {model} is not installed. Run: ollama pull {model}'). Catch requests.ConnectionError around the post like list_models does."
+hint = "In chat_json: try: r = self.session.post(url, json=body, timeout=self.timeout) except requests.ConnectionError as e: raise OllamaUnavailable(f'Ollama is not running at {self.base_url}') from e. Then, before raise_for_status(): if r.status_code == 404: raise ModelNotFound(f'Model {model} is not installed. Run: ollama pull {model}')."
 files = ["meeting_notes/ollama_client.py", "tests/test_ollama_model_missing.py"]
 test = "tests/test_ollama_model_missing.py"
 needs = ["T0123-03", "T0123-04"]
