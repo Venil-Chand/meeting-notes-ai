@@ -148,6 +148,8 @@ def test_develop_says_when_only_the_new_test_is_wrong(repo, monkeypatch):
     status, detail, _ = agent.develop(TASK, "fake", stats)
     assert status == "done" and stats["attempts"] == 2, (detail, stats["log"])
     assert "your own new test file tests/test_calc.py fails" in stats["log"][0], stats["log"]
+    suggestion = agent.summarize("x\nE   assert 1\nIf unsure, write tests/t.py as exactly:\n```python\ndef test_r_99():\n    pass\n```")
+    assert suggestion.endswith("If unsure, write tests/t.py as exactly:\n```python\ndef test_r_99():\n    pass\n```")
 
 
 def test_develop_names_the_earlier_feature_a_change_broke(repo, monkeypatch):

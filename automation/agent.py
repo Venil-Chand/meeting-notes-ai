@@ -152,6 +152,9 @@ def project_listing():
 
 def summarize(problem, limit=25):
     """The lines a small model needs: pytest's failing statement (>) and explanation (E), not the whole log."""
+    problem, sep, ready_made = problem.partition("\nIf unsure, write ")  # a suggested test file is kept whole
+    if sep:
+        return summarize(problem, limit) + sep + ready_made
     lines = problem.splitlines()
     # Streamlit AppTest dumps can hide the app's own error deep inside a huge repr; surface it first.
     found = re.findall(r'Exception\(message="([^"]{1,300})"', problem)
@@ -336,10 +339,13 @@ def develop(task, model, stats):
                                        "working: " + "; ".join(f"{o['id']} {o['title']} ({behaviour(o)})" for o in broken)
                                        + "\n" + out)  # one line: summarize() keeps the first line
                         if set(FAILED_TEST.findall(out)) == {task.get("test")}:
+                            name = re.sub(r"\W", "_", task["id"]).lower()
+                            as_test = textwrap.indent(textwrap.dedent(task["check"]).strip(), "    ")
                             problem = (f"The acceptance check passes, but your own new test file {task['test']} fails, "
                                        "so the test itself is probably wrong. Keep the implementation. Fix or delete the "
                                        "failing test functions listed below; one test that checks the same things as the "
-                                       "acceptance check is enough:\n" + out)
+                                       f"acceptance check is enough:\n{out}\nIf unsure, write {task['test']} as exactly:\n"
+                                       f"```python\ndef test_{name}():\n{as_test}\n```")
                         room = MAX_EXTRA_TESTS - (len(writable) - len(task["files"]))
                         newly_writable = [f for f in dict.fromkeys(FAILED_TEST.findall(out))
                                           if f not in writable and (ROOT / f).exists()][:max(room, 0)]
