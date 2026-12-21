@@ -81,7 +81,7 @@ at = AppTest.from_file(os.path.abspath("app.py")).run(timeout=60)
 assert len(at.get("form")) >= 1
 [t for t in at.text_area if t.label == "Meeting transcript"][0].input("Alex: hi there\nPriya: hello").run()
 [b for b in at.button if b.label == "Use this transcript"][0].click().run()
-assert not at.exception, at.exception
+assert not (errors := [e.message for e in at.exception]), errors
 assert at.session_state["transcript"].startswith("Alex: hi there")
 '''
 

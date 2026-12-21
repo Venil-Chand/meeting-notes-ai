@@ -87,7 +87,7 @@ at.run(timeout=60)
 box = [t for t in at.text_area if t.label == "Summary"][0]
 assert box.value == "Draft summary."
 box.input("Edited summary.").run()
-assert not at.exception, at.exception
+assert not (errors := [e.message for e in at.exception]), errors
 assert at.session_state["notes"].summary == "Edited summary."
 '''
 
@@ -114,7 +114,7 @@ at.run(timeout=60)
 box = [t for t in at.text_area if t.label == "Decisions (one per line)"][0]
 assert box.value == "Launch on Tuesday"
 box.input("Launch on Tuesday\nKeep the logo").run()
-assert not at.exception, at.exception
+assert not (errors := [e.message for e in at.exception]), errors
 assert [(d.text, d.quote) for d in at.session_state["notes"].decisions] == [("Launch on Tuesday", "We agreed to launch on Tuesday."), ("Keep the logo", "")]
 '''
 
@@ -139,7 +139,7 @@ at.session_state["transcript"] = "Sam: Who owns QA?"
 at.session_state["notes"] = MeetingNotes(open_questions=[{"text": "Who owns QA?", "quote": "Who owns QA?"}])
 at.run(timeout=60)
 [t for t in at.text_area if t.label == "Open questions (one per line)"][0].input("").run()
-assert not at.exception, at.exception
+assert not (errors := [e.message for e in at.exception]), errors
 assert at.session_state["notes"].open_questions == []
 '''
 
@@ -166,7 +166,7 @@ at.run(timeout=60)
 field = lambda label: [t for t in at.text_input if t.label == label][0]
 assert field("Task 1").value == "Check the pricing page"
 field("Owner 1").input("Sam").run(); field("Deadline 1").input("Monday").run()
-assert not at.exception, at.exception
+assert not (errors := [e.message for e in at.exception]), errors
 item = at.session_state["notes"].action_items[0]
 assert (item.owner, item.deadline, item.quote) == ("Sam", "Monday", "I'll check the pricing page by Friday.")
 assert any("I'll check the pricing page by Friday." in c.value for c in at.caption)
@@ -192,7 +192,7 @@ at.session_state["transcript"] = "Priya: I'll check the pricing page by Friday."
 at.session_state["notes"] = MeetingNotes(action_items=[{"task": "Check the pricing page", "owner": "Priya"}])
 at.run(timeout=60)
 [t for t in at.text_input if t.label == "Task 1"][0].input("   ").run()
-assert not at.exception, at.exception
+assert not (errors := [e.message for e in at.exception]), errors
 assert any(e.value == "Task 1 cannot be empty." for e in at.error)
 assert at.session_state["notes"].action_items[0].task == "Check the pricing page"
 '''
@@ -219,7 +219,7 @@ at.session_state["notes"] = MeetingNotes(summary="Edited.")
 at.session_state["generated_notes"] = MeetingNotes(summary="Original.")
 at.run(timeout=60)
 [b for b in at.button if b.label == "Reset to generated notes"][0].click().run()
-assert not at.exception, at.exception
+assert not (errors := [e.message for e in at.exception]), errors
 assert at.session_state["notes"].summary == "Original."
 '''
 

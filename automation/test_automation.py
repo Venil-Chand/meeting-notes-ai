@@ -202,3 +202,8 @@ def test_develop_refuses_an_old_test_edit_that_breaks_its_original_requirement(r
     assert status == "blocked" and files == {}
     assert any("breaks the original requirement of task R-97" in line for line in stats["log"]), stats["log"]
     assert (repo / "tests/test_greet_old.py").read_text().endswith("== 'Hello'\n")
+
+
+def test_summarize_surfaces_streamlit_app_errors():
+    dump = 'The acceptance check failed:\nE   AssertionError: <AppTest _tree={0: Exception(message="name \'st\' is not defined", stack_trace=[...])}>'
+    assert agent.summarize(dump).splitlines()[1] == "The app raised: name 'st' is not defined"

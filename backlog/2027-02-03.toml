@@ -97,7 +97,7 @@ at.session_state["transcript"] = "Alex: hi"
 at.session_state["notes"] = MeetingNotes(action_items=[{"task": "a"}])
 at.run(timeout=60)
 [b for b in at.button if b.label == "Add action item"][0].click().run()
-assert not at.exception, at.exception
+assert not (errors := [e.message for e in at.exception]), errors
 assert [a.task for a in at.session_state["notes"].action_items] == ["a", "New action item"]
 assert [t for t in at.text_input if t.label == "Task 2"][0].value == "New action item"
 '''
@@ -123,7 +123,7 @@ at.session_state["transcript"] = "Alex: hi"
 at.session_state["notes"] = MeetingNotes(action_items=[{"task": "a"}, {"task": "b"}])
 at.run(timeout=60)
 [b for b in at.button if b.label == "Delete action item 1"][0].click().run()
-assert not at.exception, at.exception
+assert not (errors := [e.message for e in at.exception]), errors
 assert [a.task for a in at.session_state["notes"].action_items] == ["b"]
 assert [t.value for t in at.text_input if t.label.startswith("Task ")] == ["b"]
 '''
@@ -150,7 +150,7 @@ at.run(timeout=60)
 [t for t in at.text_input if t.label == "Owner 2"][0].input("Priya").run()
 [b for b in at.button if b.label == "Add action item"][0].click().run()
 [b for b in at.button if b.label == "Delete action item 1"][0].click().run()
-assert not at.exception, at.exception
+assert not (errors := [e.message for e in at.exception]), errors
 assert [(a.task, a.owner) for a in at.session_state["notes"].action_items] == [("b", "Priya"), ("New action item", "Unassigned")]
 assert [t.value for t in at.text_input if t.label.startswith("Owner ")] == ["Priya", "Unassigned"]
 '''
@@ -176,7 +176,7 @@ at.session_state["notes"] = MeetingNotes(summary="Draft.")
 at.run(timeout=60)
 [t for t in at.text_area if t.label == "Summary"][0].input("My careful edit.").run()
 [b for b in at.button if b.label == "Generate notes"][0].click().run()
-assert not at.exception, at.exception
+assert not (errors := [e.message for e in at.exception]), errors
 assert at.session_state["notes"].summary == "My careful edit."
 assert any("Replace my edits" in w.value for w in at.warning)
 [c for c in at.checkbox if c.label == "Replace my edits"][0].check().run()
@@ -206,7 +206,7 @@ at.session_state["notes"] = MeetingNotes(action_items=[{"task": "a"}, {"task": "
 at.run(timeout=60)
 [b for b in at.button if b.label == "Delete action item 1"][0].click().run()
 [b for b in at.button if b.label == "Undo delete"][0].click().run()
-assert not at.exception, at.exception
+assert not (errors := [e.message for e in at.exception]), errors
 assert [a.task for a in at.session_state["notes"].action_items] == ["a", "b"]
 '''
 

@@ -131,7 +131,7 @@ at = AppTest.from_file(os.path.abspath("app.py"))
 at.session_state["transcript"] = "Alex: hi"
 at.session_state["notes"] = MeetingNotes(action_items=[{"task": "a"}])
 at.run(timeout=60)
-assert not at.exception, at.exception
+assert not (errors := [e.message for e in at.exception]), errors
 assert "Download action items (CSV)" in [b.proto.label for b in at.get("download_button")]
 '''
 

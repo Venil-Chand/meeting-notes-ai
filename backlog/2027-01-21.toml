@@ -115,7 +115,7 @@ check = '''
 import os
 from streamlit.testing.v1 import AppTest
 at = AppTest.from_file(os.path.abspath("app.py")).run(timeout=60)
-assert not at.exception, at.exception
+assert not (errors := [e.message for e in at.exception]), errors
 radio = [r for r in at.radio if r.label == "Transcript source"][0]
 assert list(radio.options) == ["Paste", "Upload a file", "Try a sample"] and radio.value == "Try a sample"
 radio.set_value("Paste").run()
@@ -155,7 +155,7 @@ else:
     raise AssertionError("bad bytes must raise ValueError")
 at = AppTest.from_file(os.path.abspath("app.py")).run(timeout=60)
 [r for r in at.radio if r.label == "Transcript source"][0].set_value("Upload a file").run()
-assert not at.exception, at.exception
+assert not (errors := [e.message for e in at.exception]), errors
 up = at.get("file_uploader")
 assert len(up) == 1 and up[0].proto.label == "Upload a UTF-8 .txt file"
 '''
@@ -179,7 +179,7 @@ at = AppTest.from_file(os.path.abspath("app.py")).run(timeout=60)
 [r for r in at.radio if r.label == "Transcript source"][0].set_value("Try a sample").run()
 [s for s in at.selectbox if s.label == "Sample transcript"][0].set_value("Pricing check-in").run()
 [b for b in at.button if b.label == "Use this sample"][0].click().run()
-assert not at.exception, at.exception
+assert not (errors := [e.message for e in at.exception]), errors
 assert at.session_state["transcript"] == SAMPLES["Pricing check-in"].strip()
 assert any(s.value.startswith("Transcript ready: ") for s in at.success)
 '''

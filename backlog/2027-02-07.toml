@@ -118,7 +118,7 @@ at.run(timeout=60)
 buttons = [b for b in at.button if b.label == "Generate notes"]
 if buttons and not buttons[0].disabled:
     buttons[0].click().run(timeout=60)
-assert not at.exception, at.exception
+assert not (errors := [e.message for e in at.exception]), errors
 assert any("Start Ollama" in e.value for e in list(at.error) + list(at.sidebar.warning))
 del os.environ["MEETING_NOTES_OLLAMA_URL"]
 os.environ["MEETING_NOTES_FAKE_MODEL"] = "broken"
@@ -175,7 +175,7 @@ at.run(timeout=60)
 assert at.session_state["last_error"]
 os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
 [b for b in at.button if b.label == "Try again"][0].click().run(timeout=60)
-assert not at.exception, at.exception
+assert not (errors := [e.message for e in at.exception]), errors
 assert not at.session_state["last_error"] and at.session_state["notes"].action_items
 '''
 
@@ -252,6 +252,6 @@ at.session_state["notes"] = MeetingNotes(summary="Earlier notes.")
 at.session_state["edited"] = False
 at.run(timeout=60)
 [b for b in at.button if b.label == "Generate notes"][0].click().run(timeout=60)
-assert not at.exception, at.exception
+assert not (errors := [e.message for e in at.exception]), errors
 assert at.session_state["notes"].summary == "Earlier notes."
 '''

@@ -122,7 +122,7 @@ import os
 from streamlit.testing.v1 import AppTest
 os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
 at = AppTest.from_file(os.path.abspath("app.py")).run(timeout=60)
-assert not at.exception, at.exception
+assert not (errors := [e.message for e in at.exception]), errors
 assert any("ollama pull gemma4:e4b" in c.value for c in at.sidebar.caption)
 '''
 

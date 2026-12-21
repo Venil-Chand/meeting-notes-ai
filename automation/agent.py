@@ -44,6 +44,8 @@ Rules:
 - Prefer plain functions and the standard library. Use Pydantic only for data models, and then
   only the v2 API (field_validator, model_validator, model_dump), never v1 `validator`.
 - Tests use pytest, are deterministic and never call a real model or the network (use fakes).
+- Tests never change module-level data such as dicts or lists in the code under test; build their own
+  copies or use monkeypatch, so one test cannot break another.
 - Be brief: at most 4 focused test functions per test file, no explanations outside the FILE blocks,
   and comments only where the code cannot speak for itself. Shorter answers finish faster on a CPU.
 - App tests use streamlit.testing.v1.AppTest.from_file with the absolute path of app.py and set the
@@ -143,8 +145,10 @@ def project_listing():
 def summarize(problem, limit=25):
     """The lines a small model needs: pytest's failing statement (>) and explanation (E), not the whole log."""
     lines = problem.splitlines()
-    key = [l for l in lines[1:] if l.startswith(("E ", ">", "FAILED", "ERROR"))]
-    return "\n".join([lines[0], *(key or lines[1:])[:limit]])
+    # Streamlit AppTest dumps can hide the app's own error deep inside a huge repr; surface it first.
+    app_errors = [f"The app raised: {m}" for m in dict.fromkeys(re.findall(r'Exception\(message="([^"]{1,300})"', problem))]
+    key = [l[:400] for l in lines[1:] if l.startswith(("E ", ">", "FAILED", "ERROR"))]
+    return "\n".join([lines[0], *app_errors, *(key or lines[1:])[:limit]])
 
 
 TASKS = {}  # every backlog task by ID, for dependency information; filled in main()

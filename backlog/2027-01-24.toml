@@ -140,7 +140,7 @@ def page():
     render_results(MeetingNotes(summary="Pricing.", action_items=[{"task": "Check the pricing page", "owner": "Priya",
                    "deadline": "Friday", "quote": "I'll check the pricing page by Friday."}]))
 at = AppTest.from_function(page).run(timeout=60)
-assert not at.exception, at.exception
+assert not (errors := [e.message for e in at.exception]), errors
 assert [h.value for h in at.subheader] == ["Summary", "Decisions", "Action items", "Open questions"]
 assert any("I'll check the pricing page by Friday." in c.value for c in at.caption), [c.value for c in at.caption]
 assert "Priya" in " ".join(m.value for m in at.markdown)
@@ -166,7 +166,7 @@ at = AppTest.from_file(os.path.abspath("app.py")).run(timeout=60)
 [r for r in at.radio if r.label == "Transcript source"][0].set_value("Try a sample").run()
 [b for b in at.button if b.label == "Use this sample"][0].click().run()
 [b for b in at.button if b.label == "Generate notes"][0].click().run()
-assert not at.exception, at.exception
+assert not (errors := [e.message for e in at.exception]), errors
 assert isinstance(at.session_state["notes"], MeetingNotes)
 text = " ".join(m.value for m in at.markdown)
 assert "Priya" in text and "Friday" in text
@@ -213,7 +213,7 @@ at = AppTest.from_file(os.path.abspath("app.py"))
 at.session_state["transcript"] = "Alex: hello there\nPriya: hi"
 at.run(timeout=60)
 [b for b in at.button if b.label == "Generate notes"][0].click().run()
-assert not at.exception, at.exception
+assert not (errors := [e.message for e in at.exception]), errors
 assert at.error and "could not be read" in at.error[0].value
 assert "notes" not in at.session_state or at.session_state["notes"] is None
 '''
@@ -280,6 +280,6 @@ at.session_state["notes"] = MeetingNotes(summary="Old meeting notes.")
 at.run(timeout=60)
 [r for r in at.radio if r.label == "Transcript source"][0].set_value("Try a sample").run()
 [b for b in at.button if b.label == "Use this sample"][0].click().run()
-assert not at.exception, at.exception
+assert not (errors := [e.message for e in at.exception]), errors
 assert at.session_state["notes"] is None
 '''
