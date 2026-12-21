@@ -1,17 +1,19 @@
 date = "2027-02-12"
 theme = "Test the complete input, generate, edit and download journey and verify the downloaded contents."
-# Each task adds one end-to-end test file. The check requires the file to exist, use AppTest,
-# make several assertions and pass. Before the task the file does not exist, so the check fails.
+# Each task adds one end-to-end test file. Before the task the file does not exist, so its check fails;
+# afterwards the file must use the real app flow, make several assertions and pass.
 
 [[tasks]]
 id = "T0212-01"
 title = "Test the paste, generate, edit and Markdown journey"
-why = "The main journey must work as one flow: paste a meeting, generate with the model, correct the summary, and download Markdown that contains the correction."
-deliverable = "tests/test_journey_paste.py using AppTest and MEETING_NOTES_FAKE_MODEL=1: paste the pricing transcript, generate, edit the summary, then check notes_to_markdown of the session notes contains the edited summary and Priya's action item."
+complexity = "M"
+objective = "The main journey must work as one flow: paste a meeting, generate, correct the summary, and download Markdown containing the correction."
+behaviour = "tests/test_journey_paste.py uses AppTest with MEETING_NOTES_FAKE_MODEL=1: pastes the pricing transcript, uses it, generates, edits the summary, then checks notes_to_markdown of the session notes contains the edited summary and Priya's action item."
+hint = "Use monkeypatch.setenv for the fake model. Find widgets by label as the app tests do."
 files = ["tests/test_journey_paste.py"]
 test = "tests/test_journey_paste.py"
 context = ["app.py", "meeting_notes/ui_input.py", "meeting_notes/ui_edit.py", "meeting_notes/export_md.py"]
-needs = ["T0204-06"]
+needs = ["T0204-07", "T0121-06", "T0124-08"]
 check = '''
 import subprocess, sys
 src = open("tests/test_journey_paste.py", encoding="utf-8").read()
@@ -23,12 +25,14 @@ assert p.returncode == 0 and " passed" in p.stdout, p.stdout[-2500:]
 [[tasks]]
 id = "T0212-02"
 title = "Test the upload journey through to CSV"
-why = "Uploaded Windows-style files (CRLF line endings) must flow through validation and generation into a correct CSV."
-deliverable = "tests/test_journey_upload.py: read_upload of CRLF UTF-8 bytes, store as transcript in AppTest session, generate with the fake model, then check action_items_to_csv of the session notes has Priya and Friday."
+complexity = "M"
+objective = "Windows-style files (CRLF) must flow through validation and generation into a correct CSV."
+behaviour = "tests/test_journey_upload.py: read_upload of CRLF UTF-8 bytes, store it as the transcript in an AppTest session, generate with the fake model, then check action_items_to_csv of the session notes contains Priya and Friday."
+hint = "A tiny class with getvalue() stands in for the uploaded file."
 files = ["tests/test_journey_upload.py"]
 test = "tests/test_journey_upload.py"
 context = ["meeting_notes/ui_input.py", "meeting_notes/export_csv.py"]
-needs = ["T0205-07", "T0121-06"]
+needs = ["T0121-07", "T0205-01", "T0124-08"]
 check = '''
 import subprocess, sys
 src = open("tests/test_journey_upload.py", encoding="utf-8").read()
@@ -40,12 +44,14 @@ assert p.returncode == 0 and " passed" in p.stdout, p.stdout[-2500:]
 [[tasks]]
 id = "T0212-03"
 title = "Test every fictional sample end to end"
-why = "Every sample offered in the app must work: choose it, use it, generate, and see results without an error."
-deliverable = "tests/test_journey_samples.py looping over sample_names() with AppTest and the fake model, asserting no exception and stored notes for each sample."
+complexity = "M"
+objective = "Every sample offered must work: choose it, use it, generate, and see results without an error."
+behaviour = "tests/test_journey_samples.py loops over sample_names() with AppTest and the fake model, asserting no exception and stored notes for each sample."
+hint = "Use a fresh AppTest per sample; select it in the 'Sample transcript' box, press 'Use this sample', then 'Generate notes'."
 files = ["tests/test_journey_samples.py"]
 test = "tests/test_journey_samples.py"
 context = ["meeting_notes/samples.py", "meeting_notes/ui_input.py"]
-needs = ["T0124-05"]
+needs = ["T0124-08", "T0121-08"]
 check = '''
 import subprocess, sys
 src = open("tests/test_journey_samples.py", encoding="utf-8").read()
@@ -57,12 +63,14 @@ assert p.returncode == 0 and " passed" in p.stdout, p.stdout[-2500:]
 [[tasks]]
 id = "T0212-04"
 title = "Test recovering from a failed generation"
-why = "A failure followed by a retry must end in good notes, with the error gone, so people are never stuck."
-deliverable = "tests/test_journey_recovery.py: with MEETING_NOTES_FAKE_MODEL=broken generate and see the error, then switch to '1', press 'Try again' and assert notes exist and no error is shown."
+complexity = "M"
+objective = "A failure followed by a retry must end in good notes with the error gone."
+behaviour = "tests/test_journey_recovery.py: with MEETING_NOTES_FAKE_MODEL=broken generate and see the error, then switch to '1', press 'Try again' and assert notes exist and no error remains."
+hint = "Change the environment variable between runs of the same AppTest."
 files = ["tests/test_journey_recovery.py"]
 test = "tests/test_journey_recovery.py"
 context = ["app.py"]
-needs = ["T0207-06"]
+needs = ["T0207-08"]
 check = '''
 import subprocess, sys
 src = open("tests/test_journey_recovery.py", encoding="utf-8").read()
@@ -74,12 +82,14 @@ assert p.returncode == 0 and " passed" in p.stdout, p.stdout[-2500:]
 [[tasks]]
 id = "T0212-05"
 title = "Test adding, editing and deleting before export"
-why = "The CSV must reflect exactly the items left after adding one, editing it and deleting another."
-deliverable = "tests/test_journey_edit_export.py: start from generated notes, add an item, set its task and owner, delete the first item, and assert the CSV rows match the remaining items."
+complexity = "M"
+objective = "The CSV must reflect exactly the items left after adding one, editing it and deleting another."
+behaviour = "tests/test_journey_edit_export.py: from generated notes, add an item, set its task and owner, delete the first item, and assert the CSV rows match the remaining items."
+hint = "Read the CSV with csv.reader(io.StringIO(...))."
 files = ["tests/test_journey_edit_export.py"]
 test = "tests/test_journey_edit_export.py"
 context = ["meeting_notes/ui_edit.py", "meeting_notes/export_csv.py"]
-needs = ["T0203-06", "T0205-07"]
+needs = ["T0203-07", "T0205-01"]
 check = '''
 import subprocess, sys
 src = open("tests/test_journey_edit_export.py", encoding="utf-8").read()
@@ -91,12 +101,14 @@ assert p.returncode == 0 and " passed" in p.stdout, p.stdout[-2500:]
 [[tasks]]
 id = "T0212-06"
 title = "Test non-English names and emoji end to end"
-why = "Names like María and Zoë and emoji must survive input, editing and both exports unchanged."
-deliverable = "tests/test_journey_unicode.py: a fictional transcript with accented names and an emoji, edited owner 'María', and assertions that the Markdown and the CSV bytes (decoded as UTF-8 with BOM) contain the exact characters."
+complexity = "M"
+objective = "Names like María and Zoë and emoji must survive input, editing and both exports unchanged."
+behaviour = "tests/test_journey_unicode.py: a fictional transcript with accented names and an emoji, edited owner 'María', and assertions that the Markdown and the CSV bytes decoded as utf-8-sig contain the exact characters."
+hint = "Write the test file as UTF-8; compare with the exact strings."
 files = ["tests/test_journey_unicode.py"]
 test = "tests/test_journey_unicode.py"
 context = ["meeting_notes/export_md.py", "meeting_notes/export_csv.py"]
-needs = ["T0205-03", "T0204-06"]
+needs = ["T0205-03", "T0204-01", "T0202-07"]
 check = '''
 import subprocess, sys
 src = open("tests/test_journey_unicode.py", encoding="utf-8").read()
@@ -108,12 +120,14 @@ assert p.returncode == 0 and " passed" in p.stdout, p.stdout[-2500:]
 [[tasks]]
 id = "T0212-07"
 title = "Test the exact contents of both downloads"
-why = "Download buttons are only useful if the files are right. This test compares the full Markdown and CSV text for a known set of edited notes."
-deliverable = "tests/test_journey_downloads.py comparing markdown_download and action_items_to_csv output for fixed edited notes with complete expected strings."
+complexity = "M"
+objective = "Download buttons are only useful if the files are right."
+behaviour = "tests/test_journey_downloads.py compares markdown_download and action_items_to_csv output for fixed edited notes with complete expected strings."
+hint = "Build MeetingNotes directly; write the expected strings in full."
 files = ["tests/test_journey_downloads.py"]
 test = "tests/test_journey_downloads.py"
 context = ["meeting_notes/export_md.py", "meeting_notes/export_csv.py"]
-needs = ["T0204-06", "T0205-01"]
+needs = ["T0204-07", "T0205-01"]
 check = '''
 import subprocess, sys
 src = open("tests/test_journey_downloads.py", encoding="utf-8").read()
@@ -126,11 +140,13 @@ assert p.returncode == 0 and " passed" in p.stdout, p.stdout[-2500:]
 id = "T0212-R1"
 reserve = true
 title = "Test a transcript with planted instructions end to end"
-why = "The injection defences must hold in the full flow: a planted instruction must not produce an action item, and a warning must show."
-deliverable = "tests/test_journey_injection.py using AppTest and FakeOllamaClient responses that obey the planted instruction, asserting the item is removed and a warning is shown."
+complexity = "M"
+objective = "The injection defences must hold in the full flow."
+behaviour = "tests/test_journey_injection.py uses FakeOllamaClient responses that obey a planted instruction and asserts the item is removed with a warning."
+hint = "Call generate_notes directly with the fake client, then render with AppTest.from_function."
 files = ["tests/test_journey_injection.py"]
 test = "tests/test_journey_injection.py"
-needs = ["T0208-06"]
+needs = ["T0208-07"]
 check = '''
 import subprocess, sys
 src = open("tests/test_journey_injection.py", encoding="utf-8").read()
@@ -143,11 +159,13 @@ assert p.returncode == 0 and " passed" in p.stdout, p.stdout[-2500:]
 id = "T0212-R2"
 reserve = true
 title = "Test a long meeting end to end"
-why = "Long transcripts take the chunked path. The full flow must still finish with merged, deduplicated notes."
-deliverable = "tests/test_journey_long.py generating notes for a fictional transcript longer than CHUNK_CHARS through AppTest with the fake model, asserting one merged Priya action item."
+complexity = "M"
+objective = "Long transcripts take the chunked path; the full flow must still finish with merged notes."
+behaviour = "tests/test_journey_long.py generates notes for a fictional transcript longer than CHUNK_CHARS through AppTest with the fake model and asserts one merged Priya action item."
+hint = "Build the transcript by repeating a fictional line many times and ending with Priya's commitment."
 files = ["tests/test_journey_long.py"]
 test = "tests/test_journey_long.py"
-needs = ["T0206-06"]
+needs = ["T0206-07"]
 check = '''
 import subprocess, sys
 src = open("tests/test_journey_long.py", encoding="utf-8").read()

@@ -147,7 +147,7 @@ jobs:
     outputs:
       result: ${{ steps.real.outputs.result }}
     env:
-      WIN_MODEL: qwen2.5:7b # the model the Windows guide tells people to pull
+      WIN_MODEL: gemma4:e4b # the model the Windows guide tells people to pull (Gemma 4 is the app's default)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

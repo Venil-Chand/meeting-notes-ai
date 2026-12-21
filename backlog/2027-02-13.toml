@@ -1,20 +1,22 @@
 date = "2027-02-13"
 theme = "Verify Windows installation, test a real Ollama response, and finish the setup and user guides."
-# Windows itself is verified by the workflow's Windows job (a GitHub-hosted Windows runner), not by
-# these tasks; the guides below must match the commands that job runs.
+# Windows itself is verified by the workflow's Windows job on a GitHub-hosted Windows runner, which
+# follows these guides (pinned install, Gemma 4 model). The tasks below write the guides and checks.
 
 [[tasks]]
 id = "T0213-01"
 title = "Write the Windows installation guide"
-why = "Most people will try this on Windows. Exact PowerShell commands, in order, remove the guesswork from setting up Python, the app and Ollama."
-deliverable = "docs/install-windows.md with numbered steps and the exact commands in the check, with tests."
+complexity = "S"
+objective = "Most people will try this on Windows. Exact PowerShell commands, in order, remove the guesswork."
+behaviour = "docs/install-windows.md, titled '# Install on Windows', with numbered steps and the exact commands in the check, recommending Gemma 4."
+hint = "Steps: install Python 3.12 and Ollama, clone, create and activate the virtual environment (allow scripts for the process first), install pinned requirements, pull gemma4:e4b, run streamlit."
 files = ["docs/install-windows.md", "tests/test_docs_install_windows.py"]
 test = "tests/test_docs_install_windows.py"
 check = '''
 text = open("docs/install-windows.md", encoding="utf-8").read()
 for cmd in ("git clone https://github.com/Venil-Chand/meeting-notes-ai.git", "cd meeting-notes-ai", "py -3.12 -m venv .venv",
-            ".venv\\Scripts\\Activate.ps1", "python -m pip install -r requirements.txt -c constraints.txt", "ollama pull qwen2.5:7b",
-            "streamlit run app.py", "Set-ExecutionPolicy -Scope Process"):
+            "Set-ExecutionPolicy -Scope Process", ".venv\\Scripts\\Activate.ps1", "python -m pip install -r requirements.txt -c constraints.txt",
+            "ollama pull gemma4:e4b", "streamlit run app.py"):
     assert cmd in text, cmd
 assert "# Install on Windows" in text and "1." in text
 '''
@@ -22,8 +24,10 @@ assert "# Install on Windows" in text and "1." in text
 [[tasks]]
 id = "T0213-02"
 title = "Write the user guide"
-why = "A short guide walking through paste, upload, samples, generating, editing and downloading answers most questions before they are asked."
-deliverable = "docs/user-guide.md with sections for each step of the journey and what Unassigned and Not specified mean, with tests."
+complexity = "S"
+objective = "A short guide through paste, upload, samples, generating, editing and downloading answers most questions before they are asked."
+behaviour = "docs/user-guide.md with '# User guide' and sections 'Bring in a transcript', 'Generate notes', 'Edit the notes' and 'Download', explaining Unassigned, Not specified, Markdown, CSV, UTF-8 and samples."
+hint = "Short steps under each heading; one sentence each on what Unassigned and Not specified mean."
 files = ["docs/user-guide.md", "tests/test_docs_user_guide.py"]
 test = "tests/test_docs_user_guide.py"
 check = '''
@@ -37,28 +41,32 @@ for word in ("Unassigned", "Not specified", "Markdown", "CSV", "UTF-8", "sample"
 [[tasks]]
 id = "T0213-03"
 title = "Write the macOS and Linux setup guide"
-why = "The app is cross-platform. People on macOS or Linux need the equivalent commands."
-deliverable = "docs/setup-macos-linux.md with the commands in the check, with tests."
+complexity = "S"
+objective = "The app is cross-platform; people on macOS or Linux need the equivalent commands."
+behaviour = "docs/setup-macos-linux.md with the commands in the check."
+hint = "Same steps as the Windows guide with POSIX commands."
 files = ["docs/setup-macos-linux.md", "tests/test_docs_setup_unix.py"]
 test = "tests/test_docs_setup_unix.py"
 check = '''
 text = open("docs/setup-macos-linux.md", encoding="utf-8").read()
-for cmd in ("python3 -m venv .venv", "source .venv/bin/activate", "python -m pip install -r requirements.txt",
-            "ollama pull qwen2.5:7b", "streamlit run app.py"):
+for cmd in ("python3 -m venv .venv", "source .venv/bin/activate", "python -m pip install -r requirements.txt -c constraints.txt",
+            "ollama pull gemma4:e4b", "streamlit run app.py"):
     assert cmd in text, cmd
 '''
 
 [[tasks]]
 id = "T0213-04"
 title = "Write the troubleshooting guide"
-why = "The same few problems come up: Ollama not running, model not installed, slow generation, a file that is not UTF-8, and PowerShell blocking the activate script. Each needs a symptom and a fix."
-deliverable = "docs/troubleshooting.md with one section per problem in the check, each with the message people see and the fix, with tests."
+complexity = "S"
+objective = "The same few problems come up; each needs a symptom and a fix."
+behaviour = "docs/troubleshooting.md with sections 'Ollama is not running', 'The model is not installed', 'Generation is slow or times out', 'The file is not UTF-8' and 'PowerShell will not run the activate script', mentioning ollama serve, ollama pull and Set-ExecutionPolicy."
+hint = "For each: what people see, then the fix in one or two commands."
 files = ["docs/troubleshooting.md", "tests/test_docs_troubleshooting.py"]
 test = "tests/test_docs_troubleshooting.py"
 check = '''
 text = open("docs/troubleshooting.md", encoding="utf-8").read()
-for h in ("## Ollama is not running", "## The model is not installed", "## Generation is slow or times out",
-          "## The file is not UTF-8", "## PowerShell will not run the activate script"):
+for h in ("## Ollama is not running", "## The model is not installed", "## Generation is slow or times out", "## The file is not UTF-8",
+          "## PowerShell will not run the activate script"):
     assert h in text, h
 assert "ollama serve" in text and "ollama pull" in text and "Set-ExecutionPolicy" in text
 '''
@@ -66,12 +74,14 @@ assert "ollama serve" in text and "ollama pull" in text and "Set-ExecutionPolicy
 [[tasks]]
 id = "T0213-05"
 title = "Add a self-check command"
-why = "One command that reports the Python version, installed packages and whether Ollama answers (with its models) makes setup problems easy to diagnose, including on Windows."
-deliverable = "meeting_notes/selfcheck.py runnable as 'python -m meeting_notes.selfcheck', printing Python, streamlit and pydantic versions and 'Ollama: reachable, N models' or 'Ollama: not reachable at <url>', always exiting 0, with tests."
+complexity = "S"
+objective = "One command that reports Python, the key packages and whether Ollama answers makes setup problems easy to diagnose, including on Windows."
+behaviour = "meeting_notes/selfcheck.py, runnable as 'python -m meeting_notes.selfcheck', prints 'Python 3.x', streamlit and pydantic versions and 'Ollama: reachable, N models' or 'Ollama: not reachable at <url>', always exiting 0."
+hint = "Use OllamaClient(base_url from MEETING_NOTES_OLLAMA_URL or DEFAULT_URL, timeout=5).list_models() inside try/except Exception."
 files = ["meeting_notes/selfcheck.py", "tests/test_selfcheck.py"]
 test = "tests/test_selfcheck.py"
 context = ["meeting_notes/ollama_client.py"]
-needs = ["T0123-02"]
+needs = ["T0123-03"]
 check = '''
 import os, subprocess, sys
 env = {**os.environ, "MEETING_NOTES_OLLAMA_URL": "http://127.0.0.1:9"}
@@ -84,57 +94,88 @@ for needle in ("Python 3.", "streamlit", "pydantic", "Ollama: not reachable at h
 [[tasks]]
 id = "T0213-06"
 title = "Help people choose a model"
-why = "The right model depends on the computer's memory. Clear guidance with sizes and licences helps people pick one that runs well."
-deliverable = "docs/choosing-a-model.md with a table of at least three Ollama models (name, download size, memory needed, licence), how to switch models in the sidebar, and a note that larger models are slower on a CPU, with tests."
+complexity = "S"
+objective = "The right model depends on the computer's memory. Clear guidance with sizes and licences helps people pick one that runs well."
+behaviour = "docs/choosing-a-model.md, titled '# Choosing a model', with a table of at least three Ollama models (name, download size, memory needed, licence) starting with gemma4:e4b, how to switch in the 'Ollama model' sidebar box, and a note that larger models are slower on a CPU."
+hint = "Include gemma4:e4b, qwen3.5:4b and qwen2.5:7b with approximate sizes and RAM; mention RAM and CPU explicitly."
 files = ["docs/choosing-a-model.md", "tests/test_docs_models.py"]
 test = "tests/test_docs_models.py"
 check = '''
 text = open("docs/choosing-a-model.md", encoding="utf-8").read()
 assert "# Choosing a model" in text and text.count("|") >= 12
-for needle in ("qwen2.5:7b", "RAM", "licen", "CPU", "Ollama model"):
+for needle in ("gemma4:e4b", "RAM", "licen", "CPU", "Ollama model"):
     assert needle in text, needle
 '''
 
 [[tasks]]
 id = "T0213-07"
+title = "Suggest Gemma 4 when it is not installed"
+complexity = "S"
+objective = "Gemma 4 is the recommended default. When it is missing, a one-line tip with the pull command helps people get the best results."
+behaviour = "render_sidebar shows st.sidebar.caption containing 'ollama pull gemma4:e4b' when no installed model name starts with 'gemma4'."
+hint = "if models and not any(m.startswith('gemma4') for m in models): st.sidebar.caption('Tip: for the best results run ollama pull gemma4:e4b')."
+files = ["meeting_notes/ui_sidebar.py", "tests/test_sidebar_gemma_tip.py"]
+test = "tests/test_sidebar_gemma_tip.py"
+needs = ["T0123-09"]
+check = '''
+import os
+from streamlit.testing.v1 import AppTest
+os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
+at = AppTest.from_file(os.path.abspath("app.py")).run(timeout=60)
+assert not at.exception, at.exception
+assert any("ollama pull gemma4:e4b" in c.value for c in at.sidebar.caption)
+'''
+
+[[tasks]]
+id = "T0213-08"
 title = "Test every sample with a real local model"
-why = "Before release, every sample should go through the real pipeline with a real model and produce valid notes, and the pricing example must keep its core result."
-deliverable = "tests/test_integration_samples.py marked @pytest.mark.ollama, generating notes for every sample with OllamaClient(timeout=900) and the OLLAMA_MODEL model, asserting valid MeetingNotes and, for the pricing sample, Priya, Friday and no decisions."
+complexity = "M"
+objective = "Before release every sample should go through the real pipeline with a real model and produce valid notes, and the pricing example must keep its core result."
+behaviour = "tests/test_integration_samples.py marked @pytest.mark.ollama generates notes for every sample with OllamaClient(timeout=900) and the OLLAMA_MODEL model, asserting valid MeetingNotes and, for the pricing sample, Priya, Friday and no decisions."
+hint = "Skip when OLLAMA_MODEL is unset. The cleaning steps make the pricing assertions hold even when the model is imperfect."
 files = ["tests/test_integration_samples.py"]
+test = "tests/test_integration_samples.py"
 context = ["meeting_notes/pipeline.py", "meeting_notes/samples.py", "meeting_notes/ollama_client.py"]
-needs = ["T0131-07"]
+needs = ["T0124-03"]
 check = '''
 import os, subprocess, sys
 assert os.environ.get("OLLAMA_MODEL"), "this check needs a real local model"
 text = open("tests/test_integration_samples.py", encoding="utf-8").read()
 assert "pytest.mark.ollama" in text and "sample_names" in text
-p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-m", "ollama",
-                    "tests/test_integration_samples.py"], capture_output=True, text=True, timeout=3600)
+p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-m", "ollama", "tests/test_integration_samples.py"],
+                   capture_output=True, text=True, timeout=3600)
 assert p.returncode == 0 and " passed" in p.stdout and "skipped" not in p.stdout, p.stdout[-3000:]
 '''
 
 [[tasks]]
 id = "T0213-R1"
 reserve = true
-title = "Make download file names safe on Windows"
-why = "Windows forbids characters such as \\ / : * ? \" < > | in file names. A title containing them must still give a valid download name."
-deliverable = "markdown_filename in meeting_notes/export_md.py removing Windows-forbidden characters and trailing dots or spaces, with tests."
-files = ["meeting_notes/export_md.py", "tests/test_export_md_windows_names.py"]
-test = "tests/test_export_md_windows_names.py"
-needs = ["T0204-05"]
+title = "Explain UTF-16 files saved by Notepad"
+complexity = "S"
+objective = "Windows Notepad can save 'Unicode' (UTF-16) files. Recognising them and saying how to re-save as UTF-8 avoids a confusing error."
+behaviour = "decode_upload raises ValueError mentioning both 'UTF-16' and 'UTF-8' for data starting with a UTF-16 byte-order mark."
+hint = "if data[:2] in (b'\\xff\\xfe', b'\\xfe\\xff'): raise ValueError('This file is UTF-16. In Notepad choose Save as and pick UTF-8.')."
+files = ["meeting_notes/inputs.py", "tests/test_inputs_utf16.py"]
+test = "tests/test_inputs_utf16.py"
+needs = ["T0121-01"]
 check = '''
-import datetime
-from meeting_notes.export_md import markdown_filename
-name = markdown_filename('Q1: plan / review? "final" <draft>|*', datetime.date(2027, 2, 13))
-assert not any(ch in name for ch in '\\\\/:*?"<>|') and name.endswith("-2027-02-13.md") and name.startswith("q1-plan-review")
+from meeting_notes.inputs import decode_upload
+try:
+    decode_upload("Alex: hi".encode("utf-16"))
+except ValueError as e:
+    assert "UTF-16" in str(e) and "UTF-8" in str(e)
+else:
+    raise AssertionError("expected ValueError")
 '''
 
 [[tasks]]
 id = "T0213-R2"
 reserve = true
 title = "Answer frequent questions"
-why = "A few questions come up every time: does it need the internet, which languages work, can it use another model, where are files saved."
-deliverable = "docs/faq.md with at least six questions as '## ' headings and short answers, with tests."
+complexity = "S"
+objective = "A few questions come up every time: does it need the internet, which languages work, can it use another model."
+behaviour = "docs/faq.md with at least six questions as '## ' headings ending in '?', mentioning the internet and languages."
+hint = "Short answers, one paragraph each."
 files = ["docs/faq.md", "tests/test_docs_faq.py"]
 test = "tests/test_docs_faq.py"
 check = '''

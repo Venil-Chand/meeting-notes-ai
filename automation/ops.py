@@ -278,7 +278,7 @@ py -3.12 -m venv .venv
 Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 .venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt -c constraints.txt
-ollama pull qwen2.5:7b
+ollama pull gemma4:e4b
 streamlit run app.py"""
 
 

@@ -4,65 +4,89 @@ theme = "Support adding or deleting action items and preserve edits across Strea
 [[tasks]]
 id = "T0203-01"
 title = "Give every action item a stable ID"
-why = "Streamlit re-runs the page on every click. Widget keys based on list positions shift when an item is added or deleted, which scrambles edits. A stable ID per item fixes that."
-deliverable = "ActionItem.id in meeting_notes/models.py: 8 hex characters from uuid4 by default, kept through model_dump and model_validate, not required in input, with tests."
+complexity = "S"
+objective = "Streamlit reruns the page on every click. Widget keys based on list positions shift when items are added or deleted, scrambling edits. A stable ID per item fixes that."
+behaviour = "ActionItem.id: 8 lower-case hex characters from uuid4 by default, kept through model_dump/model_validate, not required in input."
+hint = "id: str = Field(default_factory=lambda: uuid.uuid4().hex[:8]) with from pydantic import Field."
 files = ["meeting_notes/models.py", "tests/test_models_item_id.py"]
 test = "tests/test_models_item_id.py"
+needs = ["T0122-01"]
 check = '''
 import re
 from meeting_notes.models import ActionItem, MeetingNotes
 a, b = ActionItem(task="x"), ActionItem(task="x")
 assert a.id != b.id and re.fullmatch(r"[0-9a-f]{8}", a.id)
-assert ActionItem.model_validate(a.model_dump()).id == a.id
-assert ActionItem(task="y", id="abc12345").id == "abc12345"
-n = MeetingNotes.model_validate({"action_items": [{"task": "t"}]})
-assert len(n.action_items[0].id) == 8
+assert ActionItem.model_validate(a.model_dump()).id == a.id and ActionItem(task="y", id="abc12345").id == "abc12345"
+assert len(MeetingNotes.model_validate({"action_items": [{"task": "t"}]}).action_items[0].id) == 8
 '''
 
 [[tasks]]
 id = "T0203-02"
 title = "Add an action item"
-why = "The model will miss some tasks. People need to add one by hand, starting from sensible defaults."
-deliverable = "add_action_item(notes) in meeting_notes/editing.py returning new MeetingNotes with ActionItem(task='New action item') appended, with tests."
+complexity = "S"
+objective = "The model will miss some tasks. People need to add one by hand, starting from sensible defaults."
+behaviour = "add_action_item(notes) in meeting_notes/editing.py returns new MeetingNotes with ActionItem(task='New action item') appended."
+hint = "notes.model_copy(update={'action_items': notes.action_items + [ActionItem(task='New action item')]}). Create editing.py if it does not exist."
 files = ["meeting_notes/editing.py", "tests/test_editing_add.py"]
 test = "tests/test_editing_add.py"
-needs = ["T0203-01", "T0202-02"]
+needs = ["T0122-06"]
 check = '''
 from meeting_notes.editing import add_action_item
 from meeting_notes.models import MeetingNotes
 n = MeetingNotes(action_items=[{"task": "a"}])
 m = add_action_item(n)
-assert [a.task for a in m.action_items] == ["a", "New action item"]
-assert (m.action_items[1].owner, m.action_items[1].deadline) == ("Unassigned", "Not specified")
+assert [a.task for a in m.action_items] == ["a", "New action item"] and (m.action_items[1].owner, m.action_items[1].deadline) == ("Unassigned", "Not specified")
 assert len(n.action_items) == 1
 '''
 
 [[tasks]]
 id = "T0203-03"
-title = "Delete an action item"
-why = "Some generated items are wrong or duplicates. Deleting by ID removes exactly the chosen item."
-deliverable = "delete_action_item(notes, item_id) in meeting_notes/editing.py returning new MeetingNotes without that item (unchanged for an unknown ID), with tests."
+title = "Delete an action item by its ID"
+complexity = "S"
+objective = "Some generated items are wrong or duplicates. Deleting by ID removes exactly the chosen item."
+behaviour = "delete_action_item(notes, item_id) in meeting_notes/editing.py returns new MeetingNotes without the item with that id (unchanged for an unknown id)."
+hint = "notes.model_copy(update={'action_items': [a for a in notes.action_items if a.id != item_id]})."
 files = ["meeting_notes/editing.py", "tests/test_editing_delete.py"]
 test = "tests/test_editing_delete.py"
-needs = ["T0203-01", "T0202-02"]
+needs = ["T0203-01"]
 check = '''
 from meeting_notes.editing import delete_action_item
 from meeting_notes.models import MeetingNotes
 n = MeetingNotes(action_items=[{"task": "a", "id": "aaaaaaaa"}, {"task": "b", "id": "bbbbbbbb"}])
 assert [a.task for a in delete_action_item(n, "aaaaaaaa").action_items] == ["b"]
-assert [a.task for a in delete_action_item(n, "zzzzzzzz").action_items] == ["a", "b"]
-assert len(n.action_items) == 2
+assert [a.task for a in delete_action_item(n, "zzzzzzzz").action_items] == ["a", "b"] and len(n.action_items) == 2
 '''
 
 [[tasks]]
 id = "T0203-04"
+title = "Move an action item up or down"
+complexity = "S"
+objective = "Order signals priority. Moving an item lets people put the most important task first."
+behaviour = "move_action_item(notes, item_id, step) in meeting_notes/editing.py moves the item one place up (step -1) or down (step 1), ignoring moves past either end, and returns new MeetingNotes."
+hint = "items = list(notes.action_items); i = index of the id; j = i + step; if 0 <= j < len(items): swap items[i] and items[j]."
+files = ["meeting_notes/editing.py", "tests/test_editing_move.py"]
+test = "tests/test_editing_move.py"
+needs = ["T0203-01"]
+check = '''
+from meeting_notes.editing import move_action_item
+from meeting_notes.models import MeetingNotes
+n = MeetingNotes(action_items=[{"task": "a", "id": "aaaaaaaa"}, {"task": "b", "id": "bbbbbbbb"}])
+assert [a.task for a in move_action_item(n, "bbbbbbbb", -1).action_items] == ["b", "a"]
+assert [a.task for a in move_action_item(n, "aaaaaaaa", -1).action_items] == ["a", "b"]
+assert [a.task for a in move_action_item(n, "aaaaaaaa", 1).action_items] == ["b", "a"]
+'''
+
+[[tasks]]
+id = "T0203-05"
 title = "Add action items from the editor"
-why = "Adding should be one click, and the new item should appear immediately with its own fields."
-deliverable = "An 'Add action item' button in render_editor in meeting_notes/ui_edit.py using add_action_item, with AppTest tests."
+complexity = "M"
+objective = "Adding should be one click, and the new item should appear immediately with its own fields."
+behaviour = "render_editor shows an 'Add action item' button that appends with add_action_item and reruns."
+hint = "if st.button('Add action item'): st.session_state['notes'] = add_action_item(st.session_state['notes']); st.rerun()."
 files = ["meeting_notes/ui_edit.py", "tests/test_app_add_item.py"]
 test = "tests/test_app_add_item.py"
 context = ["meeting_notes/editing.py"]
-needs = ["T0203-02", "T0202-06"]
+needs = ["T0203-02", "T0202-07"]
 check = '''
 import os
 from streamlit.testing.v1 import AppTest
@@ -79,14 +103,16 @@ assert [t for t in at.text_input if t.label == "Task 2"][0].value == "New action
 '''
 
 [[tasks]]
-id = "T0203-05"
+id = "T0203-06"
 title = "Delete action items from the editor"
-why = "Each item needs its own clearly labelled delete button so the right one is removed, including with a keyboard."
-deliverable = "A 'Delete action item n' button per item in render_editor in meeting_notes/ui_edit.py using delete_action_item, with AppTest tests."
+complexity = "M"
+objective = "Each item needs its own clearly labelled delete button so the right one is removed, including with a keyboard."
+behaviour = "render_editor shows a 'Delete action item n' button per item that removes it with delete_action_item and reruns."
+hint = "Give each button key=f'delete_{item.id}'; on click: st.session_state['notes'] = delete_action_item(st.session_state['notes'], item.id); st.rerun()."
 files = ["meeting_notes/ui_edit.py", "tests/test_app_delete_item.py"]
 test = "tests/test_app_delete_item.py"
 context = ["meeting_notes/editing.py"]
-needs = ["T0203-03", "T0202-06"]
+needs = ["T0203-03", "T0202-07"]
 check = '''
 import os
 from streamlit.testing.v1 import AppTest
@@ -103,13 +129,15 @@ assert [t.value for t in at.text_input if t.label.startswith("Task ")] == ["b"]
 '''
 
 [[tasks]]
-id = "T0203-06"
-title = "Keep edits when items are added or deleted"
-why = "An edit made to one item must survive adding or deleting another. Keying widgets by item ID instead of position keeps each edit with its item across reruns."
-deliverable = "Widget keys based on ActionItem.id in render_editor in meeting_notes/ui_edit.py, with AppTest tests that edit, add and delete in sequence."
+id = "T0203-07"
+title = "Keep edits with their item when others are added or deleted"
+complexity = "M"
+objective = "An edit to one item must survive adding or deleting another. Keying widgets by item ID keeps each edit with its item across reruns."
+behaviour = "The task, owner and deadline inputs in render_editor use keys built from ActionItem.id (for example f'owner_{item.id}')."
+hint = "Pass key=f'task_{item.id}' etc. to st.text_input; read the value from the widget, not from the list position."
 files = ["meeting_notes/ui_edit.py", "tests/test_app_edits_persist.py"]
 test = "tests/test_app_edits_persist.py"
-needs = ["T0203-04", "T0203-05"]
+needs = ["T0203-05", "T0203-06"]
 check = '''
 import os
 from streamlit.testing.v1 import AppTest
@@ -123,19 +151,20 @@ at.run(timeout=60)
 [b for b in at.button if b.label == "Add action item"][0].click().run()
 [b for b in at.button if b.label == "Delete action item 1"][0].click().run()
 assert not at.exception, at.exception
-items = at.session_state["notes"].action_items
-assert [(a.task, a.owner) for a in items] == [("b", "Priya"), ("New action item", "Unassigned")]
+assert [(a.task, a.owner) for a in at.session_state["notes"].action_items] == [("b", "Priya"), ("New action item", "Unassigned")]
 assert [t.value for t in at.text_input if t.label.startswith("Owner ")] == ["Priya", "Unassigned"]
 '''
 
 [[tasks]]
-id = "T0203-07"
+id = "T0203-08"
 title = "Protect edits from an accidental regeneration"
-why = "Pressing Generate notes again would throw away careful edits. The app should ask for confirmation first."
-deliverable = "app.py: when the notes were edited (st.session_state['edited'] is True), 'Generate notes' shows st.warning and keeps the notes unless the 'Replace my edits' checkbox is ticked; render_editor sets 'edited' on any change; AppTest tests."
+complexity = "M"
+objective = "Pressing Generate notes again would throw away careful edits. The app asks for confirmation first."
+behaviour = "When st.session_state['edited'] is True, 'Generate notes' shows st.warning mentioning 'Replace my edits' and keeps the notes unless the 'Replace my edits' checkbox is ticked; render_editor sets 'edited' to True on any saved change."
+hint = "replace = st.checkbox('Replace my edits') if st.session_state.get('edited') else True; on Generate: if not replace: st.warning(\"Your edits would be lost. Tick 'Replace my edits' to generate again.\") else generate and set edited False."
 files = ["app.py", "meeting_notes/ui_edit.py", "tests/test_app_regenerate_guard.py"]
 test = "tests/test_app_regenerate_guard.py"
-needs = ["T0203-06"]
+needs = ["T0202-04", "T0124-08"]
 check = '''
 import os
 from streamlit.testing.v1 import AppTest
@@ -159,11 +188,13 @@ assert at.session_state["notes"].summary != "My careful edit."
 id = "T0203-R1"
 reserve = true
 title = "Undo the last deletion"
-why = "Deleting the wrong item should be easy to reverse within the session."
-deliverable = "An 'Undo delete' button in render_editor in meeting_notes/ui_edit.py restoring the last deleted item at its position (kept in st.session_state['last_deleted']), with AppTest tests."
+complexity = "M"
+objective = "Deleting the wrong item should be easy to reverse within the session."
+behaviour = "Deleting stores (index, item) in st.session_state['last_deleted']; an 'Undo delete' button puts the item back at its position."
+hint = "On delete: st.session_state['last_deleted'] = (i, item). Undo: items.insert(i, item); clear last_deleted."
 files = ["meeting_notes/ui_edit.py", "tests/test_app_undo_delete.py"]
 test = "tests/test_app_undo_delete.py"
-needs = ["T0203-05"]
+needs = ["T0203-06"]
 check = '''
 import os
 from streamlit.testing.v1 import AppTest
@@ -182,17 +213,25 @@ assert [a.task for a in at.session_state["notes"].action_items] == ["a", "b"]
 [[tasks]]
 id = "T0203-R2"
 reserve = true
-title = "Move an action item up the list"
-why = "Order signals priority. Moving an item up lets people put the most important task first."
-deliverable = "move_action_item(notes, item_id, -1 or +1) in meeting_notes/editing.py returning new MeetingNotes, ignoring moves past either end, with tests."
-files = ["meeting_notes/editing.py", "tests/test_editing_move.py"]
-test = "tests/test_editing_move.py"
-needs = ["T0203-01"]
+title = "Move action items with buttons"
+complexity = "M"
+objective = "Reordering should not require deleting and re-adding."
+behaviour = "render_editor shows 'Move action item n up' buttons (not for the first item) using move_action_item."
+hint = "if i > 0 and st.button(f'Move action item {i + 1} up', key=f'up_{item.id}'): st.session_state['notes'] = move_action_item(..., item.id, -1); st.rerun()."
+files = ["meeting_notes/ui_edit.py", "tests/test_app_move_item.py"]
+test = "tests/test_app_move_item.py"
+context = ["meeting_notes/editing.py"]
+needs = ["T0203-04", "T0202-07"]
 check = '''
-from meeting_notes.editing import move_action_item
+import os
+from streamlit.testing.v1 import AppTest
 from meeting_notes.models import MeetingNotes
-n = MeetingNotes(action_items=[{"task": "a", "id": "aaaaaaaa"}, {"task": "b", "id": "bbbbbbbb"}])
-assert [a.task for a in move_action_item(n, "bbbbbbbb", -1).action_items] == ["b", "a"]
-assert [a.task for a in move_action_item(n, "aaaaaaaa", -1).action_items] == ["a", "b"]
-assert [a.task for a in move_action_item(n, "aaaaaaaa", 1).action_items] == ["b", "a"]
+os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
+at = AppTest.from_file(os.path.abspath("app.py"))
+at.session_state["transcript"] = "Alex: hi"
+at.session_state["notes"] = MeetingNotes(action_items=[{"task": "a"}, {"task": "b"}])
+at.run(timeout=60)
+assert not [b for b in at.button if b.label == "Move action item 1 up"]
+[b for b in at.button if b.label == "Move action item 2 up"][0].click().run()
+assert [a.task for a in at.session_state["notes"].action_items] == ["b", "a"]
 '''

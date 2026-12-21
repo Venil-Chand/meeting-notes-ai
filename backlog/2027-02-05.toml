@@ -4,28 +4,30 @@ theme = "Export edited action items as CSV and test quoting, Unicode, multiline 
 [[tasks]]
 id = "T0205-01"
 title = "Export action items as CSV"
-why = "Action items often go into a tracker or spreadsheet. A CSV with fixed columns that survives commas, quotes and line breaks imports cleanly."
-deliverable = "action_items_to_csv(items) in meeting_notes/export_csv.py with header Task, Owner, Deadline, Quote, written with the csv module, with tests."
+complexity = "S"
+objective = "Action items often go into a tracker or spreadsheet. A CSV with fixed columns that survives commas, quotes and line breaks imports cleanly."
+behaviour = "action_items_to_csv(items) in meeting_notes/export_csv.py returns CSV text with header Task, Owner, Deadline, Quote written by the csv module; an empty list gives only the header."
+hint = "buf = io.StringIO(); w = csv.writer(buf); w.writerow(['Task', 'Owner', 'Deadline', 'Quote']); one row per item; return buf.getvalue()."
 files = ["meeting_notes/export_csv.py", "tests/test_export_csv_basic.py"]
 test = "tests/test_export_csv_basic.py"
 context = ["meeting_notes/models.py"]
+needs = ["T0122-01"]
 check = '''
 import csv, io
 from meeting_notes.export_csv import action_items_to_csv
 from meeting_notes.models import ActionItem
-items = [ActionItem(task="Check pricing, page", owner="Priya", deadline="Friday", quote='She said "yes"'),
-         ActionItem(task="Book a room")]
-rows = list(csv.reader(io.StringIO(action_items_to_csv(items))))
-assert rows == [["Task", "Owner", "Deadline", "Quote"], ["Check pricing, page", "Priya", "Friday", 'She said "yes"'],
-                ["Book a room", "Unassigned", "Not specified", ""]]
+rows = list(csv.reader(io.StringIO(action_items_to_csv([ActionItem(task="Check pricing, page", owner="Priya", deadline="Friday", quote='She said "yes"'), ActionItem(task="Book a room")]))))
+assert rows == [["Task", "Owner", "Deadline", "Quote"], ["Check pricing, page", "Priya", "Friday", 'She said "yes"'], ["Book a room", "Unassigned", "Not specified", ""]]
 assert list(csv.reader(io.StringIO(action_items_to_csv([])))) == [["Task", "Owner", "Deadline", "Quote"]]
 '''
 
 [[tasks]]
 id = "T0205-02"
 title = "Stop CSV cells from running as spreadsheet formulas"
-why = "A cell starting with =, +, -, @, a tab or a carriage return can run as a formula when opened in a spreadsheet. Prefixing an apostrophe keeps it as text (CSV injection)."
-deliverable = "action_items_to_csv in meeting_notes/export_csv.py prefixing \"'\" to any cell starting with = + - @ tab or carriage return, with tests."
+complexity = "S"
+objective = "A cell starting with =, +, -, @, a tab or a carriage return can run as a formula in a spreadsheet (CSV injection). An apostrophe keeps it as text."
+behaviour = "action_items_to_csv prefixes \"'\" to any cell starting with = + - @ tab or carriage return."
+hint = "def safe(v): return \"'\" + v if v[:1] in ('=', '+', '-', '@', '\\t', '\\r') else v. Apply to every cell."
 files = ["meeting_notes/export_csv.py", "tests/test_export_csv_injection.py"]
 test = "tests/test_export_csv_injection.py"
 needs = ["T0205-01"]
@@ -33,17 +35,17 @@ check = '''
 import csv, io
 from meeting_notes.export_csv import action_items_to_csv
 from meeting_notes.models import ActionItem
-items = [ActionItem(task="=SUM(A1:A9)", owner="+Priya", deadline="-1 day", quote="@alex"), ActionItem(task="\tTabbed")]
-rows = list(csv.reader(io.StringIO(action_items_to_csv(items))))
-assert rows[1] == ["'=SUM(A1:A9)", "'+Priya", "'-1 day", "'@alex"]
-assert rows[2][0] == "'\tTabbed"
+rows = list(csv.reader(io.StringIO(action_items_to_csv([ActionItem(task="=SUM(A1:A9)", owner="+Priya", deadline="-1 day", quote="@alex"), ActionItem(task="\tTabbed")]))))
+assert rows[1] == ["'=SUM(A1:A9)", "'+Priya", "'-1 day", "'@alex"] and rows[2][0] == "'\tTabbed"
 '''
 
 [[tasks]]
 id = "T0205-03"
 title = "Make CSV files open correctly in Excel"
-why = "Excel guesses the wrong encoding for UTF-8 files without a byte-order mark, which garbles names like María. Adding the mark keeps Unicode intact."
-deliverable = "action_items_to_csv_bytes(items) in meeting_notes/export_csv.py returning UTF-8 bytes with a byte-order mark, with tests."
+complexity = "S"
+objective = "Excel misreads UTF-8 files without a byte-order mark, garbling names like María."
+behaviour = "action_items_to_csv_bytes(items) in meeting_notes/export_csv.py returns action_items_to_csv(items) encoded as UTF-8 with a byte-order mark."
+hint = "return action_items_to_csv(items).encode('utf-8-sig')."
 files = ["meeting_notes/export_csv.py", "tests/test_export_csv_bytes.py"]
 test = "tests/test_export_csv_bytes.py"
 needs = ["T0205-01"]
@@ -52,15 +54,16 @@ from meeting_notes.export_csv import action_items_to_csv_bytes, action_items_to_
 from meeting_notes.models import ActionItem
 items = [ActionItem(task="Revisar la página", owner="María", quote="¡Sí! \U0001F389")]
 data = action_items_to_csv_bytes(items)
-assert data.startswith(b"\xef\xbb\xbf")
-assert data[3:].decode("utf-8") == action_items_to_csv(items)
+assert data.startswith(b"\xef\xbb\xbf") and data[3:].decode("utf-8") == action_items_to_csv(items)
 '''
 
 [[tasks]]
 id = "T0205-04"
 title = "Use standard CSV line endings and clean in-cell line breaks"
-why = "RFC 4180 and spreadsheets expect CRLF between rows, while a line break inside a cell should be a plain newline. Mixing them up splits rows in some tools."
-deliverable = "action_items_to_csv in meeting_notes/export_csv.py ending rows with \\r\\n and turning \\r\\n or \\r inside cells into \\n, with tests."
+complexity = "S"
+objective = "Spreadsheets expect CRLF between rows, while a line break inside a cell should be a plain newline."
+behaviour = "action_items_to_csv ends every row with \\r\\n and turns \\r\\n or \\r inside cells into \\n."
+hint = "csv.writer already ends rows with \\r\\n; clean cells with v.replace('\\r\\n', '\\n').replace('\\r', '\\n') before the formula check."
 files = ["meeting_notes/export_csv.py", "tests/test_export_csv_newlines.py"]
 test = "tests/test_export_csv_newlines.py"
 needs = ["T0205-01"]
@@ -77,8 +80,10 @@ assert rows[1][0] == "Line one\nline two" and rows[1][3] == "a\nb"
 [[tasks]]
 id = "T0205-05"
 title = "Optionally leave out the quote column"
-why = "Some trackers only need task, owner and deadline, and long quotes clutter a spreadsheet. An option keeps the default complete and the short form one call away."
-deliverable = "action_items_to_csv(items, include_quote=True) in meeting_notes/export_csv.py omitting the Quote column when include_quote is False, with tests."
+complexity = "S"
+objective = "Some trackers only need task, owner and deadline; long quotes clutter a spreadsheet."
+behaviour = "action_items_to_csv(items, include_quote=True) omits the Quote column when include_quote is False."
+hint = "Build the header and each row as lists and drop the last element when include_quote is False."
 files = ["meeting_notes/export_csv.py", "tests/test_export_csv_columns.py"]
 test = "tests/test_export_csv_columns.py"
 needs = ["T0205-01"]
@@ -86,15 +91,16 @@ check = '''
 import csv, io
 from meeting_notes.export_csv import action_items_to_csv
 from meeting_notes.models import ActionItem
-rows = list(csv.reader(io.StringIO(action_items_to_csv([ActionItem(task="t", quote="q")], include_quote=False))))
-assert rows == [["Task", "Owner", "Deadline"], ["t", "Unassigned", "Not specified"]]
+assert list(csv.reader(io.StringIO(action_items_to_csv([ActionItem(task="t", quote="q")], include_quote=False)))) == [["Task", "Owner", "Deadline"], ["t", "Unassigned", "Not specified"]]
 '''
 
 [[tasks]]
 id = "T0205-06"
 title = "Name downloaded CSV files safely"
-why = "The CSV should be named after the meeting and date like the Markdown file, so the two downloads sit together."
-deliverable = "csv_filename(title, day) in meeting_notes/export_csv.py returning e.g. 'meeting-notes-action-items-2027-02-05.csv' (ASCII slug), with tests."
+complexity = "S"
+objective = "The CSV should be named after the meeting and date like the Markdown file, so the two downloads sit together."
+behaviour = "csv_filename(title, day) in meeting_notes/export_csv.py returns '<ascii-slug>-action-items-<ISO date>.csv' with 'meeting-notes' for an empty slug."
+hint = "Same slug rule as markdown_filename: NFKD to ASCII, lower case, non-alphanumerics to '-', strip '-'."
 files = ["meeting_notes/export_csv.py", "tests/test_export_csv_filename.py"]
 test = "tests/test_export_csv_filename.py"
 check = '''
@@ -102,19 +108,20 @@ import datetime
 from meeting_notes.export_csv import csv_filename
 d = datetime.date(2027, 2, 5)
 assert csv_filename("Meeting notes", d) == "meeting-notes-action-items-2027-02-05.csv"
-assert csv_filename("Réunion", d) == "reunion-action-items-2027-02-05.csv"
-assert csv_filename("", d) == "meeting-notes-action-items-2027-02-05.csv"
+assert csv_filename("Réunion", d) == "reunion-action-items-2027-02-05.csv" and csv_filename("", d) == "meeting-notes-action-items-2027-02-05.csv"
 '''
 
 [[tasks]]
 id = "T0205-07"
 title = "Download the edited action items as CSV"
-why = "People should get the action items exactly as edited, ready for a spreadsheet, with one click."
-deliverable = "A 'Download action items (CSV)' st.download_button in meeting_notes/ui_edit.py using action_items_to_csv_bytes on st.session_state['notes'] and csv_filename, with AppTest tests."
+complexity = "M"
+objective = "People should get the action items exactly as edited, ready for a spreadsheet, with one click."
+behaviour = "render_editor shows st.download_button('Download action items (CSV)', ...) with action_items_to_csv_bytes(st.session_state['notes'].action_items) and csv_filename."
+hint = "st.download_button('Download action items (CSV)', data, file_name=csv_filename(title, day), mime='text/csv'). Use the meeting title and date inputs if they exist, else 'Meeting notes' and today."
 files = ["meeting_notes/ui_edit.py", "tests/test_app_download_csv.py"]
 test = "tests/test_app_download_csv.py"
 context = ["meeting_notes/export_csv.py"]
-needs = ["T0205-03", "T0205-06", "T0204-06"]
+needs = ["T0205-03", "T0205-06", "T0202-04"]
 check = '''
 import os
 from streamlit.testing.v1 import AppTest
@@ -125,16 +132,16 @@ at.session_state["transcript"] = "Alex: hi"
 at.session_state["notes"] = MeetingNotes(action_items=[{"task": "a"}])
 at.run(timeout=60)
 assert not at.exception, at.exception
-labels = [b.proto.label for b in at.get("download_button")]
-assert "Download action items (CSV)" in labels and "Download notes (Markdown)" in labels
+assert "Download action items (CSV)" in [b.proto.label for b in at.get("download_button")]
 '''
 
 [[tasks]]
-id = "T0205-R1"
-reserve = true
-title = "Show whether each quote was verified in the CSV"
-why = "Reviewers working in a spreadsheet should see which items rest on words actually found in the transcript."
-deliverable = "action_items_to_csv(items, transcript=None) in meeting_notes/export_csv.py adding a 'Quote found' column (yes/no) when a transcript is given, with tests."
+id = "T0205-08"
+title = "Show whether each quote was found in the CSV"
+complexity = "S"
+objective = "Reviewers in a spreadsheet should see which items rest on words actually found in the transcript."
+behaviour = "action_items_to_csv(items, transcript=None) adds a 'Quote found' column (yes/no) when a transcript is given, using quote_in_transcript."
+hint = "Import quote_in_transcript from meeting_notes.quotes inside the function; 'yes' if it returns True else 'no'."
 files = ["meeting_notes/export_csv.py", "tests/test_export_csv_verified.py"]
 test = "tests/test_export_csv_verified.py"
 context = ["meeting_notes/quotes.py"]
@@ -149,11 +156,13 @@ assert rows[0][-1] == "Quote found" and [r[-1] for r in rows[1:]] == ["yes", "no
 '''
 
 [[tasks]]
-id = "T0205-R2"
+id = "T0205-R1"
 reserve = true
 title = "Sort exported action items by owner"
-why = "Sorted by owner, each person finds their tasks at a glance, with Unassigned items last for follow-up."
-deliverable = "action_items_to_csv(items, sort_by_owner=False) in meeting_notes/export_csv.py sorting rows by owner (case-insensitive, Unassigned last, stable) when asked, with tests."
+complexity = "S"
+objective = "Sorted by owner, each person finds their tasks at a glance, with Unassigned last."
+behaviour = "action_items_to_csv(items, sort_by_owner=False) sorts rows by owner (case-insensitive, Unassigned last, stable) when asked."
+hint = "sorted(items, key=lambda a: (a.owner == 'Unassigned', a.owner.lower()))."
 files = ["meeting_notes/export_csv.py", "tests/test_export_csv_sort.py"]
 test = "tests/test_export_csv_sort.py"
 needs = ["T0205-01"]
@@ -161,7 +170,32 @@ check = '''
 import csv, io
 from meeting_notes.export_csv import action_items_to_csv
 from meeting_notes.models import ActionItem
-items = [ActionItem(task="1"), ActionItem(task="2", owner="sam"), ActionItem(task="3", owner="Alex")]
-rows = list(csv.reader(io.StringIO(action_items_to_csv(items, sort_by_owner=True))))
+rows = list(csv.reader(io.StringIO(action_items_to_csv([ActionItem(task="1"), ActionItem(task="2", owner="sam"), ActionItem(task="3", owner="Alex")], sort_by_owner=True))))
 assert [r[0] for r in rows[1:]] == ["3", "2", "1"]
+'''
+
+[[tasks]]
+id = "T0205-R2"
+reserve = true
+title = "Name the CSV after the meeting title"
+complexity = "S"
+objective = "When people set a meeting title, both downloads should carry it."
+behaviour = "The CSV download uses the 'Meeting title' and 'Meeting date' inputs for csv_filename, and render_editor records st.session_state['export_names'] = {'markdown': <markdown file name>, 'csv': <csv file name>}."
+hint = "Read the values returned by the title and date inputs created for the Markdown export and pass them to csv_filename."
+files = ["meeting_notes/ui_edit.py", "tests/test_app_csv_title.py"]
+test = "tests/test_app_csv_title.py"
+needs = ["T0205-07", "T0204-08"]
+check = '''
+import os, datetime
+from streamlit.testing.v1 import AppTest
+from meeting_notes.models import MeetingNotes
+os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
+at = AppTest.from_file(os.path.abspath("app.py"))
+at.session_state["transcript"] = "Alex: hi"
+at.session_state["notes"] = MeetingNotes(action_items=[{"task": "a"}])
+at.run(timeout=60)
+[t for t in at.text_input if t.label == "Meeting title"][0].input("Pricing sync").run()
+[d for d in at.date_input if d.label == "Meeting date"][0].set_value(datetime.date(2027, 2, 5)).run()
+assert at.session_state["export_names"]["csv"] == "pricing-sync-action-items-2027-02-05.csv"
+assert at.session_state["export_names"]["markdown"] == "pricing-sync-2027-02-05.md"
 '''

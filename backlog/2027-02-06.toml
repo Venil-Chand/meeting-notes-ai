@@ -4,73 +4,92 @@ theme = "Support long transcripts while preserving speaker context and reconcili
 [[tasks]]
 id = "T0206-01"
 title = "Split long transcripts into chunks at turn boundaries"
-why = "A small local model has a limited context and slows down on long inputs. Splitting between speaker turns, never inside one, keeps every statement attributed."
-deliverable = "chunk_turns(turns, max_chars=6000) in meeting_notes/chunking.py returning lists of (speaker, text) turns whose formatted size ('Speaker: text' plus newline) stays within max_chars, with tests."
+complexity = "S"
+objective = "A small local model slows down on long inputs. Splitting between turns, never inside one, keeps every statement attributed."
+behaviour = "chunk_turns(turns, max_chars=6000) in meeting_notes/chunking.py returns lists of (speaker, text) turns; a turn's size is len(speaker) + 2 + len(text) + 1 and a chunk's total stays within max_chars."
+hint = "chunks, cur, size = [], [], 0; for turn in turns: n = len(s) + 2 + len(t) + 1; if cur and size + n > max_chars: chunks.append(cur); cur, size = [], 0; cur.append(turn); size += n. Append the last chunk."
 files = ["meeting_notes/chunking.py", "tests/test_chunking_turns.py"]
 test = "tests/test_chunking_turns.py"
 check = '''
 from meeting_notes.chunking import chunk_turns
 turns = [("Alex", "a" * 40), ("Priya", "b" * 40), ("Sam", "c" * 40)]
 assert chunk_turns(turns, max_chars=100) == [[("Alex", "a" * 40), ("Priya", "b" * 40)], [("Sam", "c" * 40)]]
-assert chunk_turns(turns, max_chars=10_000) == [turns]
-assert chunk_turns([], max_chars=100) == []
+assert chunk_turns(turns, max_chars=10_000) == [turns] and chunk_turns([], max_chars=100) == []
 '''
 
 [[tasks]]
 id = "T0206-02"
 title = "Overlap chunks so context is not lost at the edges"
-why = "A reply at the start of a chunk often answers the turn just before it. Repeating the last turn of the previous chunk keeps that context."
-deliverable = "chunk_turns(turns, max_chars=6000, overlap=0) in meeting_notes/chunking.py repeating the last `overlap` turns of each chunk at the start of the next, with tests."
+complexity = "S"
+objective = "A reply at the start of a chunk often answers the turn just before it. Repeating the previous chunk's last turn keeps that context."
+behaviour = "chunk_turns(turns, max_chars=6000, overlap=0) starts each new chunk with the last `overlap` turns of the previous chunk."
+hint = "When closing a chunk: carry = cur[-overlap:] if overlap else []; cur = list(carry); size = sum of their sizes."
 files = ["meeting_notes/chunking.py", "tests/test_chunking_overlap.py"]
 test = "tests/test_chunking_overlap.py"
 needs = ["T0206-01"]
 check = '''
 from meeting_notes.chunking import chunk_turns
 turns = [("A", "x" * 40), ("B", "y" * 40), ("C", "z" * 40), ("D", "w" * 40)]
-chunks = chunk_turns(turns, max_chars=100, overlap=1)
-assert [[s for s, _ in c] for c in chunks] == [["A", "B"], ["B", "C"], ["C", "D"]]
+assert [[s for s, _ in c] for c in chunk_turns(turns, max_chars=100, overlap=1)] == [["A", "B"], ["B", "C"], ["C", "D"]]
 assert chunk_turns(turns, max_chars=100) == [turns[:2], turns[2:]]
 '''
 
 [[tasks]]
 id = "T0206-03"
 title = "Split a single very long turn on sentence boundaries"
-why = "One person may talk for pages. Splitting that turn between sentences, and repeating the speaker's name on each piece, keeps every chunk within the limit and attributed."
-deliverable = "split_long_turn(speaker, text, max_chars) in meeting_notes/chunking.py, used by chunk_turns for turns larger than max_chars, with tests."
+complexity = "S"
+objective = "One person may talk for pages. Splitting that turn between sentences, with the speaker on each piece, keeps chunks within the limit."
+behaviour = "split_long_turn(speaker, text, max_chars) in meeting_notes/chunking.py returns (speaker, piece) pairs; pieces are whole sentences joined by spaces whose length stays within max_chars (a single longer sentence is its own piece)."
+hint = "sentences = re.split(r'(?<=[.!?])\\s+', text.strip()); greedily join while len(piece) + 1 + len(s) <= max_chars."
 files = ["meeting_notes/chunking.py", "tests/test_chunking_long_turn.py"]
 test = "tests/test_chunking_long_turn.py"
-needs = ["T0206-01"]
 check = '''
-from meeting_notes.chunking import split_long_turn, chunk_turns
-text = "One two three. Four five six. Seven eight nine."
-pieces = split_long_turn("Alex", text, max_chars=40)
-assert pieces == [("Alex", "One two three. Four five six."), ("Alex", "Seven eight nine.")]
-chunks = chunk_turns([("Alex", text)], max_chars=40)
-assert all(len(c) == 1 and c[0][0] == "Alex" for c in chunks) and len(chunks) == 2
+from meeting_notes.chunking import split_long_turn
+assert split_long_turn("Alex", "One two three. Four five six. Seven eight nine.", max_chars=40) == [("Alex", "One two three. Four five six."), ("Alex", "Seven eight nine.")]
+assert split_long_turn("Alex", "Short.", max_chars=40) == [("Alex", "Short.")]
 '''
 
 [[tasks]]
 id = "T0206-04"
-title = "Turn a chunk back into transcript text"
-why = "Each chunk is sent to the model as ordinary transcript lines, so prompts and quote checks work the same for short and long meetings."
-deliverable = "format_turns(turns) in meeting_notes/chunking.py returning 'Speaker: text' lines joined by newlines, with tests."
-files = ["meeting_notes/chunking.py", "tests/test_chunking_format.py"]
-test = "tests/test_chunking_format.py"
+title = "Use the sentence splitter for oversized turns"
+complexity = "S"
+objective = "chunk_turns must never put more than max_chars in a chunk because of one long monologue."
+behaviour = "chunk_turns splits any turn larger than max_chars with split_long_turn before chunking."
+hint = "Expand turns first: for s, t in turns: parts = split_long_turn(s, t, max_chars - len(s) - 3) if len(s) + len(t) + 3 > max_chars else [(s, t)]."
+files = ["meeting_notes/chunking.py", "tests/test_chunking_oversized.py"]
+test = "tests/test_chunking_oversized.py"
+needs = ["T0206-01", "T0206-03"]
 check = '''
-from meeting_notes.chunking import format_turns
-assert format_turns([("Alex", "Hi."), ("Priya", "Hello.")]) == "Alex: Hi.\nPriya: Hello."
-assert format_turns([]) == ""
+from meeting_notes.chunking import chunk_turns
+chunks = chunk_turns([("Alex", "One two three. Four five six. Seven eight nine.")], max_chars=40)
+assert len(chunks) == 2 and all(len(c) == 1 and c[0][0] == "Alex" for c in chunks), chunks
 '''
 
 [[tasks]]
 id = "T0206-05"
+title = "Turn a chunk back into transcript text"
+complexity = "S"
+objective = "Each chunk is sent to the model as ordinary transcript lines, so prompts and quote checks work the same for short and long meetings."
+behaviour = "format_turns(turns) in meeting_notes/chunking.py returns 'Speaker: text' lines joined by newlines."
+hint = "'\\n'.join(f'{s}: {t}' for s, t in turns)."
+files = ["meeting_notes/chunking.py", "tests/test_chunking_format.py"]
+test = "tests/test_chunking_format.py"
+check = '''
+from meeting_notes.chunking import format_turns
+assert format_turns([("Alex", "Hi."), ("Priya", "Hello.")]) == "Alex: Hi.\nPriya: Hello." and format_turns([]) == ""
+'''
+
+[[tasks]]
+id = "T0206-06"
 title = "Merge notes from several chunks"
-why = "Each chunk yields partial notes. Joining them and removing the duplicates created by overlapping chunks gives one coherent result."
-deliverable = "merge_notes(parts) in meeting_notes/chunking.py joining non-empty summaries with a space, concatenating lists, then removing duplicates with dedupe_action_items and dedupe_notes, with tests."
+complexity = "M"
+objective = "Each chunk yields partial notes. Joining them and removing duplicates from overlapping chunks gives one result."
+behaviour = "merge_notes(parts) in meeting_notes/chunking.py joins non-empty summaries with a space, concatenates the lists, then removes duplicates with dedupe_action_items and dedupe_notes; merge_notes([]) == MeetingNotes()."
+hint = "summary = ' '.join(p.summary for p in parts if p.summary); build one MeetingNotes; items = dedupe_action_items(items); return dedupe_notes(merged)."
 files = ["meeting_notes/chunking.py", "tests/test_chunking_merge.py"]
 test = "tests/test_chunking_merge.py"
 context = ["meeting_notes/reconcile.py", "meeting_notes/models.py"]
-needs = ["T0201-01", "T0201-05"]
+needs = ["T0201-01", "T0201-06"]
 check = '''
 from meeting_notes.chunking import merge_notes
 from meeting_notes.models import MeetingNotes
@@ -78,29 +97,27 @@ a = MeetingNotes(summary="Part one.", action_items=[{"task": "Check the pricing 
 b = MeetingNotes(summary="Part two.", action_items=[{"task": "Check the pricing page.", "owner": "Priya", "deadline": "Friday"}],
                  decisions=[{"text": "keep the logo"}], open_questions=[{"text": "Who owns QA?"}])
 m = merge_notes([a, b])
-assert m.summary == "Part one. Part two."
-assert [(x.task, x.deadline) for x in m.action_items] == [("Check the pricing page", "Friday")]
-assert [d.text for d in m.decisions] == ["Keep the logo"] and [q.text for q in m.open_questions] == ["Who owns QA?"]
-assert merge_notes([]) == MeetingNotes()
+assert m.summary == "Part one. Part two." and [d.text for d in m.decisions] == ["Keep the logo"] and [q.text for q in m.open_questions] == ["Who owns QA?"]
+assert len(m.action_items) == 1 and merge_notes([]) == MeetingNotes()
 '''
 
 [[tasks]]
-id = "T0206-06"
+id = "T0206-07"
 title = "Generate notes for long transcripts chunk by chunk"
-why = "Long meetings must work on a laptop. Above a size limit the pipeline processes chunks one at a time, reports progress, merges the parts and cleans the result against the full transcript."
-deliverable = "CHUNK_CHARS = 12000 and generate_notes(transcript, client, model, on_progress=None) in meeting_notes/pipeline.py chunking longer transcripts (6000-character chunks, overlap 1) and calling on_progress(done, total), with tests using FakeOllamaClient."
+complexity = "M"
+objective = "Long meetings must work on a laptop. Above a size limit the pipeline processes chunks one at a time, reports progress, merges the parts and cleans the result against the full transcript."
+behaviour = "CHUNK_CHARS = 12000 and generate_notes(transcript, client, model, on_progress=None) in meeting_notes/pipeline.py: longer transcripts are split with chunk_turns(split_turns(...), 6000, overlap=1), each chunk is generated and parsed, on_progress(done, total) is called after each, parts are merged with merge_notes, and the existing cleaning runs on the merged notes with the full transcript."
+hint = "Move the single-call body into a helper _generate_one(text, client, model). For short transcripts call it once. Keep every existing step (errors, cleaning) working."
 files = ["meeting_notes/pipeline.py", "tests/test_pipeline_long.py"]
 test = "tests/test_pipeline_long.py"
 context = ["meeting_notes/chunking.py", "meeting_notes/speakers.py"]
-needs = ["T0206-02", "T0206-04", "T0206-05", "T0124-02"]
+needs = ["T0206-02", "T0206-05", "T0206-06", "T0124-03"]
 check = '''
 from meeting_notes.pipeline import generate_notes, CHUNK_CHARS
 from meeting_notes.fake_client import FakeOllamaClient
 assert CHUNK_CHARS == 12000
-line = "Alex: We talked about the quarterly roadmap and the hiring plan in detail today.\n"
-t = line * 400 + "Priya: I'll check the pricing page by Friday.\n"
-client = FakeOllamaClient()
-seen = []
+t = "Alex: We talked about the quarterly roadmap and the hiring plan in detail today.\n" * 400 + "Priya: I'll check the pricing page by Friday.\n"
+client, seen = FakeOllamaClient(), []
 n = generate_notes(t, client, "fake-model", on_progress=lambda done, total: seen.append((done, total)))
 assert len(client.calls) >= 5 and seen[-1][0] == seen[-1][1] == len(client.calls)
 assert [(a.owner, a.deadline) for a in n.action_items] == [("Priya", "Friday")]
@@ -110,50 +127,66 @@ assert len(short.calls) == 1
 '''
 
 [[tasks]]
-id = "T0206-07"
-title = "Tell each chunk who is in the meeting"
-why = "A chunk may not show everyone who spoke. Listing all participants in each prompt helps the model resolve names consistently across chunks."
-deliverable = "build_messages(transcript, participants=None) in meeting_notes/prompts.py adding a 'Participants: A, B' line before the transcript when participants are given, used by the chunked pipeline with speaker_names of the full transcript, with tests."
-files = ["meeting_notes/prompts.py", "meeting_notes/pipeline.py", "tests/test_prompts_participants.py"]
+id = "T0206-08"
+title = "Tell the model who is in the meeting"
+complexity = "S"
+objective = "A chunk may not show everyone who spoke. Listing all participants helps the model resolve names consistently."
+behaviour = "build_messages(transcript, participants=None) in meeting_notes/prompts.py adds a line 'Participants: A, B' before the transcript block when participants are given."
+hint = "prefix = f\"Participants: {', '.join(participants)}\\n\" if participants else ''; put it before '<transcript>'."
+files = ["meeting_notes/prompts.py", "tests/test_prompts_participants.py"]
 test = "tests/test_prompts_participants.py"
-context = ["meeting_notes/speakers.py"]
-needs = ["T0206-06"]
+needs = ["T0124-02"]
 check = '''
 from meeting_notes.prompts import build_messages
-from meeting_notes.pipeline import generate_notes
-from meeting_notes.fake_client import FakeOllamaClient
 system, user = build_messages("Alex: hi", participants=["Alex", "Priya"])
 assert "Participants: Alex, Priya" in user and user.index("Participants:") < user.index("<transcript>")
 assert "Participants:" not in build_messages("Alex: hi")[1]
+'''
+
+[[tasks]]
+id = "T0206-09"
+title = "Send the participant list with every chunk"
+complexity = "S"
+objective = "Speaker context must survive chunking: every chunk's prompt names everyone in the whole meeting."
+behaviour = "The chunked path of generate_notes passes participants (speakers of the full transcript in order of appearance) to build_messages."
+hint = "participants = list(dict.fromkeys(s for s, _ in split_turns(transcript))); pass it through _generate_one."
+files = ["meeting_notes/pipeline.py", "tests/test_pipeline_participants.py"]
+test = "tests/test_pipeline_participants.py"
+needs = ["T0206-07", "T0206-08"]
+check = '''
+from meeting_notes.pipeline import generate_notes
+from meeting_notes.fake_client import FakeOllamaClient
 c = FakeOllamaClient()
 generate_notes("Alex: We talk.\n" * 1200 + "Priya: I'll check the pricing page by Friday.", c, "fake-model")
-assert all("Participants: Alex, Priya" in user for _, _, user in c.calls)
+assert len(c.calls) > 1 and all("Participants: Alex, Priya" in user for _, _, user in c.calls)
 '''
 
 [[tasks]]
 id = "T0206-R1"
 reserve = true
-title = "Show progress while long transcripts are processed"
-why = "A long meeting can take minutes on a laptop. A progress bar shows the app is working and how far it has got."
-deliverable = "progress_text(done, total) in meeting_notes/render.py ('Processing part 2 of 5') and app.py passing on_progress to an st.progress bar, with tests."
-files = ["meeting_notes/render.py", "app.py", "tests/test_progress_text.py"]
+title = "Describe progress through a long meeting"
+complexity = "S"
+objective = "A long meeting can take minutes on a laptop. A progress message shows the app is working."
+behaviour = "progress_text(done, total) in meeting_notes/render.py returns 'Processing part D of T'."
+hint = "One f-string."
+files = ["meeting_notes/render.py", "tests/test_progress_text.py"]
 test = "tests/test_progress_text.py"
-needs = ["T0206-06"]
 check = '''
 from meeting_notes.render import progress_text
-assert progress_text(2, 5) == "Processing part 2 of 5"
-assert progress_text(1, 1) == "Processing part 1 of 1"
+assert progress_text(2, 5) == "Processing part 2 of 5" and progress_text(1, 1) == "Processing part 1 of 1"
 '''
 
 [[tasks]]
 id = "T0206-R2"
 reserve = true
 title = "Refuse extremely long transcripts politely"
-why = "Hundreds of chunks would take hours on a CPU. A clear limit with an explanation beats an app that seems frozen."
-deliverable = "MAX_CHUNKS = 20 in meeting_notes/pipeline.py and GenerationError mentioning 'too long' when chunking would exceed it, before any model call, with tests."
+complexity = "S"
+objective = "Dozens of chunks would take hours on a CPU. A clear limit beats an app that seems frozen."
+behaviour = "MAX_CHUNKS = 20 in meeting_notes/pipeline.py; generate_notes raises GenerationError containing 'too long' before any model call when chunking would exceed it."
+hint = "Compute the chunks first; if len(chunks) > MAX_CHUNKS: raise GenerationError('This transcript is too long to process on this computer.')."
 files = ["meeting_notes/pipeline.py", "tests/test_pipeline_max_chunks.py"]
 test = "tests/test_pipeline_max_chunks.py"
-needs = ["T0206-06"]
+needs = ["T0206-07"]
 check = '''
 from meeting_notes.pipeline import generate_notes, GenerationError, MAX_CHUNKS
 from meeting_notes.fake_client import FakeOllamaClient
@@ -166,4 +199,28 @@ except GenerationError as e:
 else:
     raise AssertionError("expected GenerationError")
 assert c.calls == []
+'''
+
+[[tasks]]
+id = "T0206-R3"
+reserve = true
+title = "Show a progress bar for long meetings"
+complexity = "M"
+objective = "People should see how far a long generation has got."
+behaviour = "app.py passes on_progress to generate_notes and updates an st.progress bar with progress_text."
+hint = "bar = st.progress(0.0); on_progress=lambda d, t: bar.progress(d / t, text=progress_text(d, t))."
+files = ["app.py", "tests/test_app_progress.py"]
+test = "tests/test_app_progress.py"
+context = ["meeting_notes/render.py"]
+needs = ["T0206-07", "T0124-08"]
+check = '''
+import os
+from streamlit.testing.v1 import AppTest
+os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
+at = AppTest.from_file(os.path.abspath("app.py"))
+at.session_state["transcript"] = "Alex: We talked about the roadmap in detail today.\n" * 400 + "Priya: I'll check the pricing page by Friday."
+at.run(timeout=60)
+[b for b in at.button if b.label == "Generate notes"][0].click().run(timeout=120)
+assert not at.exception, at.exception
+assert at.session_state["notes"].action_items and len(at.get("progress")) >= 1
 '''

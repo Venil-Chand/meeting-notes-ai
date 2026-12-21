@@ -1,14 +1,16 @@
 date = "2027-02-14"
 theme = "Complete release checks, address open release issues, verify a clean installation, tag the release, and publish the final report."
-# The workflow itself runs the clean installation (fresh runner, pinned requirements), the Windows
-# job, tags v1.0.0 when the day's work is merged and checks pass, and publishes the final report.
+# The workflow itself runs the clean installation (fresh runner, pinned requirements), the Windows job,
+# tags v1.0.0 when the version is 1.0.0, and publishes the final report.
 
 [[tasks]]
 id = "T0214-01"
 title = "Set the version to 1.0.0"
-why = "The release needs one version number, shown in the app and used by the tag."
-deliverable = "__version__ = '1.0.0' in meeting_notes/__init__.py, with the sidebar test from 20 January updated to expect it."
-files = ["meeting_notes/__init__.py", "tests/test_app_sidebar.py", "tests/test_version.py"]
+complexity = "S"
+objective = "The release needs one version number, shown in the app and used by the tag."
+behaviour = "__version__ = '1.0.0' in meeting_notes/__init__.py; the sidebar shows it; the older sidebar test is updated to expect it."
+hint = "If app.py does not show the version in the sidebar yet, add st.sidebar.caption(f'Version {meeting_notes.__version__}. Transcripts stay on this computer.')."
+files = ["meeting_notes/__init__.py", "app.py", "tests/test_app_sidebar.py", "tests/test_version.py"]
 test = "tests/test_version.py"
 check = '''
 import os
@@ -23,22 +25,26 @@ assert "1.0.0" in " ".join(e.value for e in list(at.sidebar.caption) + list(at.s
 [[tasks]]
 id = "T0214-02"
 title = "Write the release notes"
-why = "People upgrading or trying the app for the first time need a short list of what it does and what changed, in plain words."
-deliverable = "docs/release-notes.md with a '## 1.0.0' section listing features (input, generation, decisions, action items, open questions, editing, exports, privacy, evaluation) and linking docs/limitations.md, with tests."
+complexity = "S"
+objective = "People trying the app for the first time need a short list of what it does, in plain words."
+behaviour = "docs/release-notes.md with a '## 1.0.0' section listing the features (transcript input, generation, decisions, action items, open questions, editing, Markdown and CSV exports, privacy, evaluation, Gemma 4 default) and linking limitations.md."
+hint = "One bullet per feature; end with a link to limitations.md."
 files = ["docs/release-notes.md", "tests/test_docs_release_notes.py"]
 test = "tests/test_docs_release_notes.py"
 check = '''
 text = open("docs/release-notes.md", encoding="utf-8").read()
 assert "## 1.0.0" in text and "limitations.md" in text
-for word in ("transcript", "action item", "decision", "open question", "Markdown", "CSV", "privacy", "evaluation"):
+for word in ("transcript", "action item", "decision", "open question", "Markdown", "CSV", "privacy", "evaluation", "Gemma 4"):
     assert word.lower() in text.lower(), word
 '''
 
 [[tasks]]
 id = "T0214-03"
 title = "Add a documentation index"
-why = "With several guides, one page that links them all in a sensible order is the natural starting point."
-deliverable = "docs/index.md linking every other file in docs/ with a one-line description each, with a test that every link resolves to an existing file."
+complexity = "S"
+objective = "With several guides, one page linking them all in a sensible order is the natural starting point."
+behaviour = "docs/index.md links every other .md file in docs/ with a one-line description each."
+hint = "List the files in docs/ and write '- [Title](file.md): description' lines."
 files = ["docs/index.md", "tests/test_docs_index.py"]
 test = "tests/test_docs_index.py"
 check = '''
@@ -46,15 +52,17 @@ import os, re
 text = open("docs/index.md", encoding="utf-8").read()
 links = re.findall(r"\]\(([^)]+\.md)\)", text)
 docs = {f for f in os.listdir("docs") if f.endswith(".md") and f != "index.md"}
-assert docs and docs <= set(os.path.basename(l) for l in links), docs - set(links)
+assert docs and docs <= {os.path.basename(l) for l in links}, docs - {os.path.basename(l) for l in links}
 assert all(os.path.exists(os.path.join("docs", l)) for l in links)
 '''
 
 [[tasks]]
 id = "T0214-04"
 title = "Add a release check command"
-why = "Before tagging, one command should confirm the basics: version format, pinned requirements, the guides exist, and every sample has an example."
-deliverable = "meeting_notes/release_check.py runnable as 'python -m meeting_notes.release_check', printing each check and 'Release check passed' (exit 0) or the failures (exit 1), with tests."
+complexity = "M"
+objective = "Before tagging, one command should confirm the basics: version format, pinned requirements, guides present, every sample has an example."
+behaviour = "meeting_notes/release_check.py, runnable as 'python -m meeting_notes.release_check', prints each check and 'Release check passed' (exit 0) or the failures (exit 1); it reads requirements.txt and checks each line pins with '==', and checks that docs/ exists."
+hint = "Collect failures in a list; sys.exit(1 if failures else 0). Keep imports light."
 files = ["meeting_notes/release_check.py", "tests/test_release_check.py"]
 test = "tests/test_release_check.py"
 needs = ["T0214-01"]
@@ -69,12 +77,14 @@ assert "requirements.txt" in src and "==" in src and "docs" in src
 [[tasks]]
 id = "T0214-05"
 title = "Add a release smoke test for the whole app"
-why = "A final automated pass over every sample, edit and both downloads guards the release against last-minute breakage."
-deliverable = "tests/test_release_smoke.py that, for every sample, runs the full AppTest flow with the fake model, edits one field and checks both export functions produce non-empty output."
+complexity = "M"
+objective = "A final automated pass over every sample, an edit and both downloads guards the release against last-minute breakage."
+behaviour = "tests/test_release_smoke.py runs, for every sample, the AppTest flow with the fake model, edits the summary and checks notes_to_markdown and action_items_to_csv produce non-empty output."
+hint = "Reuse the journey-test patterns; one parametrised test over sample_names()."
 files = ["tests/test_release_smoke.py"]
 test = "tests/test_release_smoke.py"
 context = ["app.py", "meeting_notes/ui_edit.py"]
-needs = ["T0212-03"]
+needs = ["T0124-08", "T0204-01", "T0205-01", "T0202-04"]
 check = '''
 import subprocess, sys
 src = open("tests/test_release_smoke.py", encoding="utf-8").read()
@@ -86,11 +96,13 @@ assert p.returncode == 0 and " passed" in p.stdout, p.stdout[-2500:]
 [[tasks]]
 id = "T0214-06"
 title = "Expose a small Python API"
-why = "Some people want to use the extraction from a script without the web page. Importing the main pieces from the package root makes that easy."
-deliverable = "meeting_notes/__init__.py exporting generate_notes, MeetingNotes, OllamaClient, notes_to_markdown and action_items_to_csv in __all__ (imports kept light enough that 'import meeting_notes' stays fast), with tests."
+complexity = "S"
+objective = "Some people want the extraction from a script without the web page. Importing the main pieces from the package root makes that easy."
+behaviour = "meeting_notes/__init__.py exports generate_notes, MeetingNotes, OllamaClient, notes_to_markdown and action_items_to_csv in __all__, keeping __version__."
+hint = "from .pipeline import generate_notes etc.; __all__ = [...]. Keep __version__ = '1.0.0'."
 files = ["meeting_notes/__init__.py", "tests/test_public_api.py"]
 test = "tests/test_public_api.py"
-needs = ["T0214-01"]
+needs = ["T0214-01", "T0124-03", "T0204-01", "T0205-01"]
 check = '''
 import meeting_notes
 for name in ("generate_notes", "MeetingNotes", "OllamaClient", "notes_to_markdown", "action_items_to_csv"):
@@ -101,11 +113,13 @@ assert meeting_notes.__version__ == "1.0.0"
 [[tasks]]
 id = "T0214-07"
 title = "Show an About box with version and privacy facts"
-why = "At release people should be able to see the version, the model in use and the privacy promise in one place."
-deliverable = "An 'About' expander in meeting_notes/ui_sidebar.py showing the version, the selected model and that transcripts stay on this computer, with AppTest tests."
+complexity = "S"
+objective = "At release people should see the version, the model in use and the privacy promise in one place."
+behaviour = "render_sidebar shows an st.expander('About') with the version, the selected model and the words 'stay on this computer'."
+hint = "with st.sidebar.expander('About'): st.markdown(f'Version {meeting_notes.__version__}  \\nModel: {model}  \\nTranscripts stay on this computer.')."
 files = ["meeting_notes/ui_sidebar.py", "tests/test_sidebar_about.py"]
 test = "tests/test_sidebar_about.py"
-needs = ["T0214-01", "T0123-07"]
+needs = ["T0214-01", "T0123-09"]
 check = '''
 import os
 from streamlit.testing.v1 import AppTest
@@ -118,11 +132,29 @@ assert "1.0.0" in text and "fake-model" in text and "stay on this computer" in t
 '''
 
 [[tasks]]
+id = "T0214-08"
+title = "Check in a test that every requirement is pinned"
+complexity = "S"
+objective = "Unpinned dependencies can break an install months later."
+behaviour = "requirement_lines() in meeting_notes/release_check.py returns the non-empty, non-comment lines of requirements.txt; a test asserts each contains '=='."
+hint = "[l.strip() for l in Path('requirements.txt').read_text().splitlines() if l.strip() and not l.startswith('#')]."
+files = ["meeting_notes/release_check.py", "tests/test_requirements_pinned.py"]
+test = "tests/test_requirements_pinned.py"
+needs = ["T0214-04"]
+check = '''
+from meeting_notes.release_check import requirement_lines
+lines = requirement_lines()
+assert lines and all("==" in l for l in lines)
+'''
+
+[[tasks]]
 id = "T0214-R1"
 reserve = true
 title = "Describe how to report a problem"
-why = "Users who hit a problem should know what to include (version, model, self-check output) and never to include real transcripts."
-deliverable = "docs/reporting-problems.md explaining what to include, how to run the self-check, and a clear warning not to paste real meeting content, with tests."
+complexity = "S"
+objective = "Users who hit a problem should know what to include and never to include real transcripts."
+behaviour = "docs/reporting-problems.md explains what to include, how to run 'python -m meeting_notes.selfcheck', and warns not to paste real meeting content."
+hint = "Three short sections: what to include, how to collect it, what never to include."
 files = ["docs/reporting-problems.md", "tests/test_docs_reporting.py"]
 test = "tests/test_docs_reporting.py"
 check = '''
@@ -133,14 +165,21 @@ assert "python -m meeting_notes.selfcheck" in text and "real" in text.lower() an
 [[tasks]]
 id = "T0214-R2"
 reserve = true
-title = "Check the requirements are pinned in a test"
-why = "Unpinned dependencies can break an install months later. A test that every requirement is pinned with == protects the release."
-deliverable = "tests/test_requirements_pinned.py asserting every non-empty, non-comment line in requirements.txt pins an exact version, plus requirement_lines() in meeting_notes/release_check.py, with tests."
-files = ["meeting_notes/release_check.py", "tests/test_requirements_pinned.py"]
-test = "tests/test_requirements_pinned.py"
-needs = ["T0214-04"]
+title = "Check that the documentation index has no broken links"
+complexity = "S"
+objective = "A release with broken guide links looks unfinished."
+behaviour = "release_check also fails when a link in docs/index.md points to a file that does not exist."
+hint = "re.findall(r'\\]\\(([^)]+\\.md)\\)', index_text); check (Path('docs') / link).exists()."
+files = ["meeting_notes/release_check.py", "tests/test_release_check_links.py"]
+test = "tests/test_release_check_links.py"
+needs = ["T0214-04", "T0214-03"]
 check = '''
-from meeting_notes.release_check import requirement_lines
-lines = requirement_lines()
-assert lines and all("==" in l for l in lines)
+import subprocess, sys, pathlib
+idx = pathlib.Path("docs/index.md"); original = idx.read_text(encoding="utf-8")
+try:
+    idx.write_text(original + "\n- [Missing](missing-page.md)\n", encoding="utf-8")
+    p = subprocess.run([sys.executable, "-m", "meeting_notes.release_check"], capture_output=True, text=True, timeout=120)
+    assert p.returncode == 1 and "missing-page.md" in p.stdout + p.stderr
+finally:
+    idx.write_text(original, encoding="utf-8")
 '''

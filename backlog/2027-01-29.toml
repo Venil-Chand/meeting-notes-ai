@@ -188,17 +188,16 @@ assert task_without_deadline("Book a room", "Not specified") == "Book a room"
 [[tasks]]
 id = "T0129-R3"
 reserve = true
-title = "Take the deadline out of the task when the deadline is missing"
+title = "Keep times of day in deadlines"
 complexity = "S"
-objective = "Small models often write 'Check the pricing page by Friday' as the task and leave the deadline empty. Moving 'by Friday' into the deadline field fixes the commonest error."
-behaviour = "split_deadline(task) in meeting_notes/deadlines.py returns (task, deadline) when the task ends with 'by <weekday, month date, tomorrow, next ..., end of ...>', else (task, None)."
-hint = "m = re.search(r'\\s+by\\s+((?:next\\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|tomorrow|end of \\w+|\\d{1,2} \\w+)\\.?$', task, re.I); return (task[:m.start()], normalize_deadline(m.group(1))) if m else (task, None)."
-files = ["meeting_notes/deadlines.py", "tests/test_deadlines_split_task.py"]
-test = "tests/test_deadlines_split_task.py"
-needs = ["T0129-01"]
+objective = "'By friday 3pm' carries a time that matters. Normalising the day must not lose or mangle it."
+behaviour = "normalize_deadline keeps times such as '3pm', '15:30' and 'noon' as written while capitalising the weekday: 'by friday 3pm' becomes 'Friday 3pm'."
+hint = "Capitalise only words that are weekday or month names; leave every other token unchanged."
+files = ["meeting_notes/deadlines.py", "tests/test_deadlines_times.py"]
+test = "tests/test_deadlines_times.py"
+needs = ["T0129-02"]
 check = '''
-from meeting_notes.deadlines import split_deadline
-assert split_deadline("Check the pricing page by Friday") == ("Check the pricing page", "Friday")
-assert split_deadline("Send the slides by next Monday") == ("Send the slides", "next Monday")
-assert split_deadline("Book a room") == ("Book a room", None) and split_deadline("Stand by the plan") == ("Stand by the plan", None)
+from meeting_notes.deadlines import normalize_deadline
+assert normalize_deadline("by friday 3pm") == "Friday 3pm"
+assert normalize_deadline("monday 15:30") == "Monday 15:30" and normalize_deadline("Thursday noon") == "Thursday noon"
 '''
