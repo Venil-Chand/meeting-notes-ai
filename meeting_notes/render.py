@@ -2,13 +2,17 @@ def format_action_item(item: dict) -> str:
     return f"{item['task']} — Owner: {item['owner']}; Deadline: {item['deadline']}"
 
 
-def results_sections(notes: dict) -> list[tuple[str, list[str]]]:
+def results_sections(notes) -> list[tuple[str, list[str]]]:
     """Build four display sections from meeting notes.
 
+    Accepts a MeetingNotes object (or anything with model_dump) as well as a dict.
     Returns a list of (title, lines) tuples in fixed order:
       Summary, Decisions, Action items, Open questions.
     Empty sections become ['None recorded.'].
     """
+    if hasattr(notes, 'model_dump'):
+        notes = notes.model_dump()
+
     summary = notes.get("summary", "")
     decisions = notes.get("decisions", [])
     action_items = notes.get("action_items", [])
