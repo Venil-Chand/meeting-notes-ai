@@ -240,9 +240,9 @@ def build_prompt(task, writable, previous=None, failure=""):
     if task.get("hint"):
         parts.append(f"Implementation guidance: {task['hint']}")
     deps = [TASKS[n] for n in task.get("needs", []) if n in TASKS]
-    if deps:
-        parts.append("Builds on finished tasks: " + "; ".join(
-            f"{d['id']} {d['title']} ({', '.join(p for p in d['files'] if not p.startswith('tests/'))})" for d in deps))
+    if deps:  # their behaviour names the functions to reuse
+        parts.append("Builds on finished tasks (reuse what they provide):\n" + "\n".join(
+            f"- {d['id']} {d['title']}: {behaviour(d)[:300]}" for d in deps))
     if task.get("test"):
         parts.append(f"Write tests in {task['test']}. They must fail without your implementation and pass with it.")
     parts.append("Acceptance check. It fails now and must pass after your change:\n```python\n"
