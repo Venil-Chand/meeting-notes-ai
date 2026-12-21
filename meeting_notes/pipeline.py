@@ -4,6 +4,12 @@ from meeting_notes.parsing import parse_notes
 from meeting_notes.prompts import build_messages
 
 
+class GenerationError(Exception):
+    """Raised when the model's answer could not be parsed into valid notes."""
+
+    pass
+
+
 def generate_notes(transcript: str, client: FakeOllamaClient, model: str) -> MeetingNotes:
     """Generate validated notes from a transcript using the provided client and model.
 
@@ -14,7 +20,13 @@ def generate_notes(transcript: str, client: FakeOllamaClient, model: str) -> Mee
 
     Returns:
         A validated MeetingNotes instance.
+
+    Raises:
+        GenerationError: If the model's answer could not be parsed into valid notes.
     """
     system, user = build_messages(transcript)
     answer = client.chat_json(model, system, user)
-    return parse_notes(answer)
+    try:
+        return parse_notes(answer)
+    except ValueError as e:
+        raise GenerationError("The model's answer could not be read as meeting notes. Try again or choose another model.") from e
