@@ -4,8 +4,10 @@ theme = "Evaluate summary accuracy, omitted facts, and preservation of uncertain
 [[tasks]]
 id = "T0125-01"
 title = "Flag numbers in the summary that the meeting never mentioned"
-why = "A wrong budget or date in a summary is worse than none. Any number in the summary that does not appear in the transcript is a likely invention and should be flagged."
-deliverable = "unsupported_numbers(summary, transcript) in meeting_notes/summary_checks.py, returning the summary's numbers that are missing from the transcript, in order, with tests."
+complexity = "S"
+objective = "A wrong budget or date in a summary is worse than none. A number that is not in the transcript is a likely invention."
+behaviour = "unsupported_numbers(summary, transcript) in meeting_notes/summary_checks.py returns, in order and without repeats, the numbers in the summary whose digits (commas removed) do not appear in the transcript."
+hint = "found = re.findall(r'\\d[\\d,]*(?:\\.\\d+)?', text); compare n.replace(',', '') with the same list from the transcript; keep the original spelling in the result."
 files = ["meeting_notes/summary_checks.py", "tests/test_summary_numbers.py"]
 test = "tests/test_summary_numbers.py"
 check = '''
@@ -19,29 +21,46 @@ assert unsupported_numbers("No figures here.", t) == []
 [[tasks]]
 id = "T0125-02"
 title = "Flag names in the summary that the meeting never mentioned"
-why = "Small models sometimes add people, days or products that were never said. Capitalised words missing from the transcript are a cheap, useful warning sign."
-deliverable = "unknown_names(summary, transcript) in meeting_notes/summary_checks.py, comparing capitalised summary words with transcript words case-insensitively, with tests."
+complexity = "S"
+objective = "Small models sometimes add people or days that were never said. Capitalised words missing from the transcript are a cheap warning sign."
+behaviour = "unknown_names(summary, transcript) in meeting_notes/summary_checks.py returns capitalised words from the summary that do not occur anywhere in the transcript, compared case-insensitively, in order without repeats."
+hint = "words = set(w.lower() for w in re.findall(r'[A-Za-z]+', transcript)); for w in re.findall(r'\\b[A-Z][a-z]+\\b', summary): keep w if w.lower() not in words."
 files = ["meeting_notes/summary_checks.py", "tests/test_summary_names.py"]
 test = "tests/test_summary_names.py"
-needs = ["T0125-01"]
 check = '''
-from meeting_notes.summary_checks import unknown_names, unsupported_numbers
+from meeting_notes.summary_checks import unknown_names
 t = "Alex: Maybe we should redesign the website.\nPriya: I'll check the pricing page by Friday."
 assert unknown_names("Priya will check the pricing page by Friday.", t) == []
 assert unknown_names("Priya and Jordan agreed with Alex on Monday.", t) == ["Jordan", "Monday"]
 assert unknown_names("The team met. Pricing was discussed.", t) == []
-assert unsupported_numbers("3 days", "none") == ["3"]
 '''
 
 [[tasks]]
 id = "T0125-03"
+title = "Split text into sentences"
+complexity = "S"
+objective = "Several checks work sentence by sentence. One shared splitter keeps them consistent."
+behaviour = "split_sentences(text) in meeting_notes/summary_checks.py returns the sentences of text, each stripped, splitting after . ! or ? followed by whitespace, and drops empty pieces."
+hint = "[s.strip() for s in re.split(r'(?<=[.!?])\\s+', text) if s.strip()]."
+files = ["meeting_notes/summary_checks.py", "tests/test_summary_sentences.py"]
+test = "tests/test_summary_sentences.py"
+check = '''
+from meeting_notes.summary_checks import split_sentences
+assert split_sentences("One. Two! Three? Four") == ["One.", "Two!", "Three?", "Four"]
+assert split_sentences("  ") == []
+'''
+
+[[tasks]]
+id = "T0125-04"
 title = "Find the hedged statements in a meeting"
-why = "Uncertainty is information. Knowing which sentences were tentative ('maybe', 'not sure', 'might') lets the app check that the summary keeps them tentative."
-deliverable = "hedged_sentences(transcript) in meeting_notes/summary_checks.py returning tentative sentences without speaker labels or surrounding quote marks, with tests."
+complexity = "M"
+objective = "Uncertainty is information. Knowing which sentences were tentative lets the app check that the summary keeps them tentative."
+behaviour = "hedged_sentences(transcript) in meeting_notes/summary_checks.py returns sentences from the speakers' turns that contain maybe, might, not sure, possibly, perhaps, could or what if, without speaker labels or surrounding double quotes."
+hint = "For each (speaker, text) in split_turns(transcript): for s in sentences of text.strip().strip('\"'): if any(cue in s.lower() for cue in CUES): keep s.strip('\"'). Use whole-word matching for 'might' and 'could'."
 files = ["meeting_notes/summary_checks.py", "tests/test_summary_hedges.py"]
 test = "tests/test_summary_hedges.py"
 context = ["meeting_notes/speakers.py"]
-needs = ["T0125-01"]
+needs = ["T0121-03"]
 check = '''
 from meeting_notes.summary_checks import hedged_sentences
 t = 'Alex: "Maybe we should redesign the website."\nPriya: "I\'ll check the pricing page by Friday."\nSam: I\'m not sure the budget covers it. We might need more time.'
@@ -50,13 +69,15 @@ assert hedged_sentences("Alex: We ship on Monday.") == []
 '''
 
 [[tasks]]
-id = "T0125-04"
+id = "T0125-05"
 title = "Catch summaries that sound more certain than the meeting"
-why = "The pricing example must not turn 'maybe we should redesign' into 'the team decided to redesign'. A summary sentence that states as settled something the meeting only floated should be flagged."
-deliverable = "overstated(summary, transcript) in meeting_notes/summary_checks.py, returning summary sentences that use a certainty word (decided, agreed, will, confirmed) about the topic of a hedged sentence, with tests."
+complexity = "M"
+objective = "The pricing example must not turn 'maybe we should redesign' into 'the team decided to redesign'."
+behaviour = "overstated(summary, transcript) in meeting_notes/summary_checks.py returns summary sentences that contain a certainty word (decided, agreed, will, confirmed), no hedge word, and share a key word (5+ letters, not a hedge word) with a hedged sentence of the transcript."
+hint = "key(s) = {w for w in re.findall(r'[a-z]+', s.lower()) if len(w) >= 5 and w not in ('maybe', 'might', 'should', 'could', 'perhaps', 'possibly')}. Use hedged_sentences(transcript) and split_sentences(summary)."
 files = ["meeting_notes/summary_checks.py", "tests/test_summary_overstated.py"]
 test = "tests/test_summary_overstated.py"
-needs = ["T0125-03"]
+needs = ["T0125-04"]
 check = '''
 from meeting_notes.summary_checks import overstated
 t = 'Alex: "Maybe we should redesign the website."\nPriya: "I\'ll check the pricing page by Friday."\nAlex: "Let\'s decide about the redesign after that."'
@@ -66,13 +87,15 @@ assert overstated("Priya will check the pricing page by Friday.", t) == []
 '''
 
 [[tasks]]
-id = "T0125-05"
+id = "T0125-06"
 title = "Combine the summary checks into readable warnings"
-why = "People need one short list of plain-language warnings, not three technical checks."
-deliverable = "summary_warnings(summary, transcript) in meeting_notes/summary_checks.py returning human-readable messages for unsupported numbers, unknown names and overstated sentences, with tests."
+complexity = "S"
+objective = "People need one short list of plain-language warnings, not three technical checks."
+behaviour = "summary_warnings(summary, transcript) in meeting_notes/summary_checks.py returns messages: one mentioning each unsupported number and the word 'number', one naming each unknown name, and one per overstated sentence containing the word 'certain'."
+hint = "f'The number {n} does not appear in the transcript.'; f'{name} is not mentioned in the transcript.'; f'This sounds more certain than the meeting: {s}'."
 files = ["meeting_notes/summary_checks.py", "tests/test_summary_warnings.py"]
 test = "tests/test_summary_warnings.py"
-needs = ["T0125-02", "T0125-04"]
+needs = ["T0125-01", "T0125-02", "T0125-05"]
 check = '''
 from meeting_notes.summary_checks import summary_warnings
 t = 'Alex: "Maybe we should redesign the website."\nPriya: "I\'ll check the pricing page by Friday."'
@@ -84,29 +107,32 @@ assert summary_warnings("Priya will check the pricing page by Friday.", t) == []
 '''
 
 [[tasks]]
-id = "T0125-06"
+id = "T0125-07"
 title = "Tell the model how to write a faithful summary"
-why = "Prevention beats detection. The prompt should ask for a short summary that adds nothing, keeps tentative ideas tentative and says what was left undecided."
-deliverable = "Summary rules in SYSTEM_PROMPT in meeting_notes/prompts.py (at most 5 sentences, do not add facts, keep uncertainty), with tests."
+complexity = "S"
+objective = "Prevention beats detection. The prompt should ask for a short summary that adds nothing, keeps tentative ideas tentative and says what was left undecided."
+behaviour = "SYSTEM_PROMPT in meeting_notes/prompts.py also says: at most 5 sentences, Do not add facts, keep uncertain points uncertain, mention what was left undecided."
+hint = "Add a 'Summary rules' paragraph to the existing constant; keep every earlier rule."
 files = ["meeting_notes/prompts.py", "tests/test_prompts_summary.py"]
 test = "tests/test_prompts_summary.py"
 needs = ["T0124-01"]
 check = '''
 from meeting_notes.prompts import SYSTEM_PROMPT
-for phrase in ("at most 5 sentences", "Do not add", "uncertain", "undecided"):
+for phrase in ("at most 5 sentences", "Do not add", "uncertain", "undecided", "Unassigned"):
     assert phrase in SYSTEM_PROMPT, phrase
-assert "Unassigned" in SYSTEM_PROMPT
 '''
 
 [[tasks]]
-id = "T0125-07"
+id = "T0125-08"
 title = "Show summary warnings under the summary"
-why = "Warnings only help if people see them next to the text they question, so they can fix the summary before sharing it."
-deliverable = "render_results(notes, transcript='') in meeting_notes/ui_results.py showing summary_warnings as st.warning under the summary, and app.py passing the transcript, with AppTest tests."
+complexity = "M"
+objective = "Warnings only help if people see them next to the text they question, before sharing the summary."
+behaviour = "render_results(notes, transcript='') in meeting_notes/ui_results.py shows each summary_warnings(...) message with st.warning under the summary when a transcript is given; app.py passes the session transcript."
+hint = "Add the transcript parameter with a default so existing calls keep working. Call summary_warnings only when transcript and notes.summary are not empty."
 files = ["meeting_notes/ui_results.py", "app.py", "tests/test_ui_summary_warnings.py"]
 test = "tests/test_ui_summary_warnings.py"
 context = ["meeting_notes/summary_checks.py"]
-needs = ["T0125-05", "T0124-05"]
+needs = ["T0125-06", "T0124-07"]
 check = '''
 from streamlit.testing.v1 import AppTest
 def page():
@@ -129,9 +155,11 @@ assert not at.exception and not at.warning
 id = "T0125-R1"
 reserve = true
 title = "Measure how many key facts a summary covers"
-why = "Omitted facts are as harmful as invented ones. A coverage score over a few keyword facts gives the evaluation a number to track."
-deliverable = "fact_coverage(summary, facts) in evaluation/summary_eval.py, where each fact is a list of keywords that must all appear (case-insensitive), with tests."
-files = ["evaluation/summary_eval.py", "tests/test_summary_eval.py"]
+complexity = "S"
+objective = "Omitted facts are as harmful as invented ones. A coverage score over keyword facts gives the evaluation a number to track."
+behaviour = "fact_coverage(summary, facts) in evaluation/summary_eval.py: each fact is a list of keywords that must all appear (case-insensitive); returns the fraction covered, 1.0 for no facts."
+hint = "if not facts: return 1.0; low = summary.lower(); return sum(all(k.lower() in low for k in f) for f in facts) / len(facts). Create evaluation/__init__.py if it does not exist."
+files = ["evaluation/__init__.py", "evaluation/summary_eval.py", "tests/test_summary_eval.py"]
 test = "tests/test_summary_eval.py"
 check = '''
 from evaluation.summary_eval import fact_coverage
@@ -145,15 +173,52 @@ assert fact_coverage("anything", []) == 1.0
 id = "T0125-R2"
 reserve = true
 title = "Keep summaries to five sentences"
-why = "Long summaries get skipped. Trimming to the first five sentences keeps the summary readable even when the model ignores the length rule."
-deliverable = "limit_sentences(text, n=5) in meeting_notes/summary_checks.py, with tests."
+complexity = "S"
+objective = "Long summaries get skipped. Trimming to five sentences keeps the summary readable even when the model ignores the rule."
+behaviour = "limit_sentences(text, n=5) in meeting_notes/summary_checks.py returns the first n sentences joined with single spaces."
+hint = "' '.join(split_sentences(text)[:n]). Define split_sentences in the same module if it is missing."
 files = ["meeting_notes/summary_checks.py", "tests/test_summary_limit.py"]
 test = "tests/test_summary_limit.py"
-needs = ["T0125-01"]
 check = '''
 from meeting_notes.summary_checks import limit_sentences
-text = "One. Two! Three? Four. Five. Six. Seven."
-assert limit_sentences(text) == "One. Two! Three? Four. Five."
-assert limit_sentences("Only one.") == "Only one."
-assert limit_sentences("A. B. C.", n=2) == "A. B."
+assert limit_sentences("One. Two! Three? Four. Five. Six. Seven.") == "One. Two! Three? Four. Five."
+assert limit_sentences("Only one.") == "Only one." and limit_sentences("A. B. C.", n=2) == "A. B."
+'''
+
+[[tasks]]
+id = "T0125-R3"
+reserve = true
+title = "Warn when a summary is too long"
+complexity = "S"
+objective = "A summary over five sentences usually repeats the transcript. Saying so prompts a quick edit."
+behaviour = "summary_warnings also returns a message containing 'longer than 5 sentences' when the summary has more than five sentences."
+hint = "if len(split_sentences(summary)) > 5: warnings.append('The summary is longer than 5 sentences.')."
+files = ["meeting_notes/summary_checks.py", "tests/test_summary_length_warning.py"]
+test = "tests/test_summary_length_warning.py"
+needs = ["T0125-06"]
+check = '''
+from meeting_notes.summary_checks import summary_warnings
+t = "Alex: one two three four five six seven."
+assert any("longer than 5 sentences" in w for w in summary_warnings("One. Two. Three. Four. Five. Six.", t))
+assert not any("longer than" in w for w in summary_warnings("One. Two.", t))
+'''
+
+[[tasks]]
+id = "T0125-R4"
+reserve = true
+title = "Add fictional summary evaluation cases"
+complexity = "S"
+objective = "Coverage needs reference cases: short fictional meetings with the facts a good summary must keep."
+behaviour = "evaluation/summary_cases.json: a list of at least 3 objects with 'name', 'transcript' and 'facts' (lists of keywords that all appear in the transcript)."
+hint = "Write the JSON by hand with invented names. Each fact's keywords must be words from its transcript."
+files = ["evaluation/summary_cases.json", "tests/test_summary_cases.py"]
+test = "tests/test_summary_cases.py"
+check = '''
+import json
+cases = json.load(open("evaluation/summary_cases.json", encoding="utf-8"))
+assert len(cases) >= 3
+for c in cases:
+    assert c["name"] and c["facts"]
+    low = c["transcript"].lower()
+    assert all(k.lower() in low for f in c["facts"] for k in f), c["name"]
 '''

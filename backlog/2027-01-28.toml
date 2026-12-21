@@ -4,75 +4,26 @@ theme = "Handle speaker names, ambiguous references, shared ownership, and missi
 [[tasks]]
 id = "T0128-01"
 title = "Use Unassigned for vague or missing owners"
-why = "An owner like 'someone', 'we' or 'they' means nobody is accountable. Showing 'Unassigned' makes the gap visible so the team can fix it."
-deliverable = "normalize_owner(name) in meeting_notes/owners.py, with tests."
+complexity = "S"
+objective = "An owner like 'someone', 'we' or 'they' means nobody is accountable. Showing 'Unassigned' makes the gap visible."
+behaviour = "normalize_owner(name) in meeting_notes/owners.py returns 'Unassigned' for None, blank text and vague words (someone, somebody, anyone, we, us, the team, team, everyone, all of us, both of us, tbd, tbc, unknown, n/a, none, nobody, they, he, she, them, you), case-insensitive; otherwise the stripped name."
+hint = "VAGUE = {...}; if name is None or name.strip().lower() in VAGUE or not name.strip(): return 'Unassigned'; return name.strip()."
 files = ["meeting_notes/owners.py", "tests/test_owners_normalize.py"]
 test = "tests/test_owners_normalize.py"
 check = '''
 from meeting_notes.owners import normalize_owner
-assert normalize_owner("Priya") == "Priya"
-assert normalize_owner("  Priya ") == "Priya"
-for value in (None, "", "someone", "Somebody", "we", "the team", "everyone", "TBD", "unknown", "N/A", "they", "he", "she", "you"):
+assert normalize_owner("Priya") == "Priya" and normalize_owner("  Priya ") == "Priya"
+for value in (None, "", "someone", "Somebody", "we", "the team", "everyone", "TBD", "unknown", "N/A", "they", "he", "she", "you", "both of us"):
     assert normalize_owner(value) == "Unassigned", value
 '''
 
 [[tasks]]
 id = "T0128-02"
-title = "Match owners to the speakers' names"
-why = "The model may write 'priya' or 'Priya S.' for the speaker 'Priya'. Mapping these to one spelling keeps filters and exports consistent."
-deliverable = "resolve_owner(owner, speakers) in meeting_notes/owners.py matching case-insensitively, by first name or by first word, keeping unknown names as given, with tests."
-files = ["meeting_notes/owners.py", "tests/test_owners_resolve.py"]
-test = "tests/test_owners_resolve.py"
-needs = ["T0128-01"]
-check = '''
-from meeting_notes.owners import resolve_owner
-sp = ["Alex", "Priya", "Sam Lee"]
-assert resolve_owner("priya", sp) == "Priya"
-assert resolve_owner("Priya S.", sp) == "Priya"
-assert resolve_owner("Sam", sp) == "Sam Lee"
-assert resolve_owner("Jordan", sp) == "Jordan"
-assert resolve_owner("someone", sp) == "Unassigned"
-'''
-
-[[tasks]]
-id = "T0128-03"
-title = "Do not guess between two people with the same first name"
-why = "If 'Sam Lee' and 'Sam Patel' are both present, 'Sam' is ambiguous. Guessing would give the task to the wrong person, so it must stay Unassigned."
-deliverable = "resolve_owner in meeting_notes/owners.py returning 'Unassigned' when a first name matches more than one speaker, with tests."
-files = ["meeting_notes/owners.py", "tests/test_owners_ambiguous.py"]
-test = "tests/test_owners_ambiguous.py"
-needs = ["T0128-02"]
-check = '''
-from meeting_notes.owners import resolve_owner
-sp = ["Sam Lee", "Sam Patel", "Priya"]
-assert resolve_owner("Sam", sp) == "Unassigned"
-assert resolve_owner("sam patel", sp) == "Sam Patel"
-assert resolve_owner("Priya", sp) == "Priya"
-'''
-
-[[tasks]]
-id = "T0128-04"
-title = "Work out 'I' and 'me' from who said the quote"
-why = "Models sometimes copy 'I' as the owner. The supporting quote shows who said it, so 'I'll check the pricing page' said by Priya belongs to Priya."
-deliverable = "owner_from_quote(owner, quote, transcript) in meeting_notes/owners.py: for owners I/me/myself/Unassigned and a quote starting with I'll or I will, return the speaker who said it, with tests."
-files = ["meeting_notes/owners.py", "tests/test_owners_from_quote.py"]
-test = "tests/test_owners_from_quote.py"
-context = ["meeting_notes/speakers.py"]
-needs = ["T0128-01"]
-check = '''
-from meeting_notes.owners import owner_from_quote
-t = "Alex: Maybe we should redesign the website.\nPriya: I'll check the pricing page by Friday."
-assert owner_from_quote("I", "I'll check the pricing page by Friday.", t) == "Priya"
-assert owner_from_quote("Unassigned", "I'll check the pricing page by Friday.", t) == "Priya"
-assert owner_from_quote("me", "Not in the meeting.", t) == "Unassigned"
-assert owner_from_quote("Alex", "I'll check the pricing page by Friday.", t) == "Alex"
-'''
-
-[[tasks]]
-id = "T0128-05"
 title = "Keep shared ownership as a list of names"
-why = "'Alex and Priya' own a task together. Writing shared owners the same way every time keeps them readable and easy to filter."
-deliverable = "normalize_owner in meeting_notes/owners.py turning 'A and B', 'A & B' and 'A, B and C' into 'A, B' or 'A, B, C', with tests."
+complexity = "S"
+objective = "'Alex and Priya' own a task together. Writing shared owners the same way every time keeps them readable."
+behaviour = "normalize_owner turns 'A and B', 'A & B' and 'A, B and C' into 'A, B' and 'A, B, C'."
+hint = "parts = [p.strip() for p in re.split(r',|\\band\\b|&', name) if p.strip()]; return ', '.join(parts) when there is more than one part. Check the vague words first."
 files = ["meeting_notes/owners.py", "tests/test_owners_shared.py"]
 test = "tests/test_owners_shared.py"
 needs = ["T0128-01"]
@@ -85,33 +36,113 @@ assert normalize_owner("both of us") == "Unassigned"
 '''
 
 [[tasks]]
+id = "T0128-03"
+title = "Match owners to the speakers' names"
+complexity = "S"
+objective = "The model may write 'priya' or 'Priya S.' for the speaker 'Priya'. One spelling keeps filters and exports consistent."
+behaviour = "resolve_owner(owner, speakers) in meeting_notes/owners.py returns the speaker whose name matches case-insensitively, or whose first word matches the owner's first word; vague owners give 'Unassigned'; unknown names are returned as given (stripped)."
+hint = "owner = normalize_owner(owner); if owner == 'Unassigned': return owner. Try exact lower-case match first, then first-word match: s.split()[0].lower() == owner.split()[0].lower()."
+files = ["meeting_notes/owners.py", "tests/test_owners_resolve.py"]
+test = "tests/test_owners_resolve.py"
+needs = ["T0128-01"]
+check = '''
+from meeting_notes.owners import resolve_owner
+sp = ["Alex", "Priya", "Sam Lee"]
+assert resolve_owner("priya", sp) == "Priya" and resolve_owner("Priya S.", sp) == "Priya"
+assert resolve_owner("Sam", sp) == "Sam Lee" and resolve_owner("Jordan", sp) == "Jordan"
+assert resolve_owner("someone", sp) == "Unassigned"
+'''
+
+[[tasks]]
+id = "T0128-04"
+title = "Do not guess between two people with the same first name"
+complexity = "S"
+objective = "If 'Sam Lee' and 'Sam Patel' are both present, 'Sam' is ambiguous. Guessing would give the task to the wrong person."
+behaviour = "resolve_owner returns 'Unassigned' when the owner's first word matches the first word of more than one speaker and no speaker matches exactly."
+hint = "matches = [s for s in speakers if s.split()[0].lower() == owner.split()[0].lower()]; if len(matches) > 1: return 'Unassigned'."
+files = ["meeting_notes/owners.py", "tests/test_owners_ambiguous.py"]
+test = "tests/test_owners_ambiguous.py"
+needs = ["T0128-03"]
+check = '''
+from meeting_notes.owners import resolve_owner
+sp = ["Sam Lee", "Sam Patel", "Priya"]
+assert resolve_owner("Sam", sp) == "Unassigned"
+assert resolve_owner("sam patel", sp) == "Sam Patel" and resolve_owner("Priya", sp) == "Priya"
+'''
+
+[[tasks]]
+id = "T0128-05"
+title = "Work out 'I' and 'me' from who said the quote"
+complexity = "S"
+objective = "Models sometimes copy 'I' as the owner. The supporting quote shows who said it, so Priya's 'I'll check the pricing page' belongs to Priya."
+behaviour = "owner_from_quote(owner, quote, transcript) in meeting_notes/owners.py: for owner I, me, myself or Unassigned and a quote starting with I'll or I will, returns the speaker of the first turn containing the quote; otherwise returns owner unchanged ('Unassigned' when the quote is not found)."
+hint = "Use split_turns(transcript); for speaker, text in turns: if quote in text: return speaker. Only do this when owner.lower() in {'i', 'me', 'myself', 'unassigned'}."
+files = ["meeting_notes/owners.py", "tests/test_owners_from_quote.py"]
+test = "tests/test_owners_from_quote.py"
+context = ["meeting_notes/speakers.py"]
+needs = ["T0121-03"]
+check = '''
+from meeting_notes.owners import owner_from_quote
+t = "Alex: Maybe we should redesign the website.\nPriya: I'll check the pricing page by Friday."
+assert owner_from_quote("I", "I'll check the pricing page by Friday.", t) == "Priya"
+assert owner_from_quote("Unassigned", "I'll check the pricing page by Friday.", t) == "Priya"
+assert owner_from_quote("me", "Not in the meeting.", t) == "Unassigned"
+assert owner_from_quote("Alex", "I'll check the pricing page by Friday.", t) == "Alex"
+'''
+
+[[tasks]]
 id = "T0128-06"
-title = "Clean every action item's owner after generation"
-why = "The owner rules only help when the pipeline applies them to each generated action item, using the transcript's speakers."
-deliverable = "clean_owners(notes, transcript) in meeting_notes/owners.py applying owner_from_quote then resolve_owner, called from clean_notes in meeting_notes/pipeline.py, with tests."
-files = ["meeting_notes/owners.py", "meeting_notes/pipeline.py", "tests/test_owners_clean.py"]
+title = "Clean every action item's owner"
+complexity = "M"
+objective = "The owner rules only help when applied to each generated action item, using the transcript's speakers."
+behaviour = "clean_owners(notes, transcript) in meeting_notes/owners.py returns a copy of notes where each action item's owner is owner_from_quote(...) then resolve_owner(..., speakers from split_turns)."
+hint = "speakers = list(dict.fromkeys(s for s, _ in split_turns(transcript))); notes = notes.model_copy(deep=True); for item in notes.action_items: item.owner = resolve_owner(owner_from_quote(item.owner, item.quote, transcript), speakers)."
+files = ["meeting_notes/owners.py", "tests/test_owners_clean.py"]
 test = "tests/test_owners_clean.py"
-context = ["meeting_notes/speakers.py", "meeting_notes/models.py"]
-needs = ["T0128-02", "T0128-04", "T0126-04"]
+context = ["meeting_notes/models.py", "meeting_notes/speakers.py"]
+needs = ["T0128-03", "T0128-05", "T0122-06"]
 check = '''
 from meeting_notes.owners import clean_owners
-from meeting_notes.pipeline import clean_notes
 from meeting_notes.models import MeetingNotes
 t = "Alex: Maybe we should redesign the website.\nPriya: I'll check the pricing page by Friday."
 n = MeetingNotes(action_items=[{"task": "Check the pricing page", "owner": "I", "quote": "I'll check the pricing page by Friday."},
                                {"task": "Book a room", "owner": "alex", "quote": ""}])
 assert [a.owner for a in clean_owners(n, t).action_items] == ["Priya", "Alex"]
-assert [a.owner for a in clean_notes(n, t).action_items][:2] == ["Priya", "Alex"]
+assert n.action_items[0].owner == "I"
 '''
 
 [[tasks]]
 id = "T0128-07"
+title = "Clean owners on every generation"
+complexity = "S"
+objective = "Owner cleaning must run on every result."
+behaviour = "clean_notes in meeting_notes/pipeline.py also applies clean_owners(notes, transcript)."
+hint = "If clean_notes does not exist yet, add it (returning notes) and call it at the end of generate_notes; then add notes = clean_owners(notes, transcript), keeping existing steps."
+files = ["meeting_notes/pipeline.py", "tests/test_pipeline_owners.py"]
+test = "tests/test_pipeline_owners.py"
+context = ["meeting_notes/owners.py"]
+needs = ["T0128-06", "T0124-03"]
+check = '''
+import json
+from meeting_notes.pipeline import generate_notes
+from meeting_notes.fake_client import FakeOllamaClient
+t = "Alex: Maybe we should redesign the website.\nPriya: I'll check the pricing page by Friday."
+answer = json.dumps({"summary": "s", "action_items": [{"task": "Check the pricing page", "owner": "I", "deadline": "Friday",
+                                                      "quote": "I'll check the pricing page by Friday."}]})
+n = generate_notes(t, FakeOllamaClient(responses=[answer]), "fake-model")
+assert [a.owner for a in n.action_items][0] == "Priya"
+'''
+
+[[tasks]]
+id = "T0128-08"
 title = "Warn when action items have no clear owner"
-why = "An unassigned task is easy to forget. A short warning above the action items prompts people to assign it before sharing the notes."
-deliverable = "unassigned_message(notes) in meeting_notes/ui_results.py ('1 action item has no clear owner.' / 'N action items have no clear owner.' / None) shown with st.warning in render_results, with tests."
+complexity = "M"
+objective = "An unassigned task is easy to forget. A short warning above the action items prompts people to assign it before sharing."
+behaviour = "unassigned_message(notes) in meeting_notes/ui_results.py returns '1 action item has no clear owner.', 'N action items have no clear owner.' or None; render_results shows it with st.warning."
+hint = "n = sum(a.owner == 'Unassigned' for a in notes.action_items). Show the warning just before the action items section."
 files = ["meeting_notes/ui_results.py", "tests/test_ui_unassigned.py"]
 test = "tests/test_ui_unassigned.py"
-needs = ["T0124-04"]
+needs = ["T0124-07"]
 check = '''
 from streamlit.testing.v1 import AppTest
 from meeting_notes.ui_results import unassigned_message
@@ -131,31 +162,51 @@ assert any(w.value == "1 action item has no clear owner." for w in at.warning)
 id = "T0128-R1"
 reserve = true
 title = "List the owners for filtering"
-why = "Filtering or grouping by person needs the set of owners, with Unassigned last so it stands out."
-deliverable = "owners_list(notes) in meeting_notes/owners.py returning unique owners sorted case-insensitively with 'Unassigned' last, with tests."
+complexity = "S"
+objective = "Grouping by person needs the set of owners, with Unassigned last so it stands out."
+behaviour = "owners_list(notes) in meeting_notes/owners.py returns unique owners sorted case-insensitively with 'Unassigned' last."
+hint = "names = {a.owner for a in notes.action_items}; ordered = sorted(names - {'Unassigned'}, key=str.lower); append 'Unassigned' if present."
 files = ["meeting_notes/owners.py", "tests/test_owners_list.py"]
 test = "tests/test_owners_list.py"
-needs = ["T0128-01"]
+needs = ["T0122-06"]
 check = '''
 from meeting_notes.owners import owners_list
 from meeting_notes.models import MeetingNotes
 n = MeetingNotes(action_items=[{"task": "a", "owner": "priya"}, {"task": "b"}, {"task": "c", "owner": "Alex"}, {"task": "d", "owner": "Alex"}])
-assert owners_list(n) == ["Alex", "priya", "Unassigned"]
-assert owners_list(MeetingNotes()) == []
+assert owners_list(n) == ["Alex", "priya", "Unassigned"] and owners_list(MeetingNotes()) == []
 '''
 
 [[tasks]]
 id = "T0128-R2"
 reserve = true
 title = "Capitalise unknown owner names"
-why = "A model may write 'jordan' for someone who did not speak. Capitalising it keeps names consistent in the notes."
-deliverable = "resolve_owner in meeting_notes/owners.py capitalising each word of a lower-case unknown name, with tests."
+complexity = "S"
+objective = "A model may write 'jordan' for someone who did not speak. Capitalising keeps names consistent."
+behaviour = "resolve_owner capitalises each word of an all-lower-case unknown name; mixed-case names stay as written."
+hint = "if owner.islower(): owner = ' '.join(w.capitalize() for w in owner.split())."
 files = ["meeting_notes/owners.py", "tests/test_owners_capitalise.py"]
 test = "tests/test_owners_capitalise.py"
-needs = ["T0128-02"]
+needs = ["T0128-03"]
 check = '''
 from meeting_notes.owners import resolve_owner
-assert resolve_owner("jordan", ["Alex"]) == "Jordan"
-assert resolve_owner("mary ann", ["Alex"]) == "Mary Ann"
+assert resolve_owner("jordan", ["Alex"]) == "Jordan" and resolve_owner("mary ann", ["Alex"]) == "Mary Ann"
 assert resolve_owner("McKay", ["Alex"]) == "McKay"
+'''
+
+[[tasks]]
+id = "T0128-R3"
+reserve = true
+title = "Count action items per owner"
+complexity = "S"
+objective = "A one-line count per person ('Priya 2, Unassigned 1') shows the workload at a glance."
+behaviour = "owner_counts(notes) in meeting_notes/owners.py returns a dict of owner to number of action items, ordered by count (highest first) then name."
+hint = "Use collections.Counter, then dict(sorted(c.items(), key=lambda kv: (-kv[1], kv[0].lower())))."
+files = ["meeting_notes/owners.py", "tests/test_owners_counts.py"]
+test = "tests/test_owners_counts.py"
+needs = ["T0122-06"]
+check = '''
+from meeting_notes.owners import owner_counts
+from meeting_notes.models import MeetingNotes
+n = MeetingNotes(action_items=[{"task": "a", "owner": "Priya"}, {"task": "b"}, {"task": "c", "owner": "Priya"}])
+assert list(owner_counts(n).items()) == [("Priya", 2), ("Unassigned", 1)]
 '''

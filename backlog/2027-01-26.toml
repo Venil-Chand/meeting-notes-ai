@@ -3,58 +3,126 @@ theme = "Distinguish confirmed decisions from suggestions, rejected proposals, a
 
 [[tasks]]
 id = "T0126-01"
+title = "Recognise suggestions"
+complexity = "S"
+objective = "'Maybe we should redesign the website' is an idea, not a decision. Recognising suggestions is the first guard on the Decisions section."
+behaviour = "is_suggestion(text) in meeting_notes/decisions.py is True when the lower-cased text contains maybe, should we, what if, how about, we could or perhaps."
+hint = "CUES = ('maybe', 'should we', 'what if', 'how about', 'we could', 'perhaps'); return any(c in text.lower() for c in CUES)."
+files = ["meeting_notes/decisions.py", "tests/test_decisions_suggestion.py"]
+test = "tests/test_decisions_suggestion.py"
+check = '''
+from meeting_notes.decisions import is_suggestion
+for t in ("Maybe we should redesign the website.", "What if we moved the launch?", "How about a blue logo?", "We could hire a designer."):
+    assert is_suggestion(t), t
+for t in ("We agreed to launch on Tuesday.", "I'll check the pricing page by Friday."):
+    assert not is_suggestion(t), t
+'''
+
+[[tasks]]
+id = "T0126-02"
+title = "Recognise deferred decisions"
+complexity = "S"
+objective = "'Let's decide about the redesign after that' postpones a choice. A deferral must never be listed as a decision."
+behaviour = "is_deferral(text) in meeting_notes/decisions.py is True for 'decide' or 'decision' followed later by after/later/next, and for revisit, park it, come back to, or next week/next meeting."
+hint = "low = text.lower(); return bool(re.search(r'decid\\w*|decision', low) and re.search(r'\\b(after|later|next)\\b', low)) or any(c in low for c in ('revisit', 'park it', 'come back to', 'next week', 'next meeting'))."
+files = ["meeting_notes/decisions.py", "tests/test_decisions_deferral.py"]
+test = "tests/test_decisions_deferral.py"
+check = '''
+from meeting_notes.decisions import is_deferral
+for t in ("Let's decide about the redesign after that.", "We'll revisit pricing next week.", "Let's park it for now."):
+    assert is_deferral(t), t
+for t in ("We agreed to launch on Tuesday.", "Maybe we should redesign the website."):
+    assert not is_deferral(t), t
+'''
+
+[[tasks]]
+id = "T0126-03"
+title = "Recognise rejected proposals"
+complexity = "S"
+objective = "'We decided against the redesign' is settled, but it is not a decision to do something. Rejections are kept apart from decisions."
+behaviour = "is_rejection(text) in meeting_notes/decisions.py is True for decided against, let's not, we won't, we will not, rejected, ruled out or no to."
+hint = "Lower-case the text and look for the listed phrases with any()."
+files = ["meeting_notes/decisions.py", "tests/test_decisions_rejection.py"]
+test = "tests/test_decisions_rejection.py"
+check = '''
+from meeting_notes.decisions import is_rejection
+for t in ("We decided against the redesign.", "Let's not change the logo.", "We won't ship on Friday.", "The vendor was ruled out."):
+    assert is_rejection(t), t
+for t in ("We agreed to launch on Tuesday.", "Maybe later."):
+    assert not is_rejection(t), t
+'''
+
+[[tasks]]
+id = "T0126-04"
+title = "Recognise confirmed decisions"
+complexity = "S"
+objective = "Only explicit confirmations count: agreed, decided, let's go with, approved, a final call, signed off."
+behaviour = "is_confirmed_decision(text) in meeting_notes/decisions.py is True for agreed, decided (but not 'decided against'), let's go with, decision:, approved, final call or signed off."
+hint = "low = text.lower(); if 'decided against' in low: return False; return any(c in low for c in ('agreed', 'decided', \"let's go with\", 'decision:', 'approved', 'final call', 'signed off'))."
+files = ["meeting_notes/decisions.py", "tests/test_decisions_confirmed.py"]
+test = "tests/test_decisions_confirmed.py"
+check = '''
+from meeting_notes.decisions import is_confirmed_decision
+for t in ("We agreed to launch on Tuesday.", "Decision: we keep the current price.", "Let's go with the blue logo.",
+          "Approved: the new budget.", "Final call: we ship on Monday.", "We signed off on the plan."):
+    assert is_confirmed_decision(t), t
+for t in ("We decided against the redesign.", "Maybe we should redesign the website.", "I'll check the pricing page by Friday."):
+    assert not is_confirmed_decision(t), t
+'''
+
+[[tasks]]
+id = "T0126-05"
 title = "Classify a statement as decision, suggestion, rejection or deferral"
-why = "The pricing example hinges on this: 'Maybe we should redesign' is a suggestion and 'Let's decide after that' is a deferral, so neither is a decision. Clear cue rules make the difference checkable."
-deliverable = "classify_statement(text) in meeting_notes/decisions.py returning 'decision', 'suggestion', 'rejected', 'deferred' or 'other', with tests."
+complexity = "S"
+objective = "Later steps need one answer per statement, with a fixed precedence so mixed sentences are handled the same way every time."
+behaviour = "classify_statement(text) in meeting_notes/decisions.py returns 'rejected', 'deferred', 'suggestion', 'decision' or 'other', checking in that order with the four predicates."
+hint = "if is_rejection(text): return 'rejected'; if is_deferral(text): return 'deferred'; if is_suggestion(text): return 'suggestion'; if is_confirmed_decision(text): return 'decision'; return 'other'."
 files = ["meeting_notes/decisions.py", "tests/test_decisions_classify.py"]
 test = "tests/test_decisions_classify.py"
+needs = ["T0126-01", "T0126-02", "T0126-03", "T0126-04"]
 check = '''
 from meeting_notes.decisions import classify_statement
-cases = {
-    "Maybe we should redesign the website.": "suggestion",
-    "What if we moved the launch?": "suggestion",
-    "Let's decide about the redesign after that.": "deferred",
-    "We'll revisit pricing next week.": "deferred",
-    "We agreed to launch on Tuesday.": "decision",
-    "Decision: we keep the current price.": "decision",
-    "Let's go with the blue logo.": "decision",
-    "We decided against the redesign.": "rejected",
-    "Let's not change the logo.": "rejected",
-    "I'll check the pricing page by Friday.": "other",
-}
+cases = {"Maybe we should redesign the website.": "suggestion", "What if we moved the launch?": "suggestion",
+         "Let's decide about the redesign after that.": "deferred", "We'll revisit pricing next week.": "deferred",
+         "We agreed to launch on Tuesday.": "decision", "Decision: we keep the current price.": "decision",
+         "Let's go with the blue logo.": "decision", "We decided against the redesign.": "rejected",
+         "Let's not change the logo.": "rejected", "I'll check the pricing page by Friday.": "other"}
 for text, expected in cases.items():
     assert classify_statement(text) == expected, (text, classify_statement(text))
 '''
 
 [[tasks]]
-id = "T0126-02"
+id = "T0126-06"
 title = "Keep only decisions whose evidence is a real decision"
-why = "Models often list ideas as decisions. Checking each decision's supporting quote, and setting aside the ones that are suggestions, deferrals or rejections, keeps the Decisions section trustworthy."
-deliverable = "filter_decisions(decisions) in meeting_notes/decisions.py returning (kept, removed) Decision lists, classifying the quote (or the text when there is no quote), with tests."
+complexity = "S"
+objective = "Models often list ideas as decisions. Checking each decision's supporting quote keeps the Decisions section trustworthy."
+behaviour = "filter_decisions(decisions) in meeting_notes/decisions.py returns (kept, removed): a Decision is kept when classify_statement(quote or text) is 'decision'."
+hint = "kept, removed = [], []; for d in decisions: (kept if classify_statement(d.quote or d.text) == 'decision' else removed).append(d)."
 files = ["meeting_notes/decisions.py", "tests/test_decisions_filter.py"]
 test = "tests/test_decisions_filter.py"
 context = ["meeting_notes/models.py"]
-needs = ["T0126-01", "T0122-02"]
+needs = ["T0126-05", "T0122-05"]
 check = '''
 from meeting_notes.decisions import filter_decisions
 from meeting_notes.models import Decision
 ds = [Decision(text="Redesign the website", quote="Maybe we should redesign the website."),
       Decision(text="Launch on Tuesday", quote="We agreed to launch on Tuesday."),
-      Decision(text="Keep the current price", quote=""),
-      Decision(text="Decision: keep the logo", quote="")]
+      Decision(text="Keep the current price", quote=""), Decision(text="Decision: keep the logo", quote="")]
 kept, removed = filter_decisions(ds)
 assert [d.text for d in kept] == ["Launch on Tuesday", "Decision: keep the logo"]
 assert [d.text for d in removed] == ["Redesign the website", "Keep the current price"]
 '''
 
 [[tasks]]
-id = "T0126-03"
+id = "T0126-07"
 title = "Turn undecided proposals into open questions"
-why = "A suggestion or deferral that was never settled is exactly an open question. Moving it there keeps the information without overstating it. Rejected proposals are settled and are not questions."
-deliverable = "undecided_questions(removed) in meeting_notes/decisions.py returning OpenQuestion items 'Undecided: <text>' for suggestions and deferrals only, with tests."
+complexity = "S"
+objective = "A suggestion or deferral that was never settled is exactly an open question. Rejected proposals are settled and are not questions."
+behaviour = "undecided_questions(removed) in meeting_notes/decisions.py returns OpenQuestion items 'Undecided: <text>' (quote kept) for removed decisions whose evidence is a suggestion or a deferral."
+hint = "[OpenQuestion(text=f'Undecided: {d.text}', quote=d.quote) for d in removed if classify_statement(d.quote or d.text) in ('suggestion', 'deferred')]."
 files = ["meeting_notes/decisions.py", "tests/test_decisions_questions.py"]
 test = "tests/test_decisions_questions.py"
-needs = ["T0126-02"]
+needs = ["T0126-05", "T0122-05"]
 check = '''
 from meeting_notes.decisions import undecided_questions
 from meeting_notes.models import Decision
@@ -66,75 +134,80 @@ assert [(q.text, q.quote) for q in qs] == [("Undecided: Redesign the website", "
 '''
 
 [[tasks]]
-id = "T0126-04"
+id = "T0126-08"
 title = "Clean generated notes: move undecided proposals out of Decisions"
-why = "The pipeline needs one cleaning step after validation. Starting it with the decision filter, and keeping removed proposals in a 'not decided' list, makes the core example come out right."
-deliverable = "MeetingNotes.not_decided (list of Decision, default empty) in meeting_notes/models.py and clean_notes(notes, transcript) in meeting_notes/pipeline.py, called by generate_notes, with tests."
+complexity = "M"
+objective = "The pipeline needs one cleaning step after validation. Starting it with the decision filter, and keeping removed proposals visible, makes the core example come out right."
+behaviour = "MeetingNotes gains not_decided: list[Decision] = []. clean_notes(notes, transcript) in meeting_notes/pipeline.py returns a copy with decisions filtered, removed ones in not_decided and undecided ones added to open_questions; generate_notes returns clean_notes(parse result, transcript)."
+hint = "notes = notes.model_copy(deep=True); kept, removed = filter_decisions(notes.decisions); notes.decisions = kept; notes.not_decided += removed; notes.open_questions += undecided_questions(removed); return notes."
 files = ["meeting_notes/models.py", "meeting_notes/pipeline.py", "tests/test_pipeline_clean_decisions.py"]
 test = "tests/test_pipeline_clean_decisions.py"
 context = ["meeting_notes/decisions.py"]
-needs = ["T0126-03", "T0124-02"]
+needs = ["T0126-06", "T0126-07", "T0124-03"]
 check = '''
 import json
 from meeting_notes.pipeline import generate_notes, clean_notes
 from meeting_notes.fake_client import FakeOllamaClient
 from meeting_notes.models import MeetingNotes
-from meeting_notes.samples import get_sample
+from meeting_notes.samples import SAMPLES
 bad = json.dumps({"summary": "Pricing review.", "decisions": [{"text": "Redesign the website", "quote": "Maybe we should redesign the website."}],
                   "action_items": [{"task": "Check the pricing page", "owner": "Priya", "deadline": "Friday", "quote": "I'll check the pricing page by Friday."}],
                   "open_questions": []})
-n = generate_notes(get_sample("Pricing check-in"), FakeOllamaClient(responses=[bad]), "fake-model")
-assert n.decisions == []
-assert [d.text for d in n.not_decided] == ["Redesign the website"]
+n = generate_notes(SAMPLES["Pricing check-in"], FakeOllamaClient(responses=[bad]), "fake-model")
+assert n.decisions == [] and [d.text for d in n.not_decided] == ["Redesign the website"]
 assert any("redesign" in q.text.lower() for q in n.open_questions)
-assert MeetingNotes().not_decided == []
-assert clean_notes(MeetingNotes(summary="x"), "").summary == "x"
+assert MeetingNotes().not_decided == [] and clean_notes(MeetingNotes(summary="x"), "").summary == "x"
 '''
 
 [[tasks]]
-id = "T0126-05"
-title = "Avoid duplicate open questions about the same proposal"
-why = "If the model already asked 'Should we redesign the website?', adding 'Undecided: Redesign the website' repeats it. Skipping near-duplicates keeps the list short."
-deliverable = "clean_notes in meeting_notes/pipeline.py adding an undecided question only when no existing question shares two or more key words with it, with tests."
-files = ["meeting_notes/pipeline.py", "tests/test_pipeline_question_dupes.py"]
-test = "tests/test_pipeline_question_dupes.py"
-context = ["meeting_notes/decisions.py", "meeting_notes/models.py"]
-needs = ["T0126-04"]
-check = '''
-from meeting_notes.pipeline import clean_notes
-from meeting_notes.models import MeetingNotes
-n = MeetingNotes(decisions=[{"text": "Redesign the website", "quote": "Maybe we should redesign the website."}],
-                 open_questions=[{"text": "Should we redesign the website?", "quote": ""}])
-out = clean_notes(n, "")
-assert [q.text for q in out.open_questions] == ["Should we redesign the website?"]
-m = MeetingNotes(decisions=[{"text": "Move the launch", "quote": "What if we moved the launch?"}],
-                 open_questions=[{"text": "Who owns QA?", "quote": ""}])
-assert [q.text for q in clean_notes(m, "").open_questions] == ["Who owns QA?", "Undecided: Move the launch"]
-'''
-
-[[tasks]]
-id = "T0126-06"
+id = "T0126-09"
 title = "Tell the model what counts as a decision"
-why = "Clear rules in the prompt reduce the cleaning the app must do afterwards: only explicitly confirmed choices are decisions; suggestions, rejected ideas and postponed choices are not."
-deliverable = "Decision rules in SYSTEM_PROMPT in meeting_notes/prompts.py mentioning suggestions, rejected proposals and deferred decisions, with tests."
+complexity = "S"
+objective = "Clear prompt rules reduce cleaning afterwards: only explicitly confirmed choices are decisions; suggestions, rejected ideas and postponed choices are not."
+behaviour = "SYSTEM_PROMPT in meeting_notes/prompts.py adds decision rules mentioning suggestions, rejected proposals, deferred decisions and that only explicitly confirmed choices count."
+hint = "Append a 'Decision rules' paragraph to the existing constant; keep every earlier rule."
 files = ["meeting_notes/prompts.py", "tests/test_prompts_decisions.py"]
 test = "tests/test_prompts_decisions.py"
 needs = ["T0124-01"]
 check = '''
 from meeting_notes.prompts import SYSTEM_PROMPT
 low = SYSTEM_PROMPT.lower()
-for phrase in ("suggestion", "rejected", "deferred", "explicitly"):
+for phrase in ("suggestion", "rejected", "deferred", "explicitly", "unassigned"):
     assert phrase in low, phrase
 '''
 
 [[tasks]]
-id = "T0126-07"
+id = "T0126-R1"
+reserve = true
+title = "Avoid duplicate open questions about the same proposal"
+complexity = "S"
+objective = "If the model already asked 'Should we redesign the website?', adding 'Undecided: Redesign the website' repeats it."
+behaviour = "clean_notes adds an undecided question only when no existing open question shares two or more key words (4+ letters) with it."
+hint = "words(s) = {w for w in re.findall(r'[a-z]+', s.lower()) if len(w) >= 4 and w != 'undecided'}; skip q when any(len(words(q.text) & words(o.text)) >= 2 for o in existing)."
+files = ["meeting_notes/pipeline.py", "tests/test_pipeline_question_dupes.py"]
+test = "tests/test_pipeline_question_dupes.py"
+needs = ["T0126-08"]
+check = '''
+from meeting_notes.pipeline import clean_notes
+from meeting_notes.models import MeetingNotes
+n = MeetingNotes(decisions=[{"text": "Redesign the website", "quote": "Maybe we should redesign the website."}],
+                 open_questions=[{"text": "Should we redesign the website?", "quote": ""}])
+assert [q.text for q in clean_notes(n, "").open_questions] == ["Should we redesign the website?"]
+m = MeetingNotes(decisions=[{"text": "Move the launch", "quote": "What if we moved the launch?"}], open_questions=[{"text": "Who owns QA?"}])
+assert [q.text for q in clean_notes(m, "").open_questions] == ["Who owns QA?", "Undecided: Move the launch"]
+'''
+
+[[tasks]]
+id = "T0126-R2"
+reserve = true
 title = "Show proposals that were not decided"
-why = "Hiding removed proposals would lose information. Listing them under 'Proposals not decided' shows what was discussed without calling it a decision."
-deliverable = "render_results in meeting_notes/ui_results.py showing notes.not_decided in an expander labelled 'Proposals not decided' when it is not empty, with AppTest tests."
+complexity = "M"
+objective = "Hiding removed proposals would lose information. Listing them under 'Proposals not decided' shows what was discussed without calling it a decision."
+behaviour = "render_results shows notes.not_decided in an st.expander labelled 'Proposals not decided' (items as Markdown bullets) only when it is not empty."
+hint = "if getattr(notes, 'not_decided', None): with st.expander('Proposals not decided'): for d in notes.not_decided: st.markdown(f'- {d.text}')."
 files = ["meeting_notes/ui_results.py", "tests/test_ui_not_decided.py"]
 test = "tests/test_ui_not_decided.py"
-needs = ["T0126-04", "T0124-04"]
+needs = ["T0126-08", "T0124-07"]
 check = '''
 from streamlit.testing.v1 import AppTest
 def page():
@@ -153,33 +226,19 @@ assert len(AppTest.from_function(empty).run(timeout=60).expander) == 0
 '''
 
 [[tasks]]
-id = "T0126-R1"
+id = "T0126-R3"
 reserve = true
 title = "Treat 'no decision yet' as a deferral"
-why = "People often say a choice is still open in so many words. Those statements must never count as decisions."
-deliverable = "classify_statement in meeting_notes/decisions.py returning 'deferred' for negated decisions, with tests."
+complexity = "S"
+objective = "People often say a choice is still open in so many words. Those statements must never count as decisions."
+behaviour = "is_deferral is also True for didn't decide, no decision, haven't agreed, not decided and still open; classify_statement then returns 'deferred' for them."
+hint = "Add these phrases to the deferral cues; rejection is still checked first in classify_statement."
 files = ["meeting_notes/decisions.py", "tests/test_decisions_negation.py"]
 test = "tests/test_decisions_negation.py"
-needs = ["T0126-01"]
+needs = ["T0126-05"]
 check = '''
 from meeting_notes.decisions import classify_statement
 for text in ("We didn't decide on the budget.", "No decision on the venue yet.", "We haven't agreed on a date."):
     assert classify_statement(text) == "deferred", text
 assert classify_statement("We agreed to launch on Tuesday.") == "decision"
-'''
-
-[[tasks]]
-id = "T0126-R2"
-reserve = true
-title = "Recognise approvals and final calls as decisions"
-why = "'Approved: the new budget' and 'Final call: we ship Monday' are decisions even without the word 'decided'."
-deliverable = "classify_statement in meeting_notes/decisions.py recognising approved/final call/sign off phrasing, with tests."
-files = ["meeting_notes/decisions.py", "tests/test_decisions_approvals.py"]
-test = "tests/test_decisions_approvals.py"
-needs = ["T0126-01"]
-check = '''
-from meeting_notes.decisions import classify_statement
-for text in ("Approved: the new budget.", "Final call: we ship on Monday.", "We signed off on the plan."):
-    assert classify_statement(text) == "decision", text
-assert classify_statement("Maybe we should redesign the website.") == "suggestion"
 '''

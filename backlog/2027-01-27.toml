@@ -4,26 +4,30 @@ theme = "Extract commitments, accepted requests, and directly assigned tasks."
 [[tasks]]
 id = "T0127-01"
 title = "Find first-person commitments"
-why = "'I'll check the pricing page by Friday' is the clearest kind of action item: the speaker owns it. Detecting these by rule catches items a small model can miss."
-deliverable = "find_commitments(transcript) in meeting_notes/commitments.py returning dicts with task, owner and quote for sentences starting with I'll, I will, I'm going to or I can take, with tests."
+complexity = "M"
+objective = "'I'll check the pricing page by Friday' is the clearest kind of action item: the speaker owns it. A rule-based finder catches items a small model misses."
+behaviour = "find_commitments(transcript) in meeting_notes/commitments.py returns dicts {task, owner, quote} for sentences starting with I'll, I will, I'm going to or I can take: owner = speaker, quote = the sentence without surrounding double quotes, task = the words after the cue with the first letter capitalised and the final full stop removed."
+hint = "For speaker, text in split_turns(transcript): split text.strip().strip('\"') into sentences with re.split(r'(?<=[.!?])\\s+'); m = re.match(r\"(I'll|I will|I'm going to|I can take)\\s+(.*)\", sentence); task = m.group(2).rstrip('.!'); task = task[0].upper() + task[1:]."
 files = ["meeting_notes/commitments.py", "tests/test_commitments_first_person.py"]
 test = "tests/test_commitments_first_person.py"
 context = ["meeting_notes/speakers.py"]
+needs = ["T0121-03"]
 check = '''
 from meeting_notes.commitments import find_commitments
 t = 'Alex: "Maybe we should redesign the website."\nPriya: "I\'ll check the pricing page by Friday."\nSam: I will send the slides tomorrow. Thanks all.'
 assert find_commitments(t) == [
     {"task": "Check the pricing page by Friday", "owner": "Priya", "quote": "I'll check the pricing page by Friday."},
-    {"task": "Send the slides tomorrow", "owner": "Sam", "quote": "I will send the slides tomorrow."},
-]
+    {"task": "Send the slides tomorrow", "owner": "Sam", "quote": "I will send the slides tomorrow."}]
 assert find_commitments("") == []
 '''
 
 [[tasks]]
 id = "T0127-02"
 title = "Ignore 'I'll' phrases that are not commitments"
-why = "'I'll think about it', 'I'll be honest' and 'I'll try' are not promises to do a task. Counting them would fill the list with noise."
-deliverable = "find_commitments in meeting_notes/commitments.py skipping tentative or non-task phrases (think, be, try, see, consider) and questions, with tests."
+complexity = "S"
+objective = "'I'll think about it', 'I'll be honest' and 'I'll try' are not promises to do a task, and questions are not commitments."
+behaviour = "find_commitments skips sentences whose task starts with think, be, try, see or consider, and sentences ending with '?'."
+hint = "After the regex match: if sentence.endswith('?') or task.split()[0].lower() in {'think', 'be', 'try', 'see', 'consider'}: continue."
 files = ["meeting_notes/commitments.py", "tests/test_commitments_not_tasks.py"]
 test = "tests/test_commitments_not_tasks.py"
 needs = ["T0127-01"]
@@ -36,12 +40,14 @@ assert find_commitments(t) == [{"task": "Book the room", "owner": "Priya", "quot
 [[tasks]]
 id = "T0127-03"
 title = "Find requests that someone accepted"
-why = "'Sam, can you update the FAQ?' followed by Sam saying 'Sure' is an action item owned by Sam. A request that was declined is not."
-deliverable = "find_accepted_requests(transcript) in meeting_notes/commitments.py: '<Name>, can/could/would you <task>?' answered in the next turn by that person with sure/yes/yeah/ok/okay/will do/of course/no problem, with tests."
+complexity = "M"
+objective = "'Sam, can you update the FAQ?' followed by Sam saying 'Sure' is an action item owned by Sam. A declined request is not."
+behaviour = "find_accepted_requests(transcript) in meeting_notes/commitments.py: a sentence '<Name>, can/could/would you <task>?' whose next turn is by that Name and starts with sure, yes, yeah, ok, okay, will do, of course or no problem gives {task, owner: Name, quote: the request sentence}."
+hint = "Work on turns = split_turns(transcript) by index. m = re.search(r'([A-Z][a-z]+), (?:can|could|would) you (.+?)\\?', text). Check turns[i + 1][0] == name and turns[i + 1][1].lower().startswith(ACCEPT). Capitalise the task."
 files = ["meeting_notes/commitments.py", "tests/test_commitments_requests.py"]
 test = "tests/test_commitments_requests.py"
 context = ["meeting_notes/speakers.py"]
-needs = ["T0127-01"]
+needs = ["T0121-03"]
 check = '''
 from meeting_notes.commitments import find_accepted_requests
 t = "Alex: Sam, can you update the FAQ?\nSam: Sure, will do.\nAlex: Priya, could you book a room?\nPriya: Sorry, I can't this week."
@@ -52,44 +58,64 @@ assert find_accepted_requests("Alex: Sam, can you help?") == []
 [[tasks]]
 id = "T0127-04"
 title = "Find tasks assigned directly to someone"
-why = "'Priya, please send the invoice' and 'Jordan will draft the plan' assign work even though the owner did not speak. Both forms should become action items."
-deliverable = "find_assignments(transcript) in meeting_notes/commitments.py for '<Name>, please <task>' and '<Name> will <task>' (Name capitalised and not I/We/It/This/That/There/They/He/She), with tests."
+complexity = "S"
+objective = "'Priya, please send the invoice' and 'Jordan will draft the plan' assign work even when the owner did not speak."
+behaviour = "find_assignments(transcript) in meeting_notes/commitments.py returns {task, owner, quote} for sentences '<Name>, please <task>.' and '<Name> will <task>.' where Name is capitalised and not I, We, It, This, That, There, They, He or She."
+hint = "Two regexes over each sentence: r'^([A-Z][a-z]+), please (.+?)[.!]?$' and r'^([A-Z][a-z]+) will (.+?)[.!]?$'. Skip names in the excluded set. Capitalise the task."
 files = ["meeting_notes/commitments.py", "tests/test_commitments_assignments.py"]
 test = "tests/test_commitments_assignments.py"
-needs = ["T0127-01"]
+needs = ["T0121-03"]
 check = '''
 from meeting_notes.commitments import find_assignments
 t = "Alex: Priya, please send the invoice.\nAlex: Jordan will draft the plan by Monday.\nAlex: I think it will rain. They will see. We will meet."
 assert find_assignments(t) == [
     {"task": "Send the invoice", "owner": "Priya", "quote": "Priya, please send the invoice."},
-    {"task": "Draft the plan by Monday", "owner": "Jordan", "quote": "Jordan will draft the plan by Monday."},
-]
+    {"task": "Draft the plan by Monday", "owner": "Jordan", "quote": "Jordan will draft the plan by Monday."}]
 '''
 
 [[tasks]]
 id = "T0127-05"
-title = "Combine all commitment rules in transcript order"
-why = "Later steps need one list of rule-found tasks, without duplicates and in the order they were said."
-deliverable = "all_commitments(transcript) in meeting_notes/commitments.py merging the three detectors, removing duplicates by (owner, lower-case task) and sorting by where the quote appears, with tests."
-files = ["meeting_notes/commitments.py", "tests/test_commitments_all.py"]
-test = "tests/test_commitments_all.py"
-needs = ["T0127-02", "T0127-03", "T0127-04"]
+title = "Record shared 'we will' tasks as unassigned"
+complexity = "S"
+objective = "'We'll send the recap' is a task with no single owner. It should still be captured, marked Unassigned, so someone picks it up."
+behaviour = "find_shared_commitments(transcript) in meeting_notes/commitments.py returns {task, owner: 'Unassigned', quote} for sentences starting with We'll or We will that are not questions and whose task does not start with see, think or try."
+hint = "Same sentence loop as find_commitments with the pattern r\"(We'll|We will)\\s+(.*)\"."
+files = ["meeting_notes/commitments.py", "tests/test_commitments_shared.py"]
+test = "tests/test_commitments_shared.py"
+needs = ["T0121-03"]
 check = '''
-from meeting_notes.commitments import all_commitments
-t = "Alex: Jordan will draft the plan.\nAlex: Sam, can you update the FAQ?\nSam: Sure.\nPriya: I'll book the room. I'll book the room."
-got = all_commitments(t)
-assert [(c["owner"], c["task"]) for c in got] == [("Jordan", "Draft the plan"), ("Sam", "Update the FAQ"), ("Priya", "Book the room")]
+from meeting_notes.commitments import find_shared_commitments
+t = "Alex: We'll send the recap to the client. We will see.\nPriya: Will we need a room?"
+assert find_shared_commitments(t) == [{"task": "Send the recap to the client", "owner": "Unassigned", "quote": "We'll send the recap to the client."}]
 '''
 
 [[tasks]]
 id = "T0127-06"
+title = "Combine all commitment rules in transcript order"
+complexity = "S"
+objective = "Later steps need one list of rule-found tasks, without duplicates and in the order they were said."
+behaviour = "all_commitments(transcript) in meeting_notes/commitments.py merges find_commitments, find_accepted_requests and find_assignments, removes duplicates by (owner, lower-case task) and sorts by where each quote appears in the transcript."
+hint = "items = find_commitments(t) + find_accepted_requests(t) + find_assignments(t); dedupe with a seen set; sorted(items, key=lambda c: t.find(c['quote']))."
+files = ["meeting_notes/commitments.py", "tests/test_commitments_all.py"]
+test = "tests/test_commitments_all.py"
+needs = ["T0127-01", "T0127-03", "T0127-04"]
+check = '''
+from meeting_notes.commitments import all_commitments
+t = "Alex: Jordan will draft the plan.\nAlex: Sam, can you update the FAQ?\nSam: Sure.\nPriya: I'll book the room. I'll book the room."
+assert [(c["owner"], c["task"]) for c in all_commitments(t)] == [("Jordan", "Draft the plan"), ("Sam", "Update the FAQ"), ("Priya", "Book the room")]
+'''
+
+[[tasks]]
+id = "T0127-07"
 title = "Add commitments the model missed"
-why = "If the model overlooks a clear 'I will send the slides', the rule-based finder can add it with its quote, while items the model already found are not repeated."
-deliverable = "add_missing_commitments(notes, transcript) in meeting_notes/commitments.py adding rule-found items unless an item with the same owner shares at least half of its task words, with tests."
+complexity = "M"
+objective = "If the model overlooks a clear 'I will send the slides', the rule-based finder adds it with its quote, while items already found are not repeated."
+behaviour = "add_missing_commitments(notes, transcript) in meeting_notes/commitments.py returns a copy of notes with rule-found items appended as ActionItem (deadline 'Not specified') unless an existing item has the same owner (case-insensitive) and shares at least half of the rule-found task's words."
+hint = "words(s) = set(s.lower().split()); match when a.owner.lower() == c['owner'].lower() and len(words(a.task) & words(c['task'])) * 2 >= len(words(c['task'])). Use notes.model_copy(deep=True)."
 files = ["meeting_notes/commitments.py", "tests/test_commitments_add_missing.py"]
 test = "tests/test_commitments_add_missing.py"
 context = ["meeting_notes/models.py"]
-needs = ["T0127-05", "T0122-03"]
+needs = ["T0127-06", "T0122-06"]
 check = '''
 from meeting_notes.commitments import add_missing_commitments
 from meeting_notes.models import MeetingNotes
@@ -102,14 +128,16 @@ assert len(n.action_items) == 1
 '''
 
 [[tasks]]
-id = "T0127-07"
-title = "Use the commitment finder when cleaning generated notes"
-why = "The rule-based safety net only helps if the pipeline uses it on every generation."
-deliverable = "clean_notes in meeting_notes/pipeline.py calling add_missing_commitments, with tests through generate_notes and FakeOllamaClient."
+id = "T0127-08"
+title = "Use the commitment finder on every generation"
+complexity = "S"
+objective = "The rule-based safety net only helps if the pipeline applies it to every result."
+behaviour = "clean_notes in meeting_notes/pipeline.py calls add_missing_commitments(notes, transcript); generate_notes returns clean_notes(...)."
+hint = "If clean_notes does not exist yet, add def clean_notes(notes, transcript) that returns notes and call it at the end of generate_notes; then apply add_missing_commitments inside it, keeping any existing steps."
 files = ["meeting_notes/pipeline.py", "tests/test_pipeline_commitments.py"]
 test = "tests/test_pipeline_commitments.py"
 context = ["meeting_notes/commitments.py"]
-needs = ["T0127-06", "T0126-04"]
+needs = ["T0127-07", "T0124-03"]
 check = '''
 import json
 from meeting_notes.pipeline import generate_notes
@@ -124,24 +152,11 @@ assert [(a.owner, a.task) for a in n.action_items] == [("Priya", "Check the pric
 [[tasks]]
 id = "T0127-R1"
 reserve = true
-title = "Record shared 'we will' tasks as unassigned"
-why = "'We'll send the recap' is a task with no single owner. It should still be captured, marked Unassigned, so someone picks it up."
-deliverable = "find_shared_commitments(transcript) in meeting_notes/commitments.py for sentences starting with We'll or We will (not questions), owner 'Unassigned', with tests."
-files = ["meeting_notes/commitments.py", "tests/test_commitments_shared.py"]
-test = "tests/test_commitments_shared.py"
-needs = ["T0127-01"]
-check = '''
-from meeting_notes.commitments import find_shared_commitments
-t = "Alex: We'll send the recap to the client. We will see.\nPriya: Will we need a room?"
-assert find_shared_commitments(t) == [{"task": "Send the recap to the client", "owner": "Unassigned", "quote": "We'll send the recap to the client."}]
-'''
-
-[[tasks]]
-id = "T0127-R2"
-reserve = true
 title = "Give the model a hint list of likely commitments"
-why = "Pointing the model at sentences that look like commitments helps a small model notice them, while the model still decides what they mean."
-deliverable = "commitment_hints(transcript) in meeting_notes/commitments.py returning a short bullet list '- <owner>: <quote>' or an empty string, with tests."
+complexity = "S"
+objective = "Pointing the model at sentences that look like commitments helps a small model notice them, while the model still decides what they mean."
+behaviour = "commitment_hints(transcript) in meeting_notes/commitments.py returns lines '- <owner>: <quote>' for find_commitments results joined by newlines, or ''."
+hint = "'\\n'.join(f\"- {c['owner']}: {c['quote']}\" for c in find_commitments(transcript))."
 files = ["meeting_notes/commitments.py", "tests/test_commitments_hints.py"]
 test = "tests/test_commitments_hints.py"
 needs = ["T0127-01"]
@@ -149,4 +164,39 @@ check = '''
 from meeting_notes.commitments import commitment_hints
 assert commitment_hints("Priya: I'll book the room.") == "- Priya: I'll book the room."
 assert commitment_hints("Alex: Hello.") == ""
+'''
+
+[[tasks]]
+id = "T0127-R2"
+reserve = true
+title = "Split two commitments made in one sentence"
+complexity = "S"
+objective = "'I'll draft the agenda and book the room' is two tasks. Splitting them keeps each owner-task pair clear."
+behaviour = "find_commitments splits a task on ' and ' followed by a verb from a small list (book, send, draft, check, update, write, call, email, share, prepare) into separate items with the same owner and quote."
+hint = "parts = re.split(r' and (?=(?:book|send|draft|check|update|write|call|email|share|prepare)\\b)', task); emit one item per part, capitalised."
+files = ["meeting_notes/commitments.py", "tests/test_commitments_split.py"]
+test = "tests/test_commitments_split.py"
+needs = ["T0127-01"]
+check = '''
+from meeting_notes.commitments import find_commitments
+got = find_commitments("Priya: I'll draft the agenda and book the room.")
+assert [c["task"] for c in got] == ["Draft the agenda", "Book the room"] and {c["owner"] for c in got} == {"Priya"}
+assert [c["task"] for c in find_commitments("Sam: I'll check salt and pepper stock.")] == ["Check salt and pepper stock"]
+'''
+
+[[tasks]]
+id = "T0127-R3"
+reserve = true
+title = "Recognise requests that put the name at the end"
+complexity = "S"
+objective = "'Can you update the FAQ, Sam?' is the same request as 'Sam, can you update the FAQ?'."
+behaviour = "find_accepted_requests also matches '(can|could|would) you <task>, <Name>?' when the next turn is by Name and accepts."
+hint = "Add a second regex r'(?:Can|Could|Would) you (.+?), ([A-Z][a-z]+)\\?' and reuse the acceptance check."
+files = ["meeting_notes/commitments.py", "tests/test_commitments_requests_name_last.py"]
+test = "tests/test_commitments_requests_name_last.py"
+needs = ["T0127-03"]
+check = '''
+from meeting_notes.commitments import find_accepted_requests
+t = "Alex: Can you update the FAQ, Sam?\nSam: Of course."
+assert find_accepted_requests(t) == [{"task": "Update the FAQ", "owner": "Sam", "quote": "Can you update the FAQ, Sam?"}]
 '''

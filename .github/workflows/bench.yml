@@ -7,10 +7,10 @@ on:
     inputs:
       models:
         description: Comma-separated Ollama models
-        default: qwen3.5:9b,gemma4:e4b-it-q4_K_M,mimo-v2.6:9b,qwen2.5-coder:7b,qwen3.5:4b,gemma4:12b-it-qat
+        default: gemma4:e4b-it-q4_K_M,gemma4:e2b-it-q4_K_M,qwen3.5:4b,qwen3.5:9b,gemma4:12b-it-qat,qwen2.5-coder:7b
       tasks:
         description: Comma-separated backlog task IDs, attempted in this order
-        default: T0120-01,T0120-04,T0120-05,T0121-01,T0121-03,T0121-04,T0122-01,T0122-02,T0122-07,T0123-06,T0120-07
+        default: T0120-01,T0120-03,T0120-04,T0120-05,T0120-06,T0120-07,T0120-08,T0121-01,T0121-02,T0121-03,T0121-04,T0121-05,T0121-06,T0122-01,T0122-02,T0122-05,T0122-06,T0122-07,T0122-08,T0123-01,T0123-02,T0123-04,T0123-06,T0123-07,T0124-02,T0124-03
 
 permissions: {}
 
@@ -73,7 +73,7 @@ jobs:
         run: |
           git config user.name bench; git config user.email bench@example.invalid
           # peak resident memory of all ollama processes, sampled every 5 s
-          ( while true; do ps -C ollama -o rss= | awk '{s+=$1} END {print s+0}' >> "$RUNNER_TEMP/rss.txt"; sleep 5; done ) &
+          ( while true; do ps -eo rss=,comm= | awk '$2 ~ /ollama|llama/ {s+=$1} END {print s+0}' >> "$RUNNER_TEMP/rss.txt"; sleep 5; done ) &
           start=$(date +%s)
           python automation/agent.py --backlog backlog/2027-01-20.toml --date 2027-01-20 --model "$MODEL" \
             --tasks "$TASKS" --max-tasks 99 --budget-minutes 300 --out "$RUNNER_TEMP/results.json" > "$RUNNER_TEMP/agent.log" 2>&1 || true

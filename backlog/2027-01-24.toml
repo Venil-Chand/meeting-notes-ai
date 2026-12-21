@@ -3,40 +3,72 @@ theme = "Connect input, local model inference, validation, and rendering. Verify
 
 [[tasks]]
 id = "T0124-01"
-title = "Write the instructions the model receives"
-why = "The rules in the prompt decide what counts as a decision, an owner or a deadline. Writing them once, next to the transcript wrapper, makes the behaviour reviewable and testable."
-deliverable = "SYSTEM_PROMPT and build_messages(transcript) -> (system, user) in meeting_notes/prompts.py, with tests."
-files = ["meeting_notes/prompts.py", "tests/test_prompts.py"]
-test = "tests/test_prompts.py"
+title = "Write the rules the model receives"
+complexity = "S"
+objective = "The rules in the prompt decide what counts as a decision, an owner or a deadline. Writing them once makes the behaviour reviewable."
+behaviour = "SYSTEM_PROMPT in meeting_notes/prompts.py: instructions to answer with JSON only (summary, decisions, action_items, open_questions), use 'Unassigned' for unclear owners and 'Not specified' for missing deadlines, keep relative deadlines such as 'next Friday' as said, list only confirmed decisions, and copy quotes as the exact words from the transcript."
+hint = "A plain multi-line string constant. The check looks for the phrases Unassigned, Not specified, exact words, confirmed, JSON and next Friday."
+files = ["meeting_notes/prompts.py", "tests/test_prompts_rules.py"]
+test = "tests/test_prompts_rules.py"
 check = '''
-from meeting_notes.prompts import SYSTEM_PROMPT, build_messages
+from meeting_notes.prompts import SYSTEM_PROMPT
 for phrase in ("Unassigned", "Not specified", "exact words", "confirmed", "JSON", "next Friday"):
     assert phrase in SYSTEM_PROMPT, phrase
+'''
+
+[[tasks]]
+id = "T0124-02"
+title = "Wrap the transcript for the model"
+complexity = "S"
+objective = "The transcript must be clearly separated from the instructions, so the model treats it as material to read."
+behaviour = "build_messages(transcript) in meeting_notes/prompts.py returns (SYSTEM_PROMPT, user) where user contains the transcript once between '<transcript>' and '</transcript>' and ends with '</transcript>'."
+hint = "user = 'Meeting transcript:\\n<transcript>\\n' + transcript + '\\n</transcript>'. Define SYSTEM_PROMPT in the same module if it does not exist yet."
+files = ["meeting_notes/prompts.py", "tests/test_prompts_messages.py"]
+test = "tests/test_prompts_messages.py"
+check = '''
+from meeting_notes.prompts import SYSTEM_PROMPT, build_messages
 system, user = build_messages("Alex: hello")
 assert system == SYSTEM_PROMPT
 assert user.count("<transcript>") == 1 and "Alex: hello" in user and user.rstrip().endswith("</transcript>")
 '''
 
 [[tasks]]
-id = "T0124-02"
+id = "T0124-03"
 title = "Generate validated notes from a transcript"
-why = "This joins the pieces: build the prompt, ask the chosen model with the output schema, and validate the answer into MeetingNotes. A bad answer becomes one clear GenerationError."
-deliverable = "GenerationError and generate_notes(transcript, client, model) in meeting_notes/pipeline.py, with tests using FakeOllamaClient."
+complexity = "M"
+objective = "This joins the pieces: build the prompt, ask the chosen model, and validate the answer into MeetingNotes."
+behaviour = "generate_notes(transcript, client, model) in meeting_notes/pipeline.py calls client.chat_json(model, system, user) with build_messages(transcript) and returns parse_notes(answer)."
+hint = "Three lines: system, user = build_messages(transcript); answer = client.chat_json(model, system, user); return parse_notes(answer). Test with FakeOllamaClient from meeting_notes.fake_client."
 files = ["meeting_notes/pipeline.py", "tests/test_pipeline_generate.py"]
 test = "tests/test_pipeline_generate.py"
-context = ["meeting_notes/prompts.py", "meeting_notes/parsing.py", "meeting_notes/fake_client.py", "meeting_notes/models.py"]
-needs = ["T0124-01", "T0122-06", "T0123-06"]
+context = ["meeting_notes/prompts.py", "meeting_notes/parsing.py", "meeting_notes/fake_client.py"]
+needs = ["T0124-02", "T0122-08", "T0123-07"]
 check = '''
-from meeting_notes.pipeline import generate_notes, GenerationError
+from meeting_notes.pipeline import generate_notes
 from meeting_notes.fake_client import FakeOllamaClient
 from meeting_notes.models import MeetingNotes
-from meeting_notes.samples import get_sample
+from meeting_notes.samples import SAMPLES
 client = FakeOllamaClient()
-notes = generate_notes(get_sample("Pricing check-in"), client, "fake-model")
+notes = generate_notes(SAMPLES["Pricing check-in"], client, "fake-model")
 assert isinstance(notes, MeetingNotes)
 assert [(a.owner, a.deadline) for a in notes.action_items] == [("Priya", "Friday")]
 model, system, user = client.calls[0]
 assert model == "fake-model" and "Priya" in user
+'''
+
+[[tasks]]
+id = "T0124-04"
+title = "Turn an unreadable model answer into a clear error"
+complexity = "S"
+objective = "A bad answer should become one clear GenerationError the app can show, not a stack trace."
+behaviour = "GenerationError(Exception) in meeting_notes/pipeline.py; generate_notes raises it with a message containing 'could not be read' when parse_notes raises ValueError."
+hint = "try: return parse_notes(answer) except ValueError as e: raise GenerationError(\"The model's answer could not be read as meeting notes. Try again or choose another model.\") from e."
+files = ["meeting_notes/pipeline.py", "tests/test_pipeline_unreadable.py"]
+test = "tests/test_pipeline_unreadable.py"
+needs = ["T0124-03"]
+check = '''
+from meeting_notes.pipeline import generate_notes, GenerationError
+from meeting_notes.fake_client import FakeOllamaClient
 try:
     generate_notes("Alex: hi", FakeOllamaClient(responses=["this is not json"]), "fake-model")
 except GenerationError as e:
@@ -46,33 +78,60 @@ else:
 '''
 
 [[tasks]]
-id = "T0124-03"
+id = "T0124-05"
+title = "Refuse empty transcripts before calling the model"
+complexity = "S"
+objective = "Calling a model with an empty transcript wastes time and returns invented notes."
+behaviour = "generate_notes raises GenerationError mentioning 'empty' for a blank transcript, without calling the client."
+hint = "Check transcript.strip() first and raise GenerationError('The transcript is empty.'). Define GenerationError if it does not exist yet."
+files = ["meeting_notes/pipeline.py", "tests/test_pipeline_empty.py"]
+test = "tests/test_pipeline_empty.py"
+needs = ["T0124-03"]
+check = '''
+from meeting_notes.pipeline import generate_notes, GenerationError
+from meeting_notes.fake_client import FakeOllamaClient
+c = FakeOllamaClient()
+try:
+    generate_notes("   ", c, "fake-model")
+except GenerationError as e:
+    assert "empty" in str(e).lower()
+else:
+    raise AssertionError("expected GenerationError")
+assert c.calls == []
+'''
+
+[[tasks]]
+id = "T0124-06"
 title = "Render validated notes as well as example dictionaries"
-why = "The results view must show real generated notes. Letting results_sections accept a MeetingNotes object keeps one rendering path for examples and model output."
-deliverable = "results_sections in meeting_notes/render.py accepting MeetingNotes or dict, with tests."
+complexity = "S"
+objective = "The results view must show real generated notes. Accepting a MeetingNotes object keeps one rendering path for examples and model output."
+behaviour = "results_sections in meeting_notes/render.py accepts a MeetingNotes object (or anything with model_dump) as well as a dict."
+hint = "At the start: if hasattr(notes, 'model_dump'): notes = notes.model_dump()."
 files = ["meeting_notes/render.py", "tests/test_render_models.py"]
 test = "tests/test_render_models.py"
 context = ["meeting_notes/models.py"]
-needs = ["T0120-03", "T0122-03"]
+needs = ["T0120-06", "T0122-06"]
 check = '''
 from meeting_notes.render import results_sections
 from meeting_notes.models import MeetingNotes
 n = MeetingNotes(summary="Pricing.", action_items=[{"task": "Check the pricing page", "owner": "Priya", "deadline": "Friday"}],
                  open_questions=[{"text": "Redesign?"}])
 s = dict(results_sections(n))
-assert s["Action items"] == ["Check the pricing page — Owner: Priya; Deadline: Friday"]
+assert s["Action items"] == ["Check the pricing page \u2014 Owner: Priya; Deadline: Friday"]
 assert s["Decisions"] == ["None recorded."] and s["Open questions"] == ["Redesign?"]
 '''
 
 [[tasks]]
-id = "T0124-04"
+id = "T0124-07"
 title = "Show results with their supporting quotes"
-why = "Each action item, decision and open question should show the words it rests on, so people can judge it at a glance."
-deliverable = "render_results(notes) in meeting_notes/ui_results.py showing a subheader per section, bullet lines and each quote as a caption, with tests using AppTest.from_function."
+complexity = "M"
+objective = "Each action item, decision and open question should show the words it rests on, so people can judge it at a glance."
+behaviour = "render_results(notes) in meeting_notes/ui_results.py shows a subheader per section, each line as a Markdown bullet, and each non-empty quote as an st.caption under its item."
+hint = "Loop over the four sections; for lists use the item dicts from notes.model_dump() so you can show item['quote'] with st.caption(f'\u201c{quote}\u201d'). Test with AppTest.from_function."
 files = ["meeting_notes/ui_results.py", "tests/test_ui_results.py"]
 test = "tests/test_ui_results.py"
 context = ["meeting_notes/render.py", "meeting_notes/models.py"]
-needs = ["T0124-03"]
+needs = ["T0124-06"]
 check = '''
 from streamlit.testing.v1 import AppTest
 def page():
@@ -83,19 +142,21 @@ def page():
 at = AppTest.from_function(page).run(timeout=60)
 assert not at.exception, at.exception
 assert [h.value for h in at.subheader] == ["Summary", "Decisions", "Action items", "Open questions"]
-assert any("I'll check the pricing page by Friday." in c.value for c in at.caption)
+assert any("I'll check the pricing page by Friday." in c.value for c in at.caption), [c.value for c in at.caption]
 assert "Priya" in " ".join(m.value for m in at.markdown)
 '''
 
 [[tasks]]
-id = "T0124-05"
+id = "T0124-08"
 title = "Generate notes from the app"
-why = "This is the first real end-to-end flow in the interface: choose a transcript, press Generate notes, and see validated results from the selected local model."
-deliverable = "A 'Generate notes' button in app.py that calls generate_notes with the sidebar model and timeout, stores session_state['notes'] and shows render_results, with AppTest tests using MEETING_NOTES_FAKE_MODEL=1."
+complexity = "M"
+objective = "The first end-to-end flow in the interface: choose a transcript, press Generate notes, and see validated results from the selected local model."
+behaviour = "app.py shows a 'Generate notes' button; clicking it calls generate_notes(st.session_state['transcript'], make_client(timeout), model) with the sidebar's model and timeout, stores the result in st.session_state['notes'], and the app renders render_results(st.session_state['notes']) whenever notes exist."
+hint = "settings = render_sidebar(client). if st.button('Generate notes') and st.session_state.get('transcript'): with st.spinner('Generating...'): st.session_state['notes'] = generate_notes(...). Then if st.session_state.get('notes'): render_results(...)."
 files = ["app.py", "tests/test_app_generate.py"]
 test = "tests/test_app_generate.py"
 context = ["meeting_notes/pipeline.py", "meeting_notes/ui_results.py", "meeting_notes/ui_sidebar.py", "meeting_notes/ui_input.py", "meeting_notes/clients.py"]
-needs = ["T0124-02", "T0124-04", "T0123-07", "T0121-07"]
+needs = ["T0124-03", "T0124-07", "T0123-09", "T0121-08"]
 check = '''
 import os
 from streamlit.testing.v1 import AppTest
@@ -112,13 +173,16 @@ assert "Priya" in text and "Friday" in text
 '''
 
 [[tasks]]
-id = "T0124-06"
+id = "T0124-09"
 title = "Verify one real generation with a local model"
-why = "Fakes prove the wiring, but only a real model proves the prompt, schema and parser work together. This integration test runs against the Ollama model named in OLLAMA_MODEL and is skipped when none is set."
-deliverable = "tests/test_integration_generate.py marked @pytest.mark.ollama, generating notes for the pricing sample with OllamaClient(timeout=900)."
+complexity = "M"
+objective = "Fakes prove the wiring, but only a real model proves the prompt and parser work together. This integration test runs against the Ollama model named in OLLAMA_MODEL."
+behaviour = "tests/test_integration_generate.py marked @pytest.mark.ollama: skipped when OLLAMA_MODEL is unset, otherwise generate_notes(SAMPLES['Pricing check-in'], OllamaClient(timeout=900), model) returns MeetingNotes."
+hint = "pytestmark = pytest.mark.ollama; model = os.environ.get('OLLAMA_MODEL'); if not model: pytest.skip(...). Assert isinstance(notes, MeetingNotes) only; real output varies."
 files = ["tests/test_integration_generate.py"]
-context = ["meeting_notes/pipeline.py", "meeting_notes/ollama_client.py", "meeting_notes/samples.py"]
-needs = ["T0124-02"]
+test = "tests/test_integration_generate.py"
+context = ["meeting_notes/pipeline.py", "meeting_notes/ollama_client.py"]
+needs = ["T0124-03"]
 check = '''
 import os, subprocess, sys
 assert os.environ.get("OLLAMA_MODEL"), "this check needs a real local model"
@@ -130,21 +194,24 @@ assert p.returncode == 0 and " passed" in p.stdout and "skipped" not in p.stdout
 '''
 
 [[tasks]]
-id = "T0124-07"
+id = "T0124-R1"
+reserve = true
 title = "Show model problems as clear messages in the app"
-why = "When the model answer is unreadable or Ollama is down, people need a short explanation and a next step, not a stack trace. Earlier results must stay visible."
-deliverable = "Error handling in app.py around generation: GenerationError and OllamaError shown with st.error, previous notes kept, with AppTest tests (MEETING_NOTES_FAKE_MODEL=broken)."
+complexity = "M"
+objective = "When the answer is unreadable or Ollama is down, people need a short explanation, not a stack trace, and earlier results must stay."
+behaviour = "app.py catches GenerationError and OllamaError around generation and shows st.error(str(error)); st.session_state['notes'] keeps its previous value."
+hint = "Wrap only the generate_notes call in try/except (GenerationError, OllamaError) as e: st.error(str(e)). Assign to session_state only after success."
 files = ["app.py", "tests/test_app_generate_errors.py"]
 test = "tests/test_app_generate_errors.py"
 context = ["meeting_notes/pipeline.py", "meeting_notes/ollama_client.py"]
-needs = ["T0124-05"]
+needs = ["T0124-08", "T0124-04"]
 check = '''
 import os
 from streamlit.testing.v1 import AppTest
 os.environ["MEETING_NOTES_FAKE_MODEL"] = "broken"
-at = AppTest.from_file(os.path.abspath("app.py")).run(timeout=60)
+at = AppTest.from_file(os.path.abspath("app.py"))
 at.session_state["transcript"] = "Alex: hello there\nPriya: hi"
-at.run()
+at.run(timeout=60)
 [b for b in at.button if b.label == "Generate notes"][0].click().run()
 assert not at.exception, at.exception
 assert at.error and "could not be read" in at.error[0].value
@@ -152,11 +219,13 @@ assert "notes" not in at.session_state or at.session_state["notes"] is None
 '''
 
 [[tasks]]
-id = "T0124-R1"
+id = "T0124-R2"
 reserve = true
 title = "Show how long generation took"
-why = "On a laptop CPU a model can take a minute or more. Showing the time and the model used helps people choose a faster model."
-deliverable = "format_duration(seconds) in meeting_notes/render.py and a caption 'Generated by <model> in <time>' after generation, with tests."
+complexity = "S"
+objective = "On a laptop CPU a model can take minutes. Showing the time and the model used helps people pick a faster model."
+behaviour = "format_duration(seconds) in meeting_notes/render.py returns '4.3 s' under a minute and 'M min S s' otherwise."
+hint = "if seconds < 60: return f'{seconds:.1f} s'; m, s = divmod(int(round(seconds)), 60); return f'{m} min {s} s'."
 files = ["meeting_notes/render.py", "tests/test_render_duration.py"]
 test = "tests/test_render_duration.py"
 check = '''
@@ -167,23 +236,50 @@ assert format_duration(3600) == "60 min 0 s"
 '''
 
 [[tasks]]
-id = "T0124-R2"
+id = "T0124-R3"
 reserve = true
-title = "Reject empty transcripts before calling the model"
-why = "Calling a model with an empty transcript wastes time and returns invented notes. The pipeline should refuse straight away."
-deliverable = "generate_notes in meeting_notes/pipeline.py raising GenerationError for blank transcripts without calling the client, with tests."
-files = ["meeting_notes/pipeline.py", "tests/test_pipeline_empty.py"]
-test = "tests/test_pipeline_empty.py"
-needs = ["T0124-02"]
+title = "Constrain the model's answer with the MeetingNotes schema"
+complexity = "S"
+objective = "Ollama can force answers to match a JSON schema. Sending the schema reduces unreadable answers from small models."
+behaviour = "generate_notes passes schema=MeetingNotes.model_json_schema() to client.chat_json."
+hint = "client.chat_json(model, system, user, schema=MeetingNotes.model_json_schema()). The fake client already accepts schema."
+files = ["meeting_notes/pipeline.py", "tests/test_pipeline_schema.py"]
+test = "tests/test_pipeline_schema.py"
+needs = ["T0124-03"]
 check = '''
-from meeting_notes.pipeline import generate_notes, GenerationError
-from meeting_notes.fake_client import FakeOllamaClient
-c = FakeOllamaClient()
-try:
-    generate_notes("   ", c, "fake-model")
-except GenerationError as e:
-    assert "empty" in str(e).lower()
-else:
-    raise AssertionError("expected GenerationError")
-assert c.calls == []
+from meeting_notes.pipeline import generate_notes
+from meeting_notes.fake_client import FakeOllamaClient, FAKE_NOTES_JSON
+class Recording(FakeOllamaClient):
+    def chat_json(self, model, system, user, schema=None):
+        self.schema = schema
+        return FAKE_NOTES_JSON
+c = Recording()
+generate_notes("Priya: I'll check the pricing page by Friday.", c, "fake-model")
+assert c.schema["type"] == "object" and "action_items" in c.schema["properties"]
+'''
+
+[[tasks]]
+id = "T0124-R4"
+reserve = true
+title = "Clear old results when a different transcript is chosen"
+complexity = "M"
+objective = "Results from one meeting must never appear next to another meeting's transcript."
+behaviour = "When ui_input stores a transcript different from the current one, it removes st.session_state['notes'] (sets it to None)."
+hint = "Write a helper set_transcript(text) in meeting_notes/ui_input.py: if st.session_state.get('transcript') != text: st.session_state['notes'] = None; then store the text. Use it in every input option."
+files = ["meeting_notes/ui_input.py", "tests/test_app_clear_on_new_transcript.py"]
+test = "tests/test_app_clear_on_new_transcript.py"
+needs = ["T0124-08"]
+check = '''
+import os
+from streamlit.testing.v1 import AppTest
+from meeting_notes.models import MeetingNotes
+os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
+at = AppTest.from_file(os.path.abspath("app.py"))
+at.session_state["transcript"] = "Old: meeting"
+at.session_state["notes"] = MeetingNotes(summary="Old meeting notes.")
+at.run(timeout=60)
+[r for r in at.radio if r.label == "Transcript source"][0].set_value("Try a sample").run()
+[b for b in at.button if b.label == "Use this sample"][0].click().run()
+assert not at.exception, at.exception
+assert at.session_state["notes"] is None
 '''

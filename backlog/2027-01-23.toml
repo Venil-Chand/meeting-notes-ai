@@ -166,7 +166,7 @@ id = "T0123-07"
 title = "Add a fake model client for tests and demos"
 complexity = "S"
 objective = "Routine tests must be fast, deterministic and never depend on a real model. A fake client with the same methods lets the whole app run without Ollama."
-behaviour = "FAKE_NOTES_JSON (the pricing example: Priya, Friday, no decisions) and FakeOllamaClient(responses=None, broken=False) in meeting_notes/fake_client.py: list_models() -> ['fake-model']; chat_json(model, system, user) records (model, system, user) in self.calls and returns the next queued response, 'this is not json' when broken, else FAKE_NOTES_JSON."
+behaviour = "FAKE_NOTES_JSON (the pricing example: Priya, Friday, no decisions) and FakeOllamaClient(responses=None, broken=False) in meeting_notes/fake_client.py: list_models() -> ['fake-model']; chat_json(model, system, user, schema=None) records (model, system, user) in self.calls and returns the next queued response, 'this is not json' when broken, else FAKE_NOTES_JSON."
 hint = "FAKE_NOTES_JSON = json.dumps({...}) with summary, decisions [], one action item {'task': 'Check the pricing page', 'owner': 'Priya', 'deadline': 'Friday', 'quote': \"I'll check the pricing page by Friday.\"} and an open question about the redesign. Keep responses as a list and pop(0)."
 files = ["meeting_notes/fake_client.py", "tests/test_fake_client.py"]
 test = "tests/test_fake_client.py"
@@ -181,6 +181,7 @@ seq = FakeOllamaClient(responses=["a", "b"])
 assert [seq.chat_json("m", "s", "u"), seq.chat_json("m", "s", "u")] == ["a", "b"]
 assert seq.calls == [("m", "s", "u"), ("m", "s", "u")]
 assert FakeOllamaClient(broken=True).chat_json("m", "s", "u") == "this is not json"
+assert FakeOllamaClient().chat_json("m", "s", "u", schema={"type": "object"}) == FAKE_NOTES_JSON
 '''
 
 [[tasks]]
