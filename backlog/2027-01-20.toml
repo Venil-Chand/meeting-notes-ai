@@ -65,12 +65,17 @@ title = "Add the hand-written example result for the pricing sample"
 complexity = "S"
 objective = "Before any model is connected, the app needs a correct example of good output. It is also the reference answer: one action item for Priya, no decision about the redesign, the redesign left open."
 behaviour = "meeting_notes/examples.py defines EXAMPLE_RESULTS with a 'Pricing check-in' entry {summary, decisions, action_items, open_questions} and example_result(name) returning an independent deep copy."
-hint = "Decisions and open questions are dicts with 'text' and 'quote'; action items have 'task', 'owner', 'deadline', 'quote'. Use copy.deepcopy in example_result so callers cannot change the stored example."
+hint = "Decisions and open questions are dicts with 'text' and 'quote'; action items have 'task', 'owner', 'deadline', 'quote'. Every quote is copied word for word from the sample: the open question about the redesign quotes \"Let's decide about the redesign after that.\" Use copy.deepcopy in example_result so callers cannot change the stored example."
 files = ["meeting_notes/examples.py", "tests/test_examples_pricing.py"]
 test = "tests/test_examples_pricing.py"
+context = ["meeting_notes/samples.py"]
+needs = ["T0120-01"]
 check = '''
 from meeting_notes.examples import EXAMPLE_RESULTS, example_result
+from meeting_notes.samples import SAMPLES
 r = example_result("Pricing check-in")
+quotes = [x["quote"] for x in r["decisions"] + r["action_items"] + r["open_questions"]]
+assert all(q and q in SAMPLES["Pricing check-in"] for q in quotes), quotes
 assert set(r) == {"summary", "decisions", "action_items", "open_questions"} and r["summary"]
 assert r["decisions"] == []
 assert r["action_items"] == [{"task": "Check the pricing page", "owner": "Priya", "deadline": "Friday",
