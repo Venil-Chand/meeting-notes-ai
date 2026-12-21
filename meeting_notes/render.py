@@ -55,3 +55,10 @@ def results_sections(notes: dict) -> list[tuple[str, list[str]]]:
         ("Action items", action_lines),
         ("Open questions", question_lines),
     ]
+
+
+def format_duration(seconds: float) -> str:
+    if seconds < 60:
+        return f"{seconds:.1f} s"
+    m, s = divmod(int(round(seconds)), 60)
+    return f"{m} min {s} s"
