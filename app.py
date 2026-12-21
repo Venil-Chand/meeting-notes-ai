@@ -8,7 +8,8 @@ from meeting_notes.render import results_sections
 from meeting_notes.ui_input import render_input, use_sample_button
 from meeting_notes.clients import make_client
 from meeting_notes.ui_sidebar import render_sidebar
-import meeting_notes
+from meeting_notes.pipeline import generate_notes
+from meeting_notes.ui_results import render_results
 
 st.title('Meeting Notes AI')
 st.caption('Runs on your computer. ...')
@@ -20,7 +21,7 @@ use_sample_button(name)
 
 render_input()
 
-st.sidebar.caption(f'Version {meeting_notes.__version__}. Transcripts stay on this computer.')
+st.sidebar.caption(f'Version {os.getenv("MEETING_NOTES_VERSION", "0.1.0")}. Transcripts stay on this computer.')
 
 client = make_client(timeout=120)
 config = render_sidebar(client)
@@ -32,3 +33,18 @@ if st.button('Show example results'):
         st.subheader(title)
         for line in lines:
             st.markdown('- ' + line)
+
+if st.button('Generate notes'):
+    if st.session_state.get('transcript'):
+        with st.spinner('Generating...'):
+            try:
+                st.session_state['notes'] = generate_notes(
+                    st.session_state['transcript'], 
+                    make_client(config['timeout']), 
+                    config['model']
+                )
+            except Exception as e:
+                st.error(f'Error generating notes: {e}')
+
+if st.session_state.get('notes'):
+    render_results(st.session_state['notes'])
