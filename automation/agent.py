@@ -327,6 +327,12 @@ def develop(task, model, stats):
                     rc, out = pytest()
                     if rc not in (0, 5):
                         problem = "The full test suite failed:\n" + out
+                        broken = [TEST_OWNERS[f] for f in dict.fromkeys(FAILED_TEST.findall(out))
+                                  if f in TEST_OWNERS and f not in task["files"]]
+                        if broken:  # say which earlier feature the change broke, in words, not just a bare assert
+                            problem = ("The full test suite failed. Your change broke an existing feature that must keep "
+                                       "working: " + "; ".join(f"{o['id']} {o['title']} ({behaviour(o)})" for o in broken)
+                                       + "\n" + out)  # one line: summarize() keeps the first line
                         if set(FAILED_TEST.findall(out)) == {task.get("test")}:
                             problem = (f"The acceptance check passes, but your own new test file {task['test']} fails, "
                                        "so the test itself is probably wrong. Keep the implementation. Fix or delete the "

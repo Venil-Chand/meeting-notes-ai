@@ -124,6 +124,20 @@ def test_develop_says_when_only_the_new_test_is_wrong(repo, monkeypatch):
     assert "your own new test file tests/test_calc.py fails" in stats["log"][0], stats["log"]
 
 
+def test_develop_names_the_earlier_feature_a_change_broke(repo, monkeypatch):
+    make_commit(repo, "tests/test_old_double.py", "from meeting_notes.calc import double\n\ndef test_old():\n    assert double(1) == 2\n",
+                "old test", author=("O", "o@x"), committer=("O", "o@x"))
+    monkeypatch.setitem(agent.TEST_OWNERS, "tests/test_old_double.py", {"id": "R-90", "title": "Double one", "behaviour": "double(1) is 2", "check": "assert True\n"})
+    breaks_old = GOOD.replace("return 2 * x", "return 2 * x if x != 1 else 0")
+    answers = iter([breaks_old, GOOD])
+    monkeypatch.setattr(agent, "chat", lambda model, prompt, attempt=1: (next(answers), {"eval_count": 10}))
+    stats = {"model": "fake", "attempts": 0, "model_seconds": 0.0, "eval_seconds": 0.0,
+             "prompt_tokens": 0, "output_tokens": 0, "log": []}
+    status, detail, _ = agent.develop(TASK, "fake", stats)
+    assert status == "done", (detail, stats["log"])
+    assert "broke an existing feature that must keep working: R-90 Double one (double(1) is 2)" in stats["log"][0], stats["log"]
+
+
 def test_develop_blocks_when_check_already_passes(repo, monkeypatch):
     task = {**TASK, "check": "assert True\n"}
     status, detail, _ = agent.develop(task, "fake", {"log": []})
