@@ -9,11 +9,18 @@ def read_upload(file) -> str:
     return validate_transcript(decode_upload(file.getvalue()))
 
 
+def set_transcript(text: str) -> None:
+    """Store a transcript if different from current one, clearing notes."""
+    if st.session_state.get('transcript') != text:
+        st.session_state['notes'] = None
+    st.session_state['transcript'] = text
+
+
 def use_sample_button(name: str) -> None:
     """Render a button to use the selected sample transcript."""
     if st.button('Use this sample'):
         text = validate_transcript(SAMPLES[name])
-        st.session_state['transcript'] = text
+        set_transcript(text)
         st.success(describe_transcript(text))
 
 
@@ -32,7 +39,7 @@ def render_input() -> None:
         if use_button:
             try:
                 validated_text = validate_transcript(text_area)
-                st.session_state['transcript'] = validated_text
+                set_transcript(validated_text)
                 st.success(describe_transcript(validated_text))
             except ValueError as e:
                 st.error(str(e))
@@ -43,7 +50,7 @@ def render_input() -> None:
         if uploaded_file is not None:
             try:
                 text = read_upload(uploaded_file)
-                st.session_state['transcript'] = text
+                set_transcript(text)
                 st.success(describe_transcript(text))
             except ValueError as e:
                 st.error(str(e))
