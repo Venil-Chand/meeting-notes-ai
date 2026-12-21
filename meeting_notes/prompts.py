@@ -12,3 +12,16 @@ Rules:
 - Keep relative deadlines such as 'next Friday' exactly as said.
 - List only confirmed decisions.
 - Copy quotes as the exact words from the transcript."""
+
+
+def build_messages(transcript: str) -> tuple[str, str]:
+    """Build system and user messages for the model.
+
+    Args:
+        transcript: The raw meeting transcript text.
+
+    Returns:
+        A tuple of (SYSTEM_PROMPT, user_message).
+    """
+    user = 'Meeting transcript:\n<transcript>\n' + transcript + '\n</transcript>'
+    return SYSTEM_PROMPT, user
