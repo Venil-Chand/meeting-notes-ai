@@ -207,3 +207,10 @@ def test_develop_refuses_an_old_test_edit_that_breaks_its_original_requirement(r
 def test_summarize_surfaces_streamlit_app_errors():
     dump = 'The acceptance check failed:\nE   AssertionError: <AppTest _tree={0: Exception(message="name \'st\' is not defined", stack_trace=[...])}>'
     assert agent.summarize(dump).splitlines()[1] == "The app raised: name 'st' is not defined"
+
+
+def test_candidates_put_earlier_unfinished_work_first():
+    t = lambda i, r=False: {"id": i, "reserve": r}
+    today = {"tasks": [t("T2-1"), t("T2-R1", True)]}
+    earlier = [{"tasks": [t("T1-1"), t("T1-R1", True)]}]
+    assert [x["id"] for x in agent.candidates(today, earlier)] == ["T1-1", "T2-1", "T2-R1", "T1-R1"]

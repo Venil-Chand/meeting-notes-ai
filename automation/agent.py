@@ -346,10 +346,11 @@ def commit(task, files, stats, model, run_url):
 
 
 def candidates(backlog, earlier):
-    """Today's main tasks, then unfinished main tasks from earlier dates, then reserves."""
+    """Unfinished main tasks from earlier dates first (foundations before what builds on them), then
+    today's main tasks, then today's reserves, then earlier reserves."""
     today = backlog["tasks"]
     old = [t for b in earlier for t in b["tasks"]]
-    return ([t for t in today if not t["reserve"]] + [t for t in old if not t["reserve"]]
+    return ([t for t in old if not t["reserve"]] + [t for t in today if not t["reserve"]]
             + [t for t in today if t["reserve"]] + [t for t in old if t["reserve"]])
 
 
