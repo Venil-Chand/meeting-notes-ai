@@ -13,3 +13,9 @@ Riley: "Let's rotate so everyone gets a break every two weeks."''',
 
 def sample_names():
     return list(SAMPLES)
+
+
+def get_sample(name):
+    if name not in SAMPLES:
+        raise KeyError(f"Unknown sample {name!r}. Available: {', '.join(SAMPLES)}")
+    return SAMPLES[name]
