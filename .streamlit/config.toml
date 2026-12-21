@@ -1,0 +1,8 @@
+# Keep the app on this computer.
+[server]
+# Serve on this computer only, so other devices on the network cannot open the app or its transcripts.
+address = "127.0.0.1"
+
+[browser]
+# Do not send usage statistics to Streamlit.
+gatherUsageStats = false
