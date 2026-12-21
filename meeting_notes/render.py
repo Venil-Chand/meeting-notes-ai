@@ -9,6 +9,9 @@ def results_sections(notes: dict) -> list[tuple[str, list[str]]]:
       Summary, Decisions, Action items, Open questions.
     Empty sections become ['None recorded.'].
     """
+    if hasattr(notes, 'model_dump'):
+        notes = notes.model_dump()
+
     summary = notes.get("summary", "")
     decisions = notes.get("decisions", [])
     action_items = notes.get("action_items", [])
