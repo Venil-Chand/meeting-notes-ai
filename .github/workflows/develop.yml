@@ -2,8 +2,13 @@ name: Automated development
 
 # Each run chains up to seven rounds (round.yml). A round makes at most one tested commit with the
 # local model in a read-only job, then a separate write job validates and pushes it.
-# The schedule is added only after the hosted rehearsal and recovery checks have passed.
+# Scheduled runs work on the date's backlog; manual runs are rehearsals on rehearsal/* branches only.
 on:
+  schedule:
+    # 14:17, 18:17 and 21:17 Auckland time (NZDT, UTC+13) from 20 January to 14 February. The gate also
+    # checks the year and the Auckland date and stops before downloading anything outside 2027-01-20..02-14.
+    - cron: "17 1,5,8 20-31 1 *"
+    - cron: "17 1,5,8 1-14 2 *"
   workflow_dispatch:
     inputs:
       backlog:
