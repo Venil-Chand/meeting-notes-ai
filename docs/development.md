@@ -1,0 +1,122 @@
+# Development guide
+
+This guide is for maintainers. It explains how Meeting Notes AI is developed, tested and released. For using the app, see the [README](../README.md).
+
+## Contents
+
+- [Approach](#approach)
+- [Repository layout](#repository-layout)
+- [Backlog](#backlog)
+- [Automated development workflow](#automated-development-workflow)
+- [How a task becomes a commit](#how-a-task-becomes-a-commit)
+- [Recovery and merging](#recovery-and-merging)
+- [Model and runners](#model-and-runners)
+- [Commit attribution](#commit-attribution)
+- [Pipeline security](#pipeline-security)
+- [Working locally](#working-locally)
+- [Rehearsals](#rehearsals)
+- [AI-assisted development](#ai-assisted-development)
+
+## Approach
+
+The application is built feature by feature from an ordered backlog. Every task has an executable acceptance check that must fail before the change and pass after it. A GitHub Actions workflow works through the backlog with an open-weight language model that runs inside the job through Ollama, and keeps a change only when the acceptance check, a new regression test and the full test suite all pass.
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `meeting_notes/`, `app.py` | The application (added by the backlog tasks) |
+| `tests/` | Application tests; `pytest.ini` excludes the `ollama` marker by default |
+| `evaluation/`, `docs/` | Evaluation cases and user guides (added by the backlog tasks) |
+| `backlog/` | One TOML file of tasks per development date, plus a generated [index](../backlog/README.md) |
+| `automation/agent.py` | Task runner: builds the prompt, calls the model, runs the checks, commits |
+| `automation/ops.py` | Gate, counting, clean-checkout verification, commit validation, publishing, reports, backlog index |
+| `automation/test_automation.py` | Tests for the runner and the operations helpers |
+| `.github/workflows/develop.yml` | Development workflow: scheduled runs and manual rehearsals |
+| `.github/workflows/round.yml` | One development round, called up to seven times per run |
+| `.github/workflows/bench.yml` | Read-only model comparison on identical backlog tasks |
+| `rehearsal/batch.toml` | Small task batch used for early rehearsals |
+| `requirements.txt`, `constraints.txt` | Pinned direct and transitive dependencies |
+
+## Backlog
+
+Each task in `backlog/<date>.toml` has an ID, a title, an objective, the expected behaviour, implementation guidance, the files the model may write, optional read-only context files, explicit dependencies (`needs`), an estimated complexity (`S` or `M`), the test file to create and the acceptance check. Reserve tasks (`reserve = true`) replace blocked work.
+
+After editing the backlog, regenerate the index and run the automation tests, which check the backlog's structure and that the index is in sync:
+
+```bash
+python automation/ops.py index
+python -m pytest automation/test_automation.py
+```
+
+## Automated development workflow
+
+[`develop.yml`](../.github/workflows/develop.yml) runs on a date-guarded schedule, three times a day within a fixed development window (`WINDOW` in [`automation/ops.py`](../automation/ops.py)). Outside the window the gate stops before anything is downloaded or changed. Manual runs (`workflow_dispatch`) are rehearsals; see [Rehearsals](#rehearsals).
+
+Each run chains up to seven rounds ([`round.yml`](../.github/workflows/round.yml)), and each round makes at most one commit:
+
+- The **develop** job runs the model and every test with a read-only token. It checks out the date's working branch `auto/<date>`, installs the pinned dependencies and Ollama, and runs one task.
+- The **publish** job holds write access and never runs project code. It validates the new commit with git alone (allowed paths, author and committer identity, exactly one task ID, no merge commits) and pushes it to the working branch.
+
+Tasks are chosen in this order: unfinished main tasks from earlier dates, the current date's main tasks, its reserve tasks, then earlier reserve tasks. A task waits until the tasks it needs are done. A task that stays blocked is skipped for the rest of the run and retried by later runs with new seeds.
+
+`TARGET` in `automation/ops.py` is the minimum number of task commits per date. Later runs of a date keep working through unfinished tasks after it is reached; the last date stops at it, so the release and final report happen once. On the last two dates a Windows job checks a clean install, the tests and a real model on a Windows runner. On the last date a final job writes the report and tags the release.
+
+## How a task becomes a commit
+
+1. The acceptance check must fail before any change; a task whose check already passes is skipped as having nothing to do.
+2. The model receives the task, the signatures of the existing code, the files it may write and their dependencies' behaviour, and replies with complete files.
+3. The acceptance check must pass, the new test must fail on the old code and pass on the new code, and the full suite must pass.
+4. On failure the model gets a short summary of the problem (the failing line, the app's own error and where it happened, and targeted hints) and tries again, up to four times; two times for checks that call a real model.
+5. A retry may update at most two older tests when the task deliberately changes behaviour they checked. The original acceptance checks of the tasks that wrote those tests are rerun and must still pass, and the commit message names the updated tests.
+6. If the implementation passes its acceptance check but the model's own test keeps contradicting the specification, the acceptance check itself is kept as the regression test. It must still fail on the old code, and the commit message says so.
+7. Only then is one commit made, recording the task, the reason for the change and the test results.
+
+## Recovery and merging
+
+- Every commit is pushed as soon as its round ends, so an interrupted run loses at most the task in progress.
+- A new run resumes from the working branch and counts the task commits already there, so finished tasks are never repeated.
+- In a run's last round, `main` is fast-forwarded to the working branch only if the full suite passes in a clean checkout and the real-model integration tests (`pytest -m ollama`) pass. There are no merge commits.
+
+## Model and runners
+
+- The development model is `qwen3.5:9b` (Apache-2.0), run through Ollama with thinking turned off. It was chosen by comparing candidate open models on identical backlog tasks with `bench.yml`.
+- Ollama is pinned in the workflows, listens on `127.0.0.1` only, and runs with its cloud features turned off. No paid API is used.
+- Development runs on standard GitHub-hosted `ubuntu-24.04` runners, which public repositories get with 4 CPUs and 16 GB of RAM at no charge. A private repository would get 2 CPUs and 8 GB of RAM and a limited monthly allowance, which is not enough for this model.
+- The Windows check uses `windows-2025` and the app's default model, `gemma4:e4b`.
+
+## Commit attribution
+
+Feature commits are authored by the repository owner, `Venil-Chand`, and committed by `github-actions[bot]`. Each carries three trailers: `Task-ID`, `Model` (the model that wrote the change) and `Automated-by` (a link to the workflow run).
+
+## Pipeline security
+
+- The model sees only the task, the files it names and code signatures. Repository credentials are not available in the develop job (`persist-credentials: false`) and are not passed to the model or the tests.
+- Only the publish job can write, and it runs no project code (`python3 -I` with the standard library and git).
+- Commits may change only application paths (`meeting_notes/`, `tests/`, `docs/`, `evaluation/`, `app.py`); workflows, automation and the backlog cannot be changed by the model.
+- Tests and samples use fictional meetings only.
+
+## Working locally
+
+```bash
+python -m pytest                                    # application tests
+python -m pytest automation/test_automation.py      # runner and operations tests
+OLLAMA_MODEL=qwen3.5:9b python automation/agent.py --backlog backlog/<date>.toml \
+    --date <date> --model qwen3.5:9b --max-tasks 1  # one task against a local model
+```
+
+The runner commits locally; never push those commits to `main`.
+
+## Rehearsals
+
+A manual run of `develop.yml` is a rehearsal. Its branch must start with `rehearsal/`, and its work is merged only into `<branch>-target`, never into `main`. Rehearsal reports appear in the run summary only, and no tag or release is created.
+
+```bash
+gh workflow run develop.yml -f backlog=backlog/<date>.toml -f branch=rehearsal/<name> -f max_tasks=7
+```
+
+Optional inputs run the Windows check (`windows=true`) and the final report (`final=true`).
+
+## AI-assisted development
+
+The application code is written by an open-weight language model (`qwen3.5:9b`) running through Ollama on GitHub-hosted runners, one backlog task at a time. Each change must pass its acceptance check and the full test suite before it is committed, and each commit records the model and the workflow run. The task specifications, acceptance checks and automation were prepared with the help of AI coding assistants.
