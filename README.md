@@ -1,7 +1,7 @@
 # Meeting Notes AI
 
 <!-- release:badges -->
-![Status: in development](https://img.shields.io/badge/status-in%20development-orange)
+![Status: development snapshot](https://img.shields.io/badge/status-development%20snapshot-orange)
 ![Python 3.12](https://img.shields.io/badge/python-3.12-3776AB?logo=python&logoColor=white)
 ![Streamlit 1.68](https://img.shields.io/badge/Streamlit-1.68-FF4B4B?logo=streamlit&logoColor=white)
 ![Pydantic v2](https://img.shields.io/badge/Pydantic-v2-E92063?logo=pydantic&logoColor=white)
@@ -13,7 +13,7 @@
 A privacy-first AI meeting assistant that turns meeting transcripts into structured summaries, decisions, action items and follow-up questions, using language models that run on your own computer through [Ollama](https://ollama.com). Gemma 4 is the recommended default model.
 
 <!-- release:status -->
-> **Project status (22 December 2026):** version 1.0 is in development. The features below are **planned** and are being implemented and tested one at a time; none is released yet. The [Product roadmap](#product-roadmap) shows what each release stage covers.
+> **Development snapshot, 14 February 2027.** Version 1.0.0 was not released because its release tasks did not all pass. 4 of 11 features are available and 1 partly available. A feature is marked available only when the acceptance checks of its tasks passed on the release commit. See the [Development Guide](docs/development.md).
 <!-- /release:status -->
 
 ## Product overview
@@ -42,23 +42,24 @@ Meeting Notes AI keeps the model local and ties every result to the words it res
 <!-- release:features -->
 | Feature | Description | Status |
 |---|---|---|
-| Transcript input | Paste text, upload a UTF-8 `.txt` file (Windows line endings and byte-order marks handled) or try a fictional sample | Planned (1.0) |
-| Structured extraction | Summary, confirmed decisions, action items and open questions, validated with Pydantic | Planned (1.0) |
-| Local models | Any model installed in Ollama; Gemma 4 is selected by default when installed | Planned (1.0) |
-| Evidence checks | Quotes verified against the transcript; warnings for summary numbers or names the meeting never mentioned and for statements more certain than the meeting | Planned (1.0) |
-| Clean-up rules | Missed commitments added; owners and deadlines normalised; corrections, reassignments and withdrawn tasks applied; duplicates merged; small talk left out of open questions | Planned (1.0) |
-| Long meetings | Transcripts split at speaker turns, processed in chunks and merged | Planned (1.0) |
-| Editing | Edit the summary, decisions and open questions; add, edit and delete action items | Planned (1.0) |
-| Export | Markdown notes and CSV action items that open correctly in Excel | Planned (1.0) |
-| Clear errors | Plain-language messages with a next step when Ollama is not running, a model is missing, a request times out or an answer cannot be read, plus a *Try again* button | Planned (1.0) |
-| Privacy safeguards | See [Privacy and security](#privacy-and-security) | Partly in place |
-| Evaluation | Fictional test cases and a scoring script for comparing models | Planned (1.0) |
+| Transcript input | Paste text, upload a UTF-8 `.txt` file (Windows line endings and byte-order marks handled) or try a fictional sample | Available |
+| Structured extraction | Summary, confirmed decisions, action items and open questions, validated with Pydantic | Available |
+| Local models | Any model installed in Ollama; Gemma 4 is selected by default when installed | Available |
+| Evidence checks | Quotes verified against the transcript; warnings for summary numbers or names the meeting never mentioned and for statements more certain than the meeting | Available |
+| Clean-up rules | Missed commitments added; owners and deadlines normalised; corrections, reassignments and withdrawn tasks applied; duplicates merged; small talk left out of open questions | Partly available |
+| Long meetings | Transcripts split at speaker turns, processed in chunks and merged | Not included in this snapshot |
+| Editing | Edit the summary, decisions and open questions; add, edit and delete action items | Not included in this snapshot |
+| Export | Markdown notes and CSV action items that open correctly in Excel | Not included in this snapshot |
+| Clear errors | Plain-language messages with a next step when Ollama is not running, a model is missing, a request times out or an answer cannot be read, plus a *Try again* button | Not included in this snapshot |
+| Privacy safeguards | See [Privacy and security](#privacy-and-security) | Not included in this snapshot |
+| Evaluation | Fictional test cases and a scoring script for comparing models | Not included in this snapshot |
+
+Not yet included in the partly available features:
+
+- **Clean-up rules:** Keep the best details when merging duplicates; Take the deadline out of the task text; Move deadlines out of task text on every generation; Remove the owner's name from the task text; Clean task text on every generation; Ignore speaker labels copied into quotes; Move questions listed as decisions to open questions
 <!-- /release:features -->
 
 <!-- release:screenshots -->
-## Screenshots
-
-Screenshots will be added when the user interface is released.
 <!-- /release:screenshots -->
 
 ## Technology stack
@@ -78,7 +79,7 @@ Direct dependencies are pinned in [`requirements.txt`](requirements.txt), and al
 ## Application architecture
 
 <!-- release:arch -->
-The planned processing pipeline:
+The processing pipeline:
 <!-- /release:arch -->
 
 ```text
@@ -94,7 +95,7 @@ transcript (paste, upload or sample)
 ```
 
 <!-- release:modules -->
-Planned module layout of the `meeting_notes` package:
+Module layout of the `meeting_notes` package:
 
 | Modules | Responsibility |
 |---|---|
@@ -102,13 +103,8 @@ Planned module layout of the `meeting_notes` package:
 | `models`, `parsing` | `MeetingNotes`, `ActionItem`, `Decision` and `OpenQuestion`; turning model answers into validated objects |
 | `ollama_client`, `model_choice`, `clients`, `fake_client` | Local Ollama access, default model choice, a deterministic fake model for demos and tests |
 | `prompts`, `pipeline` | Prompt rules and the generation pipeline |
-| `chunking` | Long transcripts |
-| `decisions`, `commitments`, `owners`, `deadlines`, `quotes`, `questions`, `reconcile`, `summary_checks`, `injection` | Rule-based checks applied after every generation |
+| `decisions`, `commitments`, `owners`, `deadlines`, `quotes`, `questions`, `reconcile`, `summary_checks` | Rule-based checks applied after every generation |
 | `ui_input`, `ui_sidebar`, `ui_results` | Streamlit input, sidebar and results |
-| `ui_edit`, `editing` | Editing the results |
-| `export_md`, `export_csv` | Downloads |
-
-Evaluation cases and scoring will live in `evaluation/`, and user guides in `docs/`.
 <!-- /release:modules -->
 
 ## System requirements
@@ -125,7 +121,7 @@ Evaluation cases and scoring will live in `evaluation/`, and user guides in `doc
 ## Installation
 
 <!-- release:install -->
-These steps apply once the application code is available on `main`.
+There is no 1.0.0 release yet; the steps below install the latest development snapshot from `main`.
 <!-- /release:install -->
 
 **macOS or Linux**
@@ -164,23 +160,11 @@ streamlit run app.py
 <!-- release:steps -->
 1. Choose **Paste**, **Upload a file** or **Try a sample**, and confirm the transcript.
 2. Pick a model in the sidebar and select **Generate notes**.
-3. Review the results and any warnings, and correct anything that needs it.
-4. Download the notes as Markdown or the action items as CSV.
+3. Review the results and any warnings.
 <!-- /release:steps -->
 
 <!-- release:usage -->
 To explore the interface without a model, set the environment variable `MEETING_NOTES_FAKE_MODEL=1` before starting the app; a deterministic fake model then answers instead.
-
-The package will also offer a small Python interface (planned for 1.0):
-
-```python
-from meeting_notes import OllamaClient, action_items_to_csv, generate_notes, notes_to_markdown
-
-transcript = open("meeting.txt", encoding="utf-8").read()
-notes = generate_notes(transcript, OllamaClient(), "gemma4:e4b")
-print(notes_to_markdown(notes))
-print(action_items_to_csv(notes.action_items))
-```
 <!-- /release:usage -->
 
 ## Example meeting transcript and generated output
@@ -225,18 +209,18 @@ Check the pricing page,Priya,Friday,I'll check the pricing page by Friday.
 ```
 
 <!-- release:example-note -->
-The single action item owned by Priya and due Friday, the empty *Decisions* section and the open redesign question are the results the project's acceptance tests require. The summary wording varies between models. When the transcript is available, the CSV can also include a *Quote found* column.
+The single action item owned by Priya and due Friday, the empty *Decisions* section and the open redesign question are the results the project's acceptance tests require. The summary wording varies between models. When the transcript is available, the CSV can also include a *Quote found* column. Markdown and CSV export are not included in this snapshot, so these files show the planned format.
 <!-- /release:example-note -->
 
 ## Privacy and security
 
 <!-- release:privacy -->
-**In place now**
+**In place in this snapshot**
 
 - [`.streamlit/config.toml`](.streamlit/config.toml) serves the app on `127.0.0.1` only, so other devices on your network cannot open it, and turns off Streamlit's usage statistics.
 - The repository and its tests use fictional meetings only. The `private/` folder is ignored by Git, so real transcripts kept there are never committed.
 
-**Planned for 1.0**
+**Not yet implemented**
 
 - The app talks only to an Ollama server on the same computer (`localhost`, `127.x.x.x` or `::1`); a remote server has to be allowed explicitly with `MEETING_NOTES_ALLOW_REMOTE=1`.
 - Transcript text stays in the running app session and is never written to logs; one action clears the transcript and the results.
@@ -263,17 +247,17 @@ On Windows PowerShell, set the variable first with `$env:OLLAMA_MODEL = "gemma4:
 ## Product roadmap
 
 <!-- release:roadmap -->
-All stages below lead to version 1.0 and are planned.
+Status of each stage in this snapshot:
 
-| Stage | Scope |
-|---|---|
-| Foundation | Fictional samples, transcript input and validation, data models, parsing of model answers |
-| Local model integration | Ollama client, model selection with Gemma 4 as default, first end-to-end generation |
-| Result quality | Faithful summaries, confirmed decisions, commitments, owners, deadlines, evidence checks, open questions, changes of plan |
-| Editing and export | Editing every section, Markdown and CSV downloads |
-| Robustness and privacy | Long meetings, clear error handling, local-only operation, protection against planted instructions |
-| Evaluation | Fictional evaluation cases and model comparison |
-| Usability and release | Guidance in the interface, end-to-end tests, installation and user guides, Windows verification, version 1.0 |
+| Stage | Scope | Status |
+|---|---|---|
+| Foundation | Fictional samples, transcript input and validation, data models, parsing of model answers | Done |
+| Local model integration | Ollama client, model selection with Gemma 4 as default, first end-to-end generation | Done |
+| Result quality | Faithful summaries, confirmed decisions, commitments, owners, deadlines, evidence checks, open questions, changes of plan | Partly done (64 of 65 tasks) |
+| Editing and export | Editing every section, Markdown and CSV downloads | Not started |
+| Robustness and privacy | Long meetings, clear error handling, local-only operation, protection against planted instructions | Not started |
+| Evaluation | Fictional evaluation cases and model comparison | Not started |
+| Usability and release | Guidance in the interface, end-to-end tests, installation and user guides, Windows verification, version 1.0 | Not started |
 
 Plans after 1.0 will be decided from user feedback.
 <!-- /release:roadmap -->
@@ -282,7 +266,7 @@ Plans after 1.0 will be decided from user feedback.
 
 - **Issues are welcome:** bug reports, unclear behaviour and suggestions. Use fictional transcripts only and never paste real meeting content.
 <!-- release:prs -->
-- **Pull requests are paused** until version 1.0 is released, because `main` is updated by the project's development workflow during this phase. To propose a change, open an issue that describes the behaviour and how to check it.
+- **Pull requests are welcome.** For larger changes, open an issue first to agree on the behaviour, and make sure `python -m pytest` passes before you submit.
 <!-- /release:prs -->
 - For development setup, testing and contribution guidelines, see the [Development Guide](docs/development.md).
 
