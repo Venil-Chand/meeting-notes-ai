@@ -40,4 +40,11 @@ def render_sidebar(client):
         help='Set the maximum time in seconds to wait for the model to respond before timing out.'
     )
 
+    with st.sidebar.expander('How it works'):
+        st.markdown('''
+            1. We paste or upload your meeting transcript here.
+            2. Ollama processes the text locally on this computer.
+            3. Your data never leaves this machine and stays private.
+        ''')
+
     return {'model': selected_model, 'timeout': timeout_value}
