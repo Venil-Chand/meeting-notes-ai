@@ -69,7 +69,7 @@ The README's product sections between `<!-- release:NAME -->` markers are render
 
 On the last date:
 
-1. The **release-checks** job (read-only) re-runs the acceptance check of every finished task on the release state, with a real local model for the checks that need one.
+1. The **release-checks** job (read-only) re-runs the acceptance check of every backlog task on the release state, with a real local model for the checks that need one.
 2. The **final-report** job (write access, runs no project code) renders the README from those results:
    - a feature is *Available* only when the checks of all its tasks pass, *Partly available* when its core tasks pass, and otherwise not included;
    - privacy safeguards, installation notes, usage examples, the roadmap and the contributing section follow the same rule;
@@ -83,7 +83,7 @@ Version 1.0.0 is released only when `meeting_notes/__init__.py` says so; otherwi
 
 ## How a task becomes a commit
 
-1. The acceptance check must fail before any change; a task whose check already passes is skipped as having nothing to do.
+1. The acceptance check must fail before any change; a task whose check already passes gets no commit, and tasks that depend on it can go ahead.
 2. The model receives the task, the signatures of the existing code, the files it may write and their dependencies' behaviour, and replies with complete files.
 3. The acceptance check must pass, the new test must fail on the old code and pass on the new code, and the full suite must pass.
 4. On failure the model gets a short summary of the problem (the failing line, the app's own error and where it happened, and targeted hints) and tries again, up to four times; two times for checks that call a real model.

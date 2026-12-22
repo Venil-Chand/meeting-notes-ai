@@ -161,7 +161,7 @@ title = "Protect edits from an accidental regeneration"
 complexity = "M"
 objective = "Pressing Generate notes again would throw away careful edits. The app asks for confirmation first."
 behaviour = "When st.session_state['edited'] is True, 'Generate notes' shows st.warning mentioning 'Replace my edits' and keeps the notes unless the 'Replace my edits' checkbox is ticked; render_editor sets 'edited' to True on any saved change."
-hint = "replace = st.checkbox('Replace my edits') if st.session_state.get('edited') else True; on Generate: if not replace: st.warning(\"Your edits would be lost. Tick 'Replace my edits' to generate again.\") else generate and set edited False."
+hint = "Draw the checkbox BEFORE the button and outside its if block; inside it, Streamlit removes the checkbox on the next rerun and the tick is lost. In app.py, on the line above if st.button('Generate notes'): write replace = st.checkbox('Replace my edits') if st.session_state.get('edited') else True. Then inside the button's block: if not replace: st.warning(\"Your edits would be lost. Tick 'Replace my edits' to generate again.\") else: generate as before and set st.session_state['edited'] = False."
 files = ["app.py", "meeting_notes/ui_edit.py", "tests/test_app_regenerate_guard.py"]
 test = "tests/test_app_regenerate_guard.py"
 needs = ["T0202-04", "T0124-08"]

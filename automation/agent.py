@@ -25,6 +25,7 @@ ROOT = ops.ROOT
 OLLAMA = "http://127.0.0.1:11434"
 PY = sys.executable
 MAX_ATTEMPTS = 4
+ALREADY_PASSES = "acceptance check already passes before any change"
 REAL_MODEL_ATTEMPTS = 2  # a check that runs the real model can take many minutes per attempt on a CPU
 # Different runs explore different answers; within a run each retry also changes seed and temperature.
 SEED_BASE = int(os.environ.get("SEED_BASE", "0") or 0)
@@ -284,7 +285,7 @@ def develop(task, model, stats):
     """
     rc, out = acceptance(task)
     if rc == 0:
-        return "blocked", "acceptance check already passes before any change, so there is nothing meaningful to commit", {}
+        return "blocked", ALREADY_PASSES + ", so there is nothing meaningful to commit", {}
     writable = list(task["files"])
     before = {p: read(p) for p in writable}
     failure, previous = "", {}
@@ -451,11 +452,12 @@ def environment(model):
 
 
 def release_checks(out=""):
-    """For the release (read-only job): re-run the acceptance check of every finished task on HEAD.
-    The README marks a feature as available only when the checks of its tasks pass here."""
+    """For the release (read-only job): re-run every acceptance check on HEAD, including tasks
+    without a commit of their own because earlier work already satisfied them. The README marks a feature as available only when the checks of its tasks pass here."""
     tasks = {t["id"]: t for f in sorted((ROOT / "backlog").glob("2027-*.toml")) for t in ops.load_backlog(f)["tasks"]}
     results = {}
-    for tid in sorted(ops.done_ids("HEAD") & set(tasks)):
+    done = ops.done_ids("HEAD")
+    for tid in sorted(tasks):
         rc, _ = acceptance(tasks[tid])
         results[tid] = "passed" if rc == 0 else "failed"
         print(f"{tid}: {results[tid]}", flush=True)
@@ -463,9 +465,10 @@ def release_checks(out=""):
     if out:
         Path(out).write_text(text, encoding="utf-8")
     ops.outputs(results=text)
-    failed = sorted(t for t, r in results.items() if r != "passed")
-    ops.summary(f"Release checks: {len(results) - len(failed)} of {len(results)} finished tasks pass their acceptance "
-                f"checks on HEAD." + (f" Failing: {', '.join(failed)}." if failed else ""))
+    passed = {t for t, r in results.items() if r == "passed"}
+    failed = sorted((done & set(tasks)) - passed)
+    ops.summary(f"Release checks: {len(passed)} of {len(results)} backlog tasks pass their acceptance "
+                f"checks on HEAD." + (f" Committed but failing: {', '.join(failed)}." if failed else ""))
 
 
 def main():
@@ -474,7 +477,7 @@ def main():
     p.add_argument("--date", default="")
     p.add_argument("--model", default="")
     p.add_argument("--release-checks", action="store_true",
-                   help="re-run the acceptance check of every finished task on HEAD and report pass or fail")
+                   help="re-run the acceptance check of every backlog task on HEAD and report pass or fail")
     p.add_argument("--earlier-dir", default="", help="backlog folder for carry-over tasks (scheduled mode)")
     p.add_argument("--max-tasks", type=int, default=ops.TARGET, help="stop after this many new commits")
     p.add_argument("--budget-minutes", type=float, default=230, help="start no new task after this")
@@ -534,6 +537,11 @@ def main():
                 done.add(task["id"])
                 count += 1
                 made += 1
+                progress = True
+            elif detail.startswith(ALREADY_PASSES):
+                # Earlier work already covers it: no commit and no count, but tasks that need it can go ahead.
+                row["status"] = "already satisfied"
+                done.add(task["id"])
                 progress = True
             print(json.dumps(row), flush=True)
             results.append(row)

@@ -1,5 +1,6 @@
 """Tests for the workflow helpers. Run: python -m pytest automation/test_automation.py"""
 import datetime as dt
+import json
 import os
 import subprocess
 import textwrap
@@ -357,3 +358,18 @@ def test_version_and_link_checks(tmp_path):
     assert ops.read_version(tmp_path) == "1.0.0"  # single quotes, as the version task asks
     (tmp_path / "a.md").write_text("# Top\n\n[ok](#top) [gone](missing.md) [bad](a.md#nowhere) [web](https://x.invalid)\n")
     assert ops.link_problems(["a.md"], tmp_path) == ["a.md: missing.md (missing file)", "a.md: a.md#nowhere (missing heading)"]
+
+
+def test_an_already_satisfied_task_unblocks_its_dependents_without_a_commit(repo, monkeypatch):
+    (repo / "backlog").mkdir()
+    task = '[[tasks]]\nid = "{}"\ntitle = "t"\nfiles = ["meeting_notes/calc.py", "tests/test_calc.py"]\ntest = "tests/test_calc.py"\nneeds = {}\ncheck = \'\'\'{}\'\'\'\n'
+    (repo / "backlog" / "2027-01-20.toml").write_text('date = "2027-01-20"\n' + task.format("T-1", "[]", "assert True")
+                                                      + task.format("T-2", '["T-1"]', TASK["check"]))
+    monkeypatch.setattr(agent, "chat", lambda model, prompt, attempt=1: (GOOD, {"eval_count": 1}))
+    monkeypatch.setattr(agent, "environment", lambda model: "test")
+    monkeypatch.setattr(agent.sys, "argv", ["agent.py", "--backlog", "backlog/2027-01-20.toml", "--date", "2027-01-20",
+                                            "--model", "fake", "--out", str(repo / "out.json")])
+    agent.main()
+    out = json.loads((repo / "out.json").read_text())
+    assert [(r["id"], r["status"]) for r in out["results"]] == [("T-1", "already satisfied"), ("T-2", "done")]
+    assert ops.done_ids("HEAD") == {"T-2"}  # no empty commit for T-1
