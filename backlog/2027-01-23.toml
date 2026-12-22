@@ -322,3 +322,37 @@ except OllamaTimeout as e:
 else:
     raise AssertionError("expected OllamaTimeout")
 '''
+
+[[tasks]]
+id = "T0123-10"
+title = "Let the model read the whole transcript"
+complexity = "S"
+objective = "Without a setting Ollama reads only about 4,000 tokens and silently drops the rest, so a longer meeting would lose its beginning without any warning."
+behaviour = "chat_json in meeting_notes/ollama_client.py asks for enough room: options contains 'num_ctx': 8192 next to 'temperature': 0, and the request body has 'truncate': False, so Ollama reports a text that does not fit instead of cutting it. When Ollama answers with status 400 and the word 'context' in response.text, chat_json raises OllamaError('This part of the meeting is too long for the model. Use a shorter transcript.')."
+hint = "Change only chat_json. 'num_ctx' belongs inside the existing options dictionary; 'truncate' is a separate key of the body, on the same level as 'stream' and 'think'. Directly after the existing check for status 404 add: if r.status_code == 400 and 'context' in r.text.lower(): raise OllamaError(...). A fake response in a test needs status_code, text, json() and raise_for_status(); use a fake session with a post method, no real server. Keep every other line of the file."
+files = ["meeting_notes/ollama_client.py", "tests/test_ollama_context.py"]
+test = "tests/test_ollama_context.py"
+needs = ["T0123-04", "T0123-05"]
+check = '''
+from meeting_notes.ollama_client import OllamaClient, OllamaError
+class Resp:
+    def __init__(self, status_code, data):
+        self.status_code, self.data, self.text = status_code, data, str(data)
+    def json(self): return self.data
+    def raise_for_status(self):
+        if self.status_code >= 400: raise RuntimeError(f"raw error {self.status_code}")
+class Session:
+    def __init__(self, response): self.response, self.bodies = response, []
+    def post(self, url, **kw): self.bodies.append(kw["json"]); return self.response
+s = Session(Resp(200, {"message": {"content": "{}"}}))
+assert OllamaClient(session=s).chat_json("m", "rules", "transcript") == "{}"
+body = s.bodies[0]
+assert body["options"]["num_ctx"] == 8192 and body["options"]["temperature"] == 0, body["options"]
+assert body["truncate"] is False and body["stream"] is False, body
+try:
+    OllamaClient(session=Session(Resp(400, {"error": "the request exceeds the available context size"}))).chat_json("m", "rules", "transcript")
+except OllamaError as e:
+    assert "too long" in str(e), e
+else:
+    raise AssertionError("a text that does not fit must raise OllamaError")
+'''
