@@ -89,7 +89,8 @@ def acceptance(task):
                         encoding="utf-8")
         (Path(tmp) / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
         return run([PY, "-m", "pytest", "-q", "-vv", "--tb=long", "-p", "no:cacheprovider", "-c", str(Path(tmp) / "pytest.ini"),
-                    "--rootdir", tmp, str(test)], timeout=600)
+                    "--rootdir", tmp, str(test)],
+                   timeout=3700 if "OLLAMA_MODEL" in task["check"] else 600)  # a real model needs minutes per case on a CPU
 
 
 _capabilities = {}
