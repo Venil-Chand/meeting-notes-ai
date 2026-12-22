@@ -2,6 +2,8 @@
 [server]
 # Serve on this computer only, so other devices on the network cannot open the app or its transcripts.
 address = "127.0.0.1"
+# In MB, shown under the upload box. A transcript of 200,000 characters, the most the app accepts, always fits.
+maxUploadSize = 1
 
 [browser]
 # Do not send usage statistics to Streamlit.

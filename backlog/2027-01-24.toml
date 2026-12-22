@@ -199,8 +199,8 @@ reserve = true
 title = "Show model problems as clear messages in the app"
 complexity = "M"
 objective = "When the answer is unreadable or Ollama is down, people need a short explanation, not a stack trace, and earlier results must stay."
-behaviour = "app.py catches GenerationError and OllamaError around generation and shows st.error(str(error)); st.session_state['notes'] keeps its previous value."
-hint = "Wrap only the generate_notes call in try/except (GenerationError, OllamaError) as e: st.error(str(e)). Assign to session_state only after success."
+behaviour = "app.py catches every exception around the generation and shows a message with st.error, never a stack trace; st.session_state['notes'] keeps its previous value."
+hint = "Wrap only the generate_notes call in try/except Exception as exc: st.error(str(exc)). If the app already has an except block there that shows st.error(...), keep its message and only make sure that it catches Exception. Assign to session_state only after success."
 files = ["app.py", "tests/test_app_generate_errors.py"]
 test = "tests/test_app_generate_errors.py"
 context = ["meeting_notes/pipeline.py", "meeting_notes/ollama_client.py"]
@@ -212,10 +212,25 @@ os.environ["MEETING_NOTES_FAKE_MODEL"] = "broken"
 at = AppTest.from_file(os.path.abspath("app.py"))
 at.session_state["transcript"] = "Alex: hello there\nPriya: hi"
 at.run(timeout=60)
-[b for b in at.button if b.label == "Generate notes"][0].click().run()
+[b for b in at.button if b.label == "Generate notes"][0].click().run(timeout=60)
 assert not (errors := [e.message for e in at.exception]), errors
-assert at.error and "could not be read" in at.error[0].value
+assert at.error and len(at.error[0].value.split()) >= 5, [e.value for e in at.error]
 assert "notes" not in at.session_state or at.session_state["notes"] is None
+# Any other failure must be explained too, never shown as a stack trace.
+from meeting_notes.fake_client import FakeOllamaClient
+os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
+def fail(*args, **kwargs):
+    raise RuntimeError("disk full")
+original, FakeOllamaClient.chat_json = FakeOllamaClient.chat_json, fail
+try:
+    at = AppTest.from_file(os.path.abspath("app.py"))
+    at.session_state["transcript"] = "Alex: hello\nPriya: hi"
+    at.run(timeout=60)
+    [b for b in at.button if b.label == "Generate notes"][0].click().run(timeout=60)
+    assert not (errors := [e.message for e in at.exception]), errors
+    assert at.error, 'a failure must be shown with st.error'
+finally:
+    FakeOllamaClient.chat_json = original
 '''
 
 [[tasks]]

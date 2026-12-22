@@ -231,6 +231,35 @@ assert not [b for b in at.button if b.label == "Generate notes"][0].disabled
 '''
 
 [[tasks]]
+id = "T0211-18"
+title = "Make Generate notes the main button"
+complexity = "S"
+objective = "All buttons look the same and Clear sits directly above Generate, so people can wipe their notes by mistake. The next step should stand out."
+behaviour = "In app.py the 'Generate notes' button is drawn with type='primary'. 'Clear transcript and results' appears only when st.session_state holds a transcript or notes, and is drawn below the transcript input, so it appears as soon as a transcript is chosen."
+hint = "Add type='primary' to the existing st.button('Generate notes', ...) call and keep its other arguments. Move the whole existing 'Clear transcript and results' block to the line directly above the first line that belongs to generating (the 'Replace my edits' checkbox or the check for a transcript), and change its condition to: if (st.session_state.get('transcript') or st.session_state.get('notes')) and st.button('Clear transcript and results'):. There must be only one such button. Keep everything else in app.py."
+files = ["app.py", "tests/test_app_main_button.py"]
+test = "tests/test_app_main_button.py"
+needs = ["T0211-02", "T0211-09", "T0208-02"]
+check = '''
+import os
+from streamlit.testing.v1 import AppTest
+os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
+at = AppTest.from_file(os.path.abspath("app.py")).run(timeout=60)
+button = lambda label: [b for b in at.button if b.label == label]
+assert button("Generate notes")[0].proto.type == "primary"
+assert not button("Clear transcript and results"), "nothing to clear yet"
+button("Use this sample")[0].click().run(timeout=60)
+assert not (errors := [e.message for e in at.exception]), errors
+assert len(button("Clear transcript and results")) == 1
+button("Generate notes")[0].click().run(timeout=60)
+assert at.session_state["notes"].action_items
+button("Clear transcript and results")[0].click().run(timeout=60)
+assert not (errors := [e.message for e in at.exception]), errors
+assert not button("Clear transcript and results")
+assert not ("notes" in at.session_state and at.session_state["notes"])
+'''
+
+[[tasks]]
 id = "T0211-03"
 title = "Explain what is happening while notes are generated"
 complexity = "S"
@@ -500,4 +529,31 @@ for _ in range(2):
     info = [c.value for c in at.caption if c.value.startswith("Generated with fake-model in ")]
     assert len(info) == 1 and info[0].endswith("s."), [c.value for c in at.caption]
     at.run(timeout=60)
+'''
+
+[[tasks]]
+id = "T0211-R4"
+title = "Put the fields of an action item side by side"
+complexity = "S"
+reserve = true
+objective = "Three fields below each other make a list of ten action items very long. One row per item is easier to scan and to correct."
+behaviour = "render_editor draws Task, Owner and Deadline of an action item in one row of three columns, with the task column widest. Labels, values, keys, help texts and saving stay the same."
+hint = "Inside the loop over the action items, before the three fields: task_column, owner_column, deadline_column = st.columns([3, 1, 1]). Then call task_column.text_input(...), owner_column.text_input(...) and deadline_column.text_input(...) instead of st.text_input(...), with exactly the same arguments. Keep the quote, the buttons and everything else in the file."
+files = ["meeting_notes/ui_edit.py", "tests/test_app_item_row.py"]
+test = "tests/test_app_item_row.py"
+needs = ["T0211-11"]
+check = '''
+import os
+from streamlit.testing.v1 import AppTest
+from meeting_notes.models import MeetingNotes
+os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
+at = AppTest.from_file(os.path.abspath("app.py"))
+at.session_state["transcript"] = "Alex: Hello"
+at.session_state["notes"] = MeetingNotes(summary="S", action_items=[{"task": "Check the pricing page", "owner": "Priya", "deadline": "Friday"}, {"task": "Book a room", "owner": "Sam"}])
+at.run(timeout=60)
+assert not (errors := [e.message for e in at.exception]), errors
+rows = [[t.label for t in c.text_input] for c in at.columns if len(c.text_input)]
+assert rows == [["Task 1"], ["Owner 1"], ["Deadline 1"], ["Task 2"], ["Owner 2"], ["Deadline 2"]], rows
+[t for t in at.text_input if t.label == "Owner 2"][0].set_value("Ana").run(timeout=60)
+assert [a.owner for a in at.session_state["notes"].action_items] == ["Priya", "Ana"]
 '''
