@@ -179,7 +179,7 @@ title = "Follow accepted handovers"
 complexity = "S"
 objective = "'Sam, can you take the pricing check instead?' answered 'Sure' moves the task to Sam, like a stated reassignment."
 behaviour = "apply_reassignments also handles '<Name>, can you take (the) X instead?' followed by a turn by Name starting with sure, yes, ok or of course."
-hint = "Use split_turns; check the next turn's speaker and first word."
+hint = "turns = split_turns(transcript). For each turn whose text matches re.search(r'(\\w+), can you take (?:the )?(.+?) instead\\?', text), look at the next turn: if its speaker is that name and its text, lower-cased and stripped of quotes, starts with sure, yes, ok or of course, give the handover to the action item whose task shares the most lower-case words with the captured text (ignoring 'the'). Build the changed item with model_copy(update={'owner': name}) and return a new list; other items stay unchanged."
 files = ["meeting_notes/reconcile.py", "tests/test_reconcile_handover.py"]
 test = "tests/test_reconcile_handover.py"
 context = ["meeting_notes/speakers.py"]
