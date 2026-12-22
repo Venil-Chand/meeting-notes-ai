@@ -102,7 +102,7 @@ title = "Show the error advice in the app"
 complexity = "M"
 objective = "The app should always show plain advice, never a raw exception, whichever step failed."
 behaviour = "app.py shows st.error(friendly_error(exc)) for any exception during generation, and the sidebar warning for an unreachable Ollama uses friendly_error too."
-hint = "In app.py import friendly_error from meeting_notes.errors and change only the except block of the generation: except Exception as exc: st.error(friendly_error(exc)). In render_sidebar change only the warning for an unreachable Ollama: st.sidebar.warning(friendly_error(e)). Keep all widgets and labels."
+hint = "In app.py import friendly_error from meeting_notes.errors and change only the except block of the generation: except Exception as exc: st.error(friendly_error(exc)). In render_sidebar change only the warning for an unreachable Ollama: st.sidebar.warning(friendly_error(e)). Keep all widgets and labels. In tests never use port 11434: that is the real model server. Use MEETING_NOTES_FAKE_MODEL ('1' or 'broken') or MEETING_NOTES_OLLAMA_URL=http://127.0.0.1:9 for an unreachable one."
 files = ["app.py", "meeting_notes/ui_sidebar.py", "tests/test_app_friendly_errors.py"]
 test = "tests/test_app_friendly_errors.py"
 context = ["meeting_notes/errors.py"]

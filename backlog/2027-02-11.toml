@@ -2,28 +2,211 @@ date = "2027-02-11"
 theme = "Improve usability, keyboard navigation, labels, progress feedback, and error messages."
 
 [[tasks]]
-id = "T0211-01"
-title = "Give every input a help text"
+id = "T0211-09"
+title = "Show only the input the user chose"
 complexity = "M"
-objective = "Short help next to each field helps first-time users and screen-reader users, who hear it with the label."
-behaviour = "Every text area, text input, select box, radio, number input and date input in app.py and the meeting_notes/ui_*.py modules has a non-empty help= text."
-hint = "Add help='...' to each widget call; one short sentence each."
-files = ["app.py", "meeting_notes/ui_input.py", "meeting_notes/ui_sidebar.py", "meeting_notes/ui_edit.py", "tests/test_app_help_texts.py"]
-test = "tests/test_app_help_texts.py"
-needs = ["T0202-04", "T0123-09", "T0121-06"]
+objective = "The sample picker stays on the page even when someone pastes or uploads their own transcript, which looks as if the sample were still in use."
+behaviour = "render_input() in meeting_notes/ui_input.py returns the chosen transcript source. app.py shows the sample picker, its read-only transcript, 'Use this sample' and 'Show example results' only while 'Try a sample' is chosen, below the 'Transcript source' choice."
+hint = "In ui_input.py add return source as the last line of render_input. In app.py write source = render_input() once, right after the caption (and the clear button, if there is one), and remove the old render_input() call. Below it write if source == 'Try a sample': and indent under it, otherwise unchanged, the existing lines for the select box, the read-only text area, use_sample_button(name) and the whole 'Show example results' block. Keep everything else in both files."
+files = ["meeting_notes/ui_input.py", "app.py", "tests/test_app_input_choice.py"]
+test = "tests/test_app_input_choice.py"
+needs = ["T0121-07", "T0121-08", "T0120-08"]
+check = '''
+import os
+from streamlit.testing.v1 import AppTest
+os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
+at = AppTest.from_file(os.path.abspath("app.py")).run(timeout=60)
+sample = lambda: [w.label for w in [*at.selectbox, *at.button] if w.label in ("Sample transcript", "Use this sample", "Show example results")]
+radio = lambda: [r for r in at.radio if r.label == "Transcript source"][0]
+assert sorted(sample()) == ["Sample transcript", "Show example results", "Use this sample"], sample()
+for source in ("Paste", "Upload a file"):
+    radio().set_value(source).run()
+    assert not (errors := [e.message for e in at.exception]), errors
+    assert sample() == [], (source, sample())
+    assert "Generate notes" in [b.label for b in at.button]
+radio().set_value("Try a sample").run()
+assert len(sample()) == 3 and len(at.radio) == 1
+'''
+
+[[tasks]]
+id = "T0211-10"
+title = "Show the notes before the editing fields"
+complexity = "M"
+objective = "People want to read the result first. Today they have to scroll past every editing field to reach it."
+behaviour = "When notes exist, app.py shows two tabs: 'Notes' with render_results(notes, transcript) and 'Edit and download' with render_editor. The Notes tab shows the latest edits and the warnings about the summary."
+hint = "Replace only the last block of app.py by: if st.session_state.get('notes'): notes_tab, edit_tab = st.tabs(['Notes', 'Edit and download']); with edit_tab: render_editor(st.session_state['notes']); with notes_tab: render_results(st.session_state['notes'], st.session_state.get('transcript') or ''). The editor comes first in the code so the Notes tab shows what was just saved; the page still shows Notes first. Without the transcript argument the summary warnings never appear."
+files = ["app.py", "tests/test_app_tabs.py"]
+test = "tests/test_app_tabs.py"
+needs = ["T0202-04", "T0125-08"]
+context = ["meeting_notes/ui_results.py"]
 check = '''
 import os
 from streamlit.testing.v1 import AppTest
 from meeting_notes.models import MeetingNotes
 os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
 at = AppTest.from_file(os.path.abspath("app.py"))
-at.session_state["transcript"] = "Priya: I'll check the pricing page by Friday."
-at.session_state["notes"] = MeetingNotes(action_items=[{"task": "a"}])
+at.session_state["transcript"] = "Alex: Maybe we should redesign the website."
+at.session_state["notes"] = MeetingNotes(summary="The team decided to redesign the website.")
 at.run(timeout=60)
-widgets = list(at.text_area) + list(at.text_input) + list(at.selectbox) + list(at.radio) + list(at.number_input) + list(at.date_input)
-assert len(widgets) >= 6
-missing = [w.label for w in widgets if not (w.help or "").strip()]
-assert not missing, missing
+assert not (errors := [e.message for e in at.exception]), errors
+assert [t.label for t in at.tabs] == ["Notes", "Edit and download"], [t.label for t in at.tabs]
+assert "Decisions" in [h.value for h in at.tabs[0].subheader] and len(at.tabs[0].text_area) == 0
+assert any("certain" in w.value.lower() for w in at.tabs[0].warning), "pass the transcript to render_results"
+[t for t in at.tabs[1].text_area if t.label == "Summary"][0].input("Maybe a redesign.").run()
+assert any("Maybe a redesign." in m.value for m in at.tabs[0].markdown), "the Notes tab must show the edit"
+'''
+
+[[tasks]]
+id = "T0211-11"
+title = "Edit each item in one place and accept repeated texts"
+complexity = "M"
+objective = "When the model lists the same sentence as a question and as an undecided proposal, two identical fields appear and the page stops with an error."
+behaviour = "render_editor works when the same text appears in several lists. Every field has its own label, and each item is edited in one place only: Summary, 'Decisions (one per line)', 'Open questions (one per line)' and the numbered Task, Owner and Deadline fields."
+hint = "Two Streamlit fields with the same label and value raise a duplicate element error. If render_editor has loops that draw extra fields for single questions, quotes or undecided proposals (labels such as Question 1, Quote 1 or Not Decided 1), remove those loops; the text areas with one item per line already cover them. Keep every other field, key, button and download as it is."
+files = ["meeting_notes/ui_edit.py", "tests/test_app_repeated_texts.py"]
+test = "tests/test_app_repeated_texts.py"
+needs = ["T0202-05", "T0202-06", "T0202-08"]
+check = '''
+import re
+import os
+from streamlit.testing.v1 import AppTest
+from meeting_notes.models import MeetingNotes
+os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
+at = AppTest.from_file(os.path.abspath("app.py"))
+same = {"text": "Redesign the website", "quote": "Maybe we should redesign the website."}
+item = {"task": "Redesign the website", "quote": same["quote"]}
+at.session_state["transcript"] = "Alex: Maybe we should redesign the website."
+at.session_state["notes"] = MeetingNotes(summary="Redesign the website", decisions=[same, same], open_questions=[same, same], not_decided=[same, same], action_items=[item, item])
+at.run(timeout=60)
+assert not (errors := [e.message for e in at.exception]), errors
+labels = [w.label for w in [*at.text_area, *at.text_input] if w.label not in ("Transcript", "Meeting transcript")]
+assert len(labels) == len(set(labels)), labels
+extra = [l for l in labels if not re.fullmatch(r"Summary|Meeting title|(Decisions|Open questions) \(one per line\)|(Task|Owner|Deadline) \d+", l)]
+assert not extra, extra
+assert "Task 2" in labels and "Decisions (one per line)" in labels
+'''
+
+[[tasks]]
+id = "T0211-12"
+title = "Offer Undo, Reset and Move only when they can do something"
+complexity = "M"
+objective = "Buttons that do nothing make people doubt the app, and a deleted or added item has to count as an edit so that a new generation cannot silently overwrite it."
+behaviour = "In render_editor 'Undo delete' appears only after a deletion, 'Reset to generated notes' only when the notes differ from st.session_state['generated_notes'], and 'Move action item n down' not for the last item. Saving a field, adding, deleting, moving and undoing set st.session_state['edited'] = True; a reset sets it to False."
+hint = "Write st.session_state['edited'] = True on the line before every existing st.session_state['notes'] = ... except in the reset. Undo: if st.session_state.get('last_deleted') and st.button('Undo delete'): restore the item in a copied list, remove last_deleted, st.rerun(). Reset: generated = st.session_state.get('generated_notes'); if generated is not None and generated != st.session_state['notes'] and st.button('Reset to generated notes'): store generated.model_copy(deep=True), set edited to False, st.rerun(). Down: draw the button only if i < len(notes.action_items) - 1. Keep all other fields, keys and downloads. If the Undo delete, Reset to generated notes or Move button is missing, add it as described: deleting stores (index, item) in st.session_state['last_deleted']."
+files = ["meeting_notes/ui_edit.py", "tests/test_app_useful_buttons.py"]
+test = "tests/test_app_useful_buttons.py"
+needs = ["T0211-11", "T0203-07", "T0203-08"]
+check = '''
+import os
+from streamlit.testing.v1 import AppTest
+from meeting_notes.models import MeetingNotes
+os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
+at = AppTest.from_file(os.path.abspath("app.py"))
+notes = MeetingNotes(summary="Draft.", action_items=[{"task": "a"}, {"task": "b"}])
+at.session_state["transcript"] = "Alex: hi"
+at.session_state["notes"] = notes
+at.session_state["generated_notes"] = notes.model_copy(deep=True)
+at.run(timeout=60)
+names = lambda: [b.label for b in at.button]
+press = lambda label: [b for b in at.button if b.label == label][0].click().run()
+tasks = lambda: [a.task for a in at.session_state["notes"].action_items]
+idle = [n for n in names() if n in ("Undo delete", "Reset to generated notes", "Move action item 2 down")]
+assert not idle, idle
+press("Delete action item 1")
+assert at.session_state["edited"] is True, "a deletion is an edit"
+assert "Undo delete" in names() and "Reset to generated notes" in names(), names()
+press("Undo delete")
+assert tasks() == ["a", "b"] and "Undo delete" not in names()
+at.session_state["edited"] = False
+press("Add action item")
+assert at.session_state["edited"] is True, "an added item is an edit"
+press("Reset to generated notes")
+assert tasks() == ["a", "b"] and not at.session_state["edited"] and "Reset to generated notes" not in names()
+assert not (errors := [e.message for e in at.exception]), errors
+'''
+
+[[tasks]]
+id = "T0211-13"
+title = "Explain what to do when no model is installed"
+complexity = "M"
+objective = "A new user has Ollama but no model yet. The app must say which command to run instead of offering a model that does not exist."
+behaviour = "When Ollama answers but lists no models, render_sidebar shows st.sidebar.warning(no_models_message()). Without models, also when Ollama is not running, the 'Ollama model' select box is empty and the returned model is None; no made-up model name is offered."
+hint = "from meeting_notes.model_choice import choose_model, no_models_message (add no_models_message there if it is missing: a sentence containing 'ollama pull gemma4:e4b'). In render_sidebar: in the except branch keep the warning and set models = None; after it: if models == []: st.sidebar.warning(no_models_message()). If models: the select box as now. Otherwise: st.sidebar.selectbox('Ollama model', [], index=None, placeholder='No model available') and use None as the model. Keep the timeout field and the returned dictionary."
+files = ["meeting_notes/ui_sidebar.py", "meeting_notes/model_choice.py", "tests/test_sidebar_no_models.py"]
+test = "tests/test_sidebar_no_models.py"
+needs = ["T0123-09", "T0207-06"]
+check = '''
+from streamlit.testing.v1 import AppTest
+def empty():
+    import streamlit as st
+    from meeting_notes.ui_sidebar import render_sidebar
+    class Client:
+        def list_models(self):
+            return []
+    st.session_state["settings"] = render_sidebar(Client())
+def offline():
+    import streamlit as st
+    from meeting_notes.ollama_client import OllamaUnavailable
+    from meeting_notes.ui_sidebar import render_sidebar
+    class Client:
+        def list_models(self):
+            raise OllamaUnavailable("not running")
+    st.session_state["settings"] = render_sidebar(Client())
+for page, words in ((empty, "ollama pull gemma4:e4b"), (offline, "Start Ollama")):
+    at = AppTest.from_function(page).run(timeout=60)
+    assert not (errors := [e.message for e in at.exception]), errors
+    shown = [w.value for w in at.sidebar.warning]
+    assert len(shown) == 1 and words in shown[0], shown
+    offered = [o for s in at.sidebar.selectbox for o in s.options]
+    assert offered == [] and at.session_state["settings"]["model"] is None, offered
+'''
+
+[[tasks]]
+id = "T0211-14"
+title = "Write every error as a full sentence with a next step"
+complexity = "S"
+objective = "'Start Ollama' or 'Try again' on its own does not tell people what went wrong."
+behaviour = "friendly_error in meeting_notes/errors.py says what happened and what to do next in complete sentences for every kind of error. A GenerationError keeps its own message, so a transcript that is too long is reported as too long."
+hint = "One sentence for what happened, one for the next step, for example for a timeout: 'The model did not answer in time. Set a longer timeout in the sidebar or choose a smaller model.' Write the other messages in the same style and keep these words: Start Ollama; longer timeout and smaller model; Try again; the message of ModelNotFound with its ollama pull command; Something went wrong: <error>. For GenerationError: text = str(exc); add ' Try again or choose another model.' unless 'Try again' is already in text. Keep the order of the isinstance checks and the installed parameter if there is one."
+files = ["meeting_notes/errors.py", "tests/test_errors_sentences.py"]
+test = "tests/test_errors_sentences.py"
+needs = ["T0207-04"]
+context = ["meeting_notes/ollama_client.py"]
+check = '''
+from meeting_notes.errors import friendly_error
+from meeting_notes.ollama_client import OllamaUnavailable, ModelNotFound, OllamaTimeout
+from meeting_notes.pipeline import GenerationError
+cases = [(OllamaUnavailable("down"), "Start Ollama"), (OllamaTimeout("slow"), "longer timeout"), (OllamaTimeout("slow"), "smaller model"),
+         (GenerationError("The answer was not valid."), "Try again"), (GenerationError("This transcript is too long to process on this computer."), "too long"),
+         (ModelNotFound("Model tiny is not installed. Run: ollama pull tiny"), "ollama pull tiny"), (RuntimeError("boom"), "Something went wrong")]
+for exc, words in cases:
+    text = friendly_error(exc)
+    assert words in text, (words, text)
+    assert len(text.split()) >= 8 and text[0].isupper(), f"not a full sentence with a next step: {text}"
+'''
+
+[[tasks]]
+id = "T0211-16"
+title = "Introduce the app and name the browser tab"
+complexity = "S"
+objective = "The first line should tell a visitor what the app makes, and the browser tab should carry the app's name."
+behaviour = "app.py sets the browser tab title 'Meeting Notes AI' with st.set_page_config as its first Streamlit call. The caption under the title says in full sentences that the app turns a transcript into a summary, decisions, action items and open questions, and that it runs on your computer."
+hint = "Directly after the imports write st.set_page_config(page_title='Meeting Notes AI'), then st.title(...), then one st.caption(...) that replaces the old caption. Write real sentences, without '...'. Keep everything else in app.py."
+files = ["app.py", "tests/test_app_intro.py"]
+test = "tests/test_app_intro.py"
+needs = ["T0120-07"]
+check = '''
+import os, re
+from streamlit.testing.v1 import AppTest
+src = open("app.py", encoding="utf-8").read()
+assert re.search(r"set_page_config\(\s*page_title\s*=\s*['\"]Meeting Notes AI['\"]", src), "name the browser tab with st.set_page_config(page_title=...)"
+os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
+at = AppTest.from_file(os.path.abspath("app.py")).run(timeout=60)
+assert not (errors := [e.message for e in at.exception]), errors
+intro = at.caption[0].value
+for words in ("summary", "decisions", "action items", "open questions", "your computer"):
+    assert words in intro.lower(), (words, intro)
+assert "..." not in intro and intro.rstrip().endswith("."), intro
 '''
 
 [[tasks]]
@@ -52,15 +235,25 @@ id = "T0211-03"
 title = "Explain what is happening while notes are generated"
 complexity = "S"
 objective = "On a laptop CPU generation takes a while. Naming the model and, for long meetings, the part being processed reassures people."
-behaviour = "progress_message(model, done=None, total=None) in meeting_notes/render.py returns the texts in the check; app.py uses it for the spinner text."
-hint = "if done is None: return f'Generating notes with {model}. This can take a minute on a laptop.'; else f'Generating notes with {model}: part {done} of {total}.'."
+behaviour = "progress_message(model, done=None, total=None) in meeting_notes/render.py returns the texts in the check. app.py uses it as the spinner text and shows a progress bar, with the same function for its text, only for meetings that are processed in parts."
+hint = "In render.py: if done is None: return f'Generating notes with {model}. This can take a minute on a laptop.'; otherwise f'Generating notes with {model}: part {done} of {total}.'. In app.py, where generate_notes is called: st.spinner(progress_message(model)); replace bar = st.progress(0.0) by area = st.empty(), and let on_progress(done, total) call area.progress(done / total, text=progress_message(model, done, total)) only if total > 1. A short meeting then leaves no empty bar behind. Keep everything else in app.py."
 files = ["meeting_notes/render.py", "app.py", "tests/test_render_progress_message.py"]
 test = "tests/test_render_progress_message.py"
 needs = ["T0124-08"]
 check = '''
+import os
+from streamlit.testing.v1 import AppTest
 from meeting_notes.render import progress_message
 assert progress_message("gemma4:e4b") == "Generating notes with gemma4:e4b. This can take a minute on a laptop."
 assert progress_message("gemma4:e4b", 2, 3) == "Generating notes with gemma4:e4b: part 2 of 3."
+assert "progress_message(" in open("app.py", encoding="utf-8").read(), "use progress_message in app.py"
+os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
+at = AppTest.from_file(os.path.abspath("app.py"))
+at.session_state["transcript"] = "Priya: I'll check the pricing page by Friday."
+at.run(timeout=60)
+[b for b in at.button if b.label == "Generate notes"][0].click().run(timeout=60)
+assert not (errors := [e.message for e in at.exception]), errors
+assert at.session_state["notes"].action_items and len(at.get("progress")) == 0, "a short meeting leaves no progress bar"
 '''
 
 [[tasks]]
@@ -69,8 +262,8 @@ title = "Submit a pasted transcript with the keyboard"
 complexity = "M"
 objective = "Keyboard users should be able to paste and press Ctrl+Enter. A form makes 'Use this transcript' the submit action."
 behaviour = "The Paste option in meeting_notes/ui_input.py sits inside st.form with st.form_submit_button('Use this transcript'), keeping validation and messages."
-hint = "with st.form('paste_form'): text = st.text_area('Meeting transcript', ...); submitted = st.form_submit_button('Use this transcript'); handle submitted after the with block."
-files = ["meeting_notes/ui_input.py", "tests/test_app_paste_form.py"]
+hint = "In render_input, for the Paste choice: with st.form('paste_form'): text = st.text_area('Meeting transcript'); submitted = st.form_submit_button('Use this transcript'). After the with block: if submitted: the existing validation, success and error messages. Inside a form no st.button is allowed. Keep the other choices and the return value of render_input as they are. A form sends its fields only when it is submitted: in AppTest type with .input(...) and click the button next, without .run() in between. Change tests/test_app_paste.py in the same way."
+files = ["meeting_notes/ui_input.py", "tests/test_app_paste.py", "tests/test_app_paste_form.py"]
 test = "tests/test_app_paste_form.py"
 needs = ["T0121-06"]
 check = '''
@@ -79,7 +272,7 @@ from streamlit.testing.v1 import AppTest
 at = AppTest.from_file(os.path.abspath("app.py")).run(timeout=60)
 [r for r in at.radio if r.label == "Transcript source"][0].set_value("Paste").run()
 assert len(at.get("form")) >= 1
-[t for t in at.text_area if t.label == "Meeting transcript"][0].input("Alex: hi there\nPriya: hello").run()
+[t for t in at.text_area if t.label == "Meeting transcript"][0].input("Alex: hi there\nPriya: hello")
 [b for b in at.button if b.label == "Use this transcript"][0].click().run()
 assert not (errors := [e.message for e in at.exception]), errors
 assert at.session_state["transcript"].startswith("Alex: hi there")
@@ -116,7 +309,7 @@ title = "Show how many items each section holds"
 complexity = "S"
 objective = "A count under each heading ('2 action items') lets people scan the result and notice empty sections."
 behaviour = "count_label(n, singular, plural) in meeting_notes/render.py and a caption with the count under the Decisions, Action items and Open questions headings in render_results."
-hint = "f'{n} {singular if n == 1 else plural}'; st.caption(count_label(len(notes.action_items), 'action item', 'action items')) after the subheader."
+hint = "f'{n} {singular if n == 1 else plural}'; st.caption(count_label(len(notes.action_items), 'action item', 'action items')) after the subheader. An older test may expect no captions at all; let it check only that no quote is shown."
 files = ["meeting_notes/render.py", "meeting_notes/ui_results.py", "tests/test_ui_counts.py"]
 test = "tests/test_ui_counts.py"
 needs = ["T0124-07"]
@@ -171,6 +364,80 @@ assert helps["Decisions"] == SECTION_HELP["Decisions"] and helps["Open questions
 '''
 
 [[tasks]]
+id = "T0211-17"
+title = "Show who said each quote"
+complexity = "M"
+objective = "Knowing who said a sentence lets people check an item without searching the transcript."
+behaviour = "When render_results gets a transcript, the caption of each quote ends with ' — <speaker>' if quote_speaker(quote, transcript) finds one. Without a transcript, or for a quote that is not found, only the quote is shown."
+hint = "In meeting_notes/ui_results.py import quote_speaker from meeting_notes.quotes and add a helper: def quote_caption(quote, transcript): speaker = quote_speaker(quote, transcript) if transcript else None; return the existing caption text of the quote, plus f' — {speaker}' when speaker is set. Use it in the three places that show a quote with st.caption. Keep everything else."
+files = ["meeting_notes/ui_results.py", "tests/test_ui_quote_speaker.py"]
+test = "tests/test_ui_quote_speaker.py"
+needs = ["T0124-07", "T0125-08", "T0130-05"]
+context = ["meeting_notes/quotes.py"]
+check = '''
+from streamlit.testing.v1 import AppTest
+def page():
+    from meeting_notes.models import MeetingNotes
+    from meeting_notes.ui_results import render_results
+    transcript = "Alex: We agreed to launch on Tuesday.\nPriya: I'll check the pricing page by Friday.\nSam: Who owns the budget?"
+    render_results(MeetingNotes(decisions=[{"text": "Launch on Tuesday", "quote": "We agreed to launch on Tuesday."}],
+                                action_items=[{"task": "Check the pricing page", "owner": "Priya", "quote": "I'll check the pricing page by Friday."},
+                                              {"task": "Book a room", "owner": "Sam", "quote": "I will book a room."}],
+                                open_questions=[{"text": "Who owns the budget?", "quote": "Who owns the budget?"}]), transcript=transcript)
+at = AppTest.from_function(page).run(timeout=60)
+assert not (errors := [e.message for e in at.exception]), errors
+captions = [c.value for c in at.caption]
+for quote, speaker in (("We agreed to launch on Tuesday.", "Alex"), ("I'll check the pricing page by Friday.", "Priya"), ("Who owns the budget?", "Sam")):
+    assert any(quote in c and c.endswith("— " + speaker) for c in captions), (quote, captions)
+assert any("I will book a room." in c and "—" not in c for c in captions), captions
+'''
+
+[[tasks]]
+id = "T0211-15"
+title = "Give slower computers five minutes per answer"
+complexity = "S"
+objective = "On a laptop without a graphics card a local model can need more than two minutes. A first try that stops too early looks like a broken app."
+behaviour = "The 'Timeout (seconds)' field in render_sidebar starts at 300 instead of 120; the limits stay 10 and 900."
+hint = "Change only value=120 to value=300 in st.sidebar.number_input in meeting_notes/ui_sidebar.py. In tests/test_app_model_sidebar.py change the expected default from 120 to 300 and nothing else. Keep every other line of both files."
+files = ["meeting_notes/ui_sidebar.py", "tests/test_app_model_sidebar.py", "tests/test_sidebar_default_timeout.py"]
+test = "tests/test_sidebar_default_timeout.py"
+needs = ["T0123-09"]
+check = '''
+import os
+from streamlit.testing.v1 import AppTest
+os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
+at = AppTest.from_file(os.path.abspath("app.py")).run(timeout=60)
+assert not (errors := [e.message for e in at.exception]), errors
+field = [n for n in at.sidebar.number_input if n.label == "Timeout (seconds)"][0]
+assert (field.value, field.min, field.max) == (300, 10, 900), (field.value, field.min, field.max)
+'''
+
+[[tasks]]
+id = "T0211-01"
+title = "Give every input a help text"
+complexity = "M"
+objective = "Short help next to each field helps first-time users and screen-reader users, who hear it with the label."
+behaviour = "Every text area, text input, select box, radio, number input and date input in app.py and the meeting_notes/ui_*.py modules has a non-empty help= text."
+hint = "Add help='...' to each widget call; one short sentence each."
+files = ["app.py", "meeting_notes/ui_input.py", "meeting_notes/ui_sidebar.py", "meeting_notes/ui_edit.py", "tests/test_app_help_texts.py"]
+test = "tests/test_app_help_texts.py"
+needs = ["T0202-04", "T0123-09", "T0121-06"]
+check = '''
+import os
+from streamlit.testing.v1 import AppTest
+from meeting_notes.models import MeetingNotes
+os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
+at = AppTest.from_file(os.path.abspath("app.py"))
+at.session_state["transcript"] = "Priya: I'll check the pricing page by Friday."
+at.session_state["notes"] = MeetingNotes(action_items=[{"task": "a"}])
+at.run(timeout=60)
+widgets = list(at.text_area) + list(at.text_input) + list(at.selectbox) + list(at.radio) + list(at.number_input) + list(at.date_input)
+assert len(widgets) >= 6
+missing = [w.label for w in widgets if not (w.help or "").strip()]
+assert not missing, missing
+'''
+
+[[tasks]]
 id = "T0211-R1"
 reserve = true
 title = "Explain how the app works in the sidebar"
@@ -206,4 +473,31 @@ from meeting_notes.ui_sidebar import help_links
 md = help_links()
 for page in ("user-guide.md", "troubleshooting.md", "privacy.md"):
     assert f"https://github.com/Venil-Chand/meeting-notes-ai/blob/main/docs/{page}" in md
+'''
+
+[[tasks]]
+id = "T0211-R3"
+title = "Say how long the generation took"
+complexity = "M"
+reserve = true
+objective = "After waiting, people want to know which model answered and how long it took, so they can choose a faster one next time."
+behaviour = "After a successful generation app.py stores 'Generated with <model> in <duration>.' in st.session_state['generation_info'] and shows it as a caption above the notes, also after later reruns."
+hint = "import time and format_duration from meeting_notes.render; add format_duration(seconds) there only if it is missing: '4.3 s' under a minute, 'M min S s' otherwise. Before the generate_notes call: started = time.monotonic(); after it succeeds: st.session_state['generation_info'] = f\"Generated with {model} in {format_duration(time.monotonic() - started)}.\" using the model variable passed to generate_notes. Where the notes are shown: if st.session_state.get('generation_info'): st.caption(st.session_state['generation_info']). Keep everything else."
+files = ["app.py", "meeting_notes/render.py", "tests/test_app_generation_info.py"]
+test = "tests/test_app_generation_info.py"
+needs = ["T0211-10"]
+check = '''
+import os
+from streamlit.testing.v1 import AppTest
+os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
+at = AppTest.from_file(os.path.abspath("app.py"))
+at.session_state["transcript"] = "Priya: I'll check the pricing page by Friday."
+at.run(timeout=60)
+assert not [c for c in at.caption if c.value.startswith("Generated with")]
+[b for b in at.button if b.label == "Generate notes"][0].click().run(timeout=60)
+assert not (errors := [e.message for e in at.exception]), errors
+for _ in range(2):
+    info = [c.value for c in at.caption if c.value.startswith("Generated with fake-model in ")]
+    assert len(info) == 1 and info[0].endswith("s."), [c.value for c in at.caption]
+    at.run(timeout=60)
 '''

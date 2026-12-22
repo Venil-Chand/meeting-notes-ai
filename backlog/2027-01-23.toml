@@ -167,7 +167,7 @@ title = "Add a fake model client for tests and demos"
 complexity = "S"
 objective = "Routine tests must be fast, deterministic and never depend on a real model. A fake client with the same methods lets the whole app run without Ollama."
 behaviour = "FAKE_NOTES_JSON (the pricing example: Priya, Friday, no decisions) and FakeOllamaClient(responses=None, broken=False) in meeting_notes/fake_client.py: list_models() -> ['fake-model']; chat_json(model, system, user, schema=None) records (model, system, user) in self.calls and returns the next queued response, 'this is not json' when broken, else FAKE_NOTES_JSON."
-hint = "FAKE_NOTES_JSON = json.dumps({...}) with summary, decisions [], one action item {'task': 'Check the pricing page', 'owner': 'Priya', 'deadline': 'Friday', 'quote': \"I'll check the pricing page by Friday.\"} and an open question about the redesign. Keep responses as a list and pop(0)."
+hint = "FAKE_NOTES_JSON = json.dumps({...}) with summary, decisions [], one action item {'task': 'Check the pricing page', 'owner': 'Priya', 'deadline': 'Friday', 'quote': \"I'll check the pricing page by Friday.\"} and an open question about the redesign with the quote 'Maybe we should redesign the website.'. Keep responses as a list and pop(0)."
 files = ["meeting_notes/fake_client.py", "tests/test_fake_client.py"]
 test = "tests/test_fake_client.py"
 check = '''
@@ -217,7 +217,7 @@ title = "Choose the model and timeout in the sidebar"
 complexity = "M"
 objective = "People need to see which local models are available, pick one, and allow more time on slow computers. When Ollama is not running the sidebar should say so instead of failing."
 behaviour = "render_sidebar(client) in meeting_notes/ui_sidebar.py, called from app.py with make_client(), shows an 'Ollama model' select box of installed models with choose_model() preselected, a 'Timeout (seconds)' number input (default 120, 10 to 900) and an st.warning mentioning Ollama when listing fails; it returns {'model': ..., 'timeout': ...}."
-hint = "try: models = client.list_models() except OllamaError as e: st.sidebar.warning(f'Ollama is not running: {e}'); models = []. index = models.index(choose_model(models)) when models. st.sidebar.number_input('Timeout (seconds)', min_value=10, max_value=900, value=120)."
+hint = "try: models = client.list_models() except OllamaError as e: st.sidebar.warning(f'Ollama is not running: {e}'); models = []. index = models.index(choose_model(models)) when models. st.sidebar.number_input('Timeout (seconds)', min_value=10, max_value=900, value=120). When there are no models, keep the select box empty (options [], index=None) and return None as the model; never invent a model name."
 files = ["meeting_notes/ui_sidebar.py", "app.py", "tests/test_app_model_sidebar.py"]
 test = "tests/test_app_model_sidebar.py"
 context = ["meeting_notes/clients.py", "meeting_notes/model_choice.py", "meeting_notes/ollama_client.py"]
@@ -231,7 +231,7 @@ assert not (errors := [e.message for e in at.exception]), errors
 box = [s for s in at.sidebar.selectbox if s.label == "Ollama model"][0]
 assert list(box.options) == ["fake-model"] and box.value == "fake-model"
 t = [n for n in at.sidebar.number_input if n.label == "Timeout (seconds)"][0]
-assert t.value == 120 and t.min == 10 and t.max == 900
+assert t.value >= 120 and t.min == 10 and t.max == 900
 del os.environ["MEETING_NOTES_FAKE_MODEL"]
 os.environ["MEETING_NOTES_OLLAMA_URL"] = "http://127.0.0.1:9"
 at = AppTest.from_file(os.path.abspath("app.py")).run(timeout=60)

@@ -7,7 +7,7 @@ title = "Run the evaluation against a real local model"
 complexity = "M"
 objective = "The evaluation must run on real inference, not only fakes. This integration test runs every case with the OLLAMA_MODEL model, prints the table, and requires the core pricing example to come out right."
 behaviour = "tests/test_integration_eval.py marked @pytest.mark.ollama runs run_eval with OllamaClient(timeout=900) on all cases, prints summary_table, and asserts for the pricing case: owner and deadline correct and no false decisions."
-hint = "pytestmark = pytest.mark.ollama; skip when OLLAMA_MODEL is unset; print(summary_table(results)) so it appears with -s."
+hint = "pytestmark = pytest.mark.ollama; skip when OLLAMA_MODEL is unset. results = run_eval(OllamaClient(timeout=900), os.environ['OLLAMA_MODEL'], load_cases()); print(summary_table(results)) so the table appears with -s; score = next(r['score'] for r in results if r['name'] == 'pricing'); then assert score['owner_correct'] == 1 and score['deadline_correct'] == 1 and score['false_decisions'] == 0, score. Assert nothing about the other cases: they are information."
 files = ["tests/test_integration_eval.py"]
 test = "tests/test_integration_eval.py"
 context = ["evaluation/run_eval.py", "evaluation/scoring.py", "meeting_notes/ollama_client.py"]
@@ -44,8 +44,8 @@ id = "T0210-03"
 title = "Move deadlines out of task text on every generation"
 complexity = "S"
 objective = "The fix only helps if the pipeline applies it to items whose deadline is missing."
-behaviour = "clean_notes applies split_deadline to action items whose deadline is 'Not specified'."
-hint = "If clean_notes does not exist yet, add it (returning notes) and call it at the end of generate_notes; then for each item with deadline 'Not specified': task, d = split_deadline(item.task); if d: item.task, item.deadline = task, d."
+behaviour = "clean_notes takes a deadline at the end of the task text out of the text: it becomes the deadline when that is 'Not specified', and is only removed from the text when the item already has the same deadline."
+hint = "As the last step before return in clean_notes: for item in notes.action_items: task, found = split_deadline(item.task); if found and (item.deadline == 'Not specified' or item.deadline.lower() == found.lower()): item.task = task; item.deadline = found if item.deadline == 'Not specified' else item.deadline. Import split_deadline from meeting_notes.deadlines at the top. Keep every other step in its order. An older pipeline test may still expect a task text such as 'Check the pricing page by Friday'; change that expectation to the text without the deadline."
 files = ["meeting_notes/pipeline.py", "tests/test_pipeline_split_deadline.py"]
 test = "tests/test_pipeline_split_deadline.py"
 context = ["meeting_notes/deadlines.py"]
@@ -53,8 +53,14 @@ needs = ["T0210-02", "T0124-03"]
 check = '''
 from meeting_notes.pipeline import clean_notes
 from meeting_notes.models import MeetingNotes
-n = MeetingNotes(action_items=[{"task": "Check the pricing page by Friday", "owner": "Priya", "quote": "I'll check the pricing page by Friday."}])
-assert [(a.task, a.deadline) for a in clean_notes(n, "Priya: I'll check the pricing page by Friday.").action_items] == [("Check the pricing page", "Friday")]
+def cleaned(item, transcript):
+    return [(a.task, a.deadline) for a in clean_notes(MeetingNotes(action_items=[item]), transcript).action_items]
+assert cleaned({"task": "Check the pricing page by Friday", "owner": "Priya", "quote": "I'll check the pricing page by Friday."},
+               "Priya: I'll check the pricing page by Friday.") == [("Check the pricing page", "Friday")]
+assert cleaned({"task": "Send the slides by next Monday", "owner": "Sam", "deadline": "next Monday", "quote": "I'll send the slides by next Monday."},
+               "Sam: I'll send the slides by next Monday.") == [("Send the slides", "next Monday")]
+assert cleaned({"task": "Print the plan by Friday", "owner": "Sam", "deadline": "Thursday", "quote": "I'll print the plan by Thursday."},
+               "Sam: I'll print the plan by Thursday.")[0][1] == "Thursday"
 '''
 
 [[tasks]]
@@ -79,7 +85,7 @@ title = "Clean task text on every generation"
 complexity = "S"
 objective = "Owner prefixes in tasks should never reach the notes."
 behaviour = "clean_notes applies clean_task_text(item.task, item.owner) to every action item."
-hint = "If clean_notes does not exist yet, add it (returning notes) and call it at the end of generate_notes; add the loop after owners are cleaned."
+hint = "As the last step before return in clean_notes: for item in notes.action_items: item.task = clean_task_text(item.task, item.owner). Import clean_task_text from meeting_notes.owners at the top. Keep every other step in its order."
 files = ["meeting_notes/pipeline.py", "tests/test_pipeline_task_text.py"]
 test = "tests/test_pipeline_task_text.py"
 context = ["meeting_notes/owners.py"]
@@ -114,7 +120,7 @@ title = "Move questions listed as decisions to open questions"
 complexity = "S"
 objective = "A 'decision' that ends with a question mark was never decided."
 behaviour = "clean_notes moves decisions whose text ends with '?' to open_questions, keeping their quote."
-hint = "If clean_notes does not exist yet, add it (returning notes) and call it at the end of generate_notes; questions = [d for d in decisions if d.text.rstrip().endswith('?')]."
+hint = "Do this before the decisions are filtered: directly before the line kept, removed = filter_decisions(notes.decisions) add: questions = [d for d in notes.decisions if d.text.rstrip().endswith('?')]; notes.decisions = [d for d in notes.decisions if d not in questions]; notes.open_questions = notes.open_questions + [OpenQuestion(text=d.text, quote=d.quote) for d in questions]. Later is too late: filter_decisions would turn the text into 'Undecided: ...'. Import OpenQuestion from meeting_notes.models. Keep everything else."
 files = ["meeting_notes/pipeline.py", "tests/test_pipeline_question_decisions.py"]
 test = "tests/test_pipeline_question_decisions.py"
 needs = ["T0124-03", "T0122-05"]
@@ -164,7 +170,7 @@ title = "Drop placeholder action items"
 complexity = "S"
 objective = "Models sometimes output an action item like 'N/A' when there are none."
 behaviour = "clean_notes removes action items whose task is N/A, None, -, TBD, nothing or no action items (case-insensitive)."
-hint = "PLACEHOLDERS = {'n/a', 'none', '-', 'tbd', 'nothing', 'no action items'}; keep items whose task.strip().lower() is not in it."
+hint = "PLACEHOLDERS = {'n/a', 'none', '-', 'tbd', 'nothing', 'no action items'} at module level. Before the first step that uses the action items in clean_notes: notes.action_items = [a for a in notes.action_items if a.task.strip().lower() not in PLACEHOLDERS]. Keep everything else."
 files = ["meeting_notes/pipeline.py", "tests/test_pipeline_placeholders.py"]
 test = "tests/test_pipeline_placeholders.py"
 needs = ["T0124-03"]
@@ -182,7 +188,7 @@ title = "Shorten long generated summaries"
 complexity = "S"
 objective = "When the model ignores the length rule, trimming to five sentences keeps the summary readable."
 behaviour = "clean_notes keeps only the first five sentences of the summary."
-hint = "sentences = re.split(r'(?<=[.!?])\\s+', notes.summary.strip()); ' '.join(sentences[:5])."
+hint = "Before return in clean_notes: notes.summary = limit_sentences(notes.summary, 5), imported from meeting_notes.summary_checks, if that function exists; otherwise sentences = re.split(r'(?<=[.!?])\\s+', notes.summary.strip()) and notes.summary = ' '.join(sentences[:5])."
 files = ["meeting_notes/pipeline.py", "tests/test_pipeline_summary_length.py"]
 test = "tests/test_pipeline_summary_length.py"
 needs = ["T0124-03"]
@@ -190,4 +196,48 @@ check = '''
 from meeting_notes.pipeline import clean_notes
 from meeting_notes.models import MeetingNotes
 assert clean_notes(MeetingNotes(summary="One. Two. Three. Four. Five. Six. Seven."), "").summary == "One. Two. Three. Four. Five."
+'''
+
+[[tasks]]
+id = "T0210-10"
+title = "Make sure a correct answer survives the cleaning rules"
+complexity = "M"
+objective = "The cleaning rules exist to fix wrong answers. They must leave a correct answer as it is, otherwise every added rule can make the notes worse."
+behaviour = "tests/test_pipeline_keeps_good_answers.py passes a correct model answer for a realistic fictional meeting through generate_notes with FakeOllamaClient and asserts that the decisions, the action items (task, owner, deadline) and the open questions come out unchanged."
+hint = "Use the meeting and the answer of the acceptance check, or a similar fictional one. FakeOllamaClient(responses=[json.dumps(answer)]). Compare lists of texts and (task, owner, deadline) tuples, so a failure shows what was lost or added."
+files = ["tests/test_pipeline_keeps_good_answers.py"]
+test = "tests/test_pipeline_keeps_good_answers.py"
+needs = ["T0126-11", "T0127-09", "T0128-09", "T0131-10", "T0210-03", "T0210-05", "T0210-07", "T0208-09"]
+context = ["meeting_notes/fake_client.py"]
+check = '''
+import json, subprocess, sys
+from meeting_notes.fake_client import FakeOllamaClient
+from meeting_notes.pipeline import generate_notes
+transcript = """Omar: Quick stand-up. Lena, how is the login page?
+Lena: Nearly done. I'll finish the error messages today.
+Omar: Jon, what about the database move?
+Jon: We could do it on Saturday night, so users are not affected.
+Omar: Right, Saturday night it is. Can you write the rollback plan?
+Jon: Yes, I'll do that by Friday.
+Lena: Someone should update the help page too.
+Omar: True. What about the old server, do we keep it?
+Jon: I don't know yet. It depends on the hosting costs.
+Omar: We agreed to stop the weekly status email, right?
+Lena: Yes, everyone was fine with that."""
+answer = {"summary": "The team planned the database move.",
+          "decisions": [{"text": "Move the database on Saturday night", "quote": "Right, Saturday night it is."},
+                        {"text": "Stop the weekly status email", "quote": "We agreed to stop the weekly status email, right?"}],
+          "action_items": [{"task": "Finish the error messages on the login page", "owner": "Lena", "deadline": "today", "quote": "I'll finish the error messages today."},
+                           {"task": "Write the rollback plan", "owner": "Jon", "deadline": "Friday", "quote": "Yes, I'll do that by Friday."},
+                           {"task": "Update the help page", "owner": "Unassigned", "deadline": "Not specified", "quote": "Someone should update the help page too."}],
+          "open_questions": [{"text": "Do we keep the old server?", "quote": "What about the old server, do we keep it?"}]}
+n = generate_notes(transcript, FakeOllamaClient(responses=[json.dumps(answer)]), "fake-model")
+assert [d.text for d in n.decisions] == [d["text"] for d in answer["decisions"]], n.decisions
+assert [(a.task, a.owner, a.deadline) for a in n.action_items] == [(a["task"], a["owner"], a["deadline"]) for a in answer["action_items"]], n.action_items
+assert len(n.warnings) == 1 and "Move the database on Saturday night" in n.warnings[0], n.warnings
+assert [q.text for q in n.open_questions] == ["Do we keep the old server?"], n.open_questions
+src = open("tests/test_pipeline_keeps_good_answers.py", encoding="utf-8").read()
+assert "generate_notes" in src and src.count("assert") >= 3
+p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_pipeline_keeps_good_answers.py"], capture_output=True, text=True)
+assert p.returncode == 0 and " passed" in p.stdout, p.stdout[-2500:]
 '''

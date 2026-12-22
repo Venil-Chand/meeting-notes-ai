@@ -242,3 +242,50 @@ for text in ("We didn't decide on the budget.", "No decision on the venue yet.",
     assert classify_statement(text) == "deferred", text
 assert classify_statement("We agreed to launch on Tuesday.") == "decision"
 '''
+
+[[tasks]]
+id = "T0126-10"
+title = "Keep a confirmed decision that mentions a later date"
+complexity = "S"
+objective = "'We agreed to launch next week' is a decision with a date, not a postponed decision. Treating it as postponed hides real decisions."
+behaviour = "classify_statement(text) in meeting_notes/decisions.py returns 'decision' for a confirmed decision that mentions next week, after or later, and still returns 'deferred' when the deciding itself is postponed (decide, revisit, park it, come back to)."
+hint = "Change only classify_statement. After the is_rejection line and before the is_deferral line add: low = text.lower(); postponed = re.search(r\"\\b(decide|decision|revisit|park it|come back to)\\b|\\b(not|no|never|haven't|hasn't|didn't)\\b.{0,12}\\b(decided|agreed)\\b\", low); if is_confirmed_decision(text) and not is_suggestion(text) and not postponed: return 'decision'. The second part keeps 'not decided' and 'haven't agreed' postponed, while 'agreed not to' stays a decision. Keep all other functions."
+files = ["meeting_notes/decisions.py", "tests/test_decisions_dates.py"]
+test = "tests/test_decisions_dates.py"
+needs = ["T0126-05"]
+check = '''
+from meeting_notes.decisions import classify_statement
+for t in ("We agreed to launch next week.", "We decided to move the launch until after the holidays.", "Approved: the new prices start next month."):
+    assert classify_statement(t) == "decision", (t, classify_statement(t))
+for t in ("Let's decide about the redesign after that.", "We agreed to decide about the budget next week.", "We'll revisit pricing next week."):
+    assert classify_statement(t) == "deferred", (t, classify_statement(t))
+assert classify_statement("We decided against moving the launch to next week.") == "rejected"
+'''
+
+[[tasks]]
+id = "T0126-11"
+title = "Keep decisions with an unclear quote and ask the user to check them"
+complexity = "M"
+objective = "People confirm decisions in many ways ('Right, Saturday night it is'). Dropping every unfamiliar wording loses real decisions; keeping it with a note lets the user judge."
+behaviour = "filter_decisions keeps a decision whose quote is classed as 'other', unless the quote is empty, a question, or a personal commitment or request (I'll, I will, I can, can you, could you, please). clean_notes adds the warning 'Please check this decision, its quote does not clearly confirm it: <text>' for each decision kept this way."
+hint = "In meeting_notes/decisions.py add is_unclear(d): True when the quote is not empty, classify_statement(quote) is 'other', the quote does not end with '?' and its lower-cased text contains none of: i'll, i will, i can, can you, could you, please. In filter_decisions keep d when classify_statement(d.quote or d.text) is 'decision' or is_unclear(d) is True; everything else goes to removed as now. In clean_notes in meeting_notes/pipeline.py, directly after notes.decisions = kept, add one warning per kept decision for which is_unclear is True: notes.warnings = notes.warnings + [...]. Import is_unclear there. Keep every other line of both files."
+files = ["meeting_notes/decisions.py", "meeting_notes/pipeline.py", "tests/test_decisions_unclear.py"]
+test = "tests/test_decisions_unclear.py"
+needs = ["T0126-08", "T0126-10"]
+context = ["meeting_notes/models.py"]
+check = '''
+from meeting_notes.pipeline import clean_notes
+from meeting_notes.models import MeetingNotes
+t = ("Jon: We could move the database on Saturday night.\nOmar: Right, Saturday night it is.\nAlex: Maybe we should redesign the website.\n"
+     "Priya: I'll check the pricing page by Friday.")
+n = MeetingNotes(decisions=[{"text": "Move the database on Saturday night", "quote": "Right, Saturday night it is."},
+                            {"text": "Redesign the website", "quote": "Maybe we should redesign the website."},
+                            {"text": "Check the pricing page", "quote": "I'll check the pricing page by Friday."},
+                            {"text": "Keep the current price", "quote": ""}])
+out = clean_notes(n, t)
+assert [d.text for d in out.decisions] == ["Move the database on Saturday night"], [d.text for d in out.decisions]
+assert [d.text for d in out.not_decided] == ["Redesign the website", "Check the pricing page", "Keep the current price"]
+assert "Please check this decision, its quote does not clearly confirm it: Move the database on Saturday night" in out.warnings, out.warnings
+agreed = clean_notes(MeetingNotes(decisions=[{"text": "Launch on Tuesday", "quote": "We agreed to launch on Tuesday."}]), "Alex: We agreed to launch on Tuesday.")
+assert [d.text for d in agreed.decisions] == ["Launch on Tuesday"] and not agreed.warnings, agreed.warnings
+'''

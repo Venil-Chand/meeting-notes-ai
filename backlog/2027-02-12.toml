@@ -9,7 +9,7 @@ title = "Test the paste, generate, edit and Markdown journey"
 complexity = "M"
 objective = "The main journey must work as one flow: paste a meeting, generate, correct the summary, and download Markdown containing the correction."
 behaviour = "tests/test_journey_paste.py uses AppTest with MEETING_NOTES_FAKE_MODEL=1: pastes the pricing transcript, uses it, generates, edits the summary, then checks notes_to_markdown of the session notes contains the edited summary and Priya's action item."
-hint = "Use monkeypatch.setenv for the fake model. Find widgets by label as the app tests do."
+hint = "Use monkeypatch.setenv for the fake model. Find widgets by label as the app tests do. The paste field is inside a form: type with .input(text) and then click 'Use this transcript' and .run(); do not call .run() between the two. Then press 'Generate notes'. Find each widget by its label after every .run()."
 files = ["tests/test_journey_paste.py"]
 test = "tests/test_journey_paste.py"
 context = ["app.py", "meeting_notes/ui_input.py", "meeting_notes/ui_edit.py", "meeting_notes/export_md.py"]

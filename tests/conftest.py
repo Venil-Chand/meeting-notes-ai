@@ -1,6 +1,8 @@
 """Environment isolation: every test starts from the real environment plus what its own file sets on import, so
-a test that switches to another fake model or Ollama address cannot affect the next one."""
+a test that switches to another fake model or Ollama address cannot affect the next one. Only tests marked
+`ollama` can reach the real model server: any other test would be slow and give a different result each time."""
 import os
+import socket
 
 import pytest
 
@@ -28,3 +30,17 @@ def isolated_environment(request):
     os.environ.update(_set_on_import.get(request.path, {}))
     yield
     _restore(before)
+
+
+@pytest.fixture(autouse=True)
+def no_real_model(request, monkeypatch):
+    if request.node.get_closest_marker("ollama"):
+        return
+    connect = socket.socket.connect
+
+    def guarded(self, address):
+        if isinstance(address, tuple) and address[1] == 11434:
+            raise ConnectionRefusedError("tests may not call the real Ollama server: set MEETING_NOTES_FAKE_MODEL=1")
+        return connect(self, address)
+
+    monkeypatch.setattr(socket.socket, "connect", guarded)

@@ -128,7 +128,7 @@ title = "Show summary warnings under the summary"
 complexity = "M"
 objective = "Warnings only help if people see them next to the text they question, before sharing the summary."
 behaviour = "render_results(notes, transcript='') in meeting_notes/ui_results.py shows each summary_warnings(...) message with st.warning under the summary when a transcript is given; app.py passes the session transcript."
-hint = "Add the transcript parameter with a default so existing calls keep working. Call summary_warnings only when transcript and notes.summary are not empty."
+hint = "Add the transcript parameter with a default so existing calls keep working. Call summary_warnings only when transcript and notes.summary are not empty. In app.py change the call to render_results(st.session_state['notes'], st.session_state.get('transcript') or ''), otherwise the warnings never appear in the app."
 files = ["meeting_notes/ui_results.py", "app.py", "tests/test_ui_summary_warnings.py"]
 test = "tests/test_ui_summary_warnings.py"
 context = ["meeting_notes/summary_checks.py"]
@@ -149,6 +149,15 @@ def plain():
     render_results(MeetingNotes(summary="Short."))
 at = AppTest.from_function(plain).run(timeout=60)
 assert not [e.message for e in at.exception] and not [w.value for w in at.warning]
+import os
+from meeting_notes.models import MeetingNotes
+os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
+app = AppTest.from_file(os.path.abspath("app.py"))
+app.session_state["transcript"] = 'Alex: "Maybe we should redesign the website."'
+app.session_state["notes"] = MeetingNotes(summary="The team decided to redesign the website.")
+app.run(timeout=60)
+assert not (errors := [e.message for e in app.exception]), errors
+assert any("certain" in w.value.lower() for w in app.warning), "app.py must pass the transcript to render_results"
 '''
 
 [[tasks]]

@@ -210,3 +210,26 @@ t = "Sam: Yes.\nPriya: I'll book the room today."
 n = MeetingNotes(action_items=[{"task": "Agree", "owner": "Sam", "quote": "Yes."}, {"task": "Book the room", "owner": "Priya", "quote": "I'll book the room today."}])
 assert verify_evidence(n, t).warnings == ["Quote too short to support action item: Agree"]
 '''
+
+[[tasks]]
+id = "T0130-09"
+title = "Correct nearly exact quotes before checking them"
+complexity = "M"
+objective = "Models often copy a sentence with one small difference. Replacing it with the transcript's own words keeps a real decision that the evidence check would otherwise remove."
+behaviour = "use_exact_quotes(notes, transcript) in meeting_notes/quotes.py returns a copy in which every quote of a decision, action item or open question that is not found in the transcript is replaced by repair_quote(quote, transcript) when that returns a sentence. clean_notes in meeting_notes/pipeline.py calls it first, before any other rule."
+hint = "Keep repair_quote in meeting_notes/quotes.py if it is there; otherwise add it: split every turn into sentences, compare normalize_for_match(quote) with normalize_for_match(sentence) using difflib.SequenceMatcher(None, a, b).ratio(), and return the best sentence with a ratio of at least 0.9, else None. use_exact_quotes works on notes.model_copy(deep=True): for every item in decisions, action_items and open_questions that has a quote which quote_in_transcript does not find, set item.quote to the repaired sentence if there is one. In clean_notes the call notes = use_exact_quotes(notes, transcript) replaces the first line that copies the notes. Keep everything else in both files."
+files = ["meeting_notes/quotes.py", "meeting_notes/pipeline.py", "tests/test_quotes_exact.py"]
+test = "tests/test_quotes_exact.py"
+needs = ["T0130-08"]
+check = '''
+import json
+from meeting_notes.pipeline import generate_notes
+from meeting_notes.fake_client import FakeOllamaClient
+t = "Alex: We agreed to launch the new website on Tuesday.\nPriya: I will check the pricing page by Friday."
+answer = json.dumps({"summary": "Launch.", "decisions": [{"text": "Launch the new website on Tuesday", "quote": "We agreed to launch the new web site on Tuesday"}],
+                     "action_items": [{"task": "Check the pricing page", "owner": "Priya", "deadline": "Friday", "quote": "I'll check the pricing page by Friday."}]})
+n = generate_notes(t, FakeOllamaClient(responses=[answer]), "fake-model")
+assert [d.quote for d in n.decisions] == ["We agreed to launch the new website on Tuesday."], (n.decisions, n.warnings)
+assert [a.quote for a in n.action_items] == ["I will check the pricing page by Friday."], n.action_items
+assert n.warnings == [], n.warnings
+'''

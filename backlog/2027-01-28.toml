@@ -210,3 +210,22 @@ from meeting_notes.models import MeetingNotes
 n = MeetingNotes(action_items=[{"task": "a", "owner": "Priya"}, {"task": "b"}, {"task": "c", "owner": "Priya"}])
 assert list(owner_counts(n).items()) == [("Priya", 2), ("Unassigned", 1)]
 '''
+
+[[tasks]]
+id = "T0128-09"
+title = "Leave a task for 'someone' without an owner"
+complexity = "S"
+objective = "'Someone should update the help page' names nobody. Giving the task to the person who said it invents an owner."
+behaviour = "owner_from_quote in meeting_notes/owners.py returns the speaker only when the quote is a first-person commitment (starts with I'll, I will, I can, I'm going to or let me, also after a short word such as Sure, or Then); for any other quote an Unassigned owner stays 'Unassigned'."
+hint = "In owner_from_quote, directly after the check for vague owners, add: first_person = re.match(r\"^\\W*(?:(?:sure|yes|ok|okay|then|and|so|actually|fine|great)\\W+)?(?:i'll|i will|i can|i'm going to|let me)\\b\", quote.strip().lower()); if not first_person: return 'Unassigned'. Import re at the top if it is missing. Keep everything else."
+files = ["meeting_notes/owners.py", "tests/test_owners_someone.py"]
+test = "tests/test_owners_someone.py"
+needs = ["T0128-05", "T0128-06"]
+check = '''
+from meeting_notes.owners import clean_owners
+from meeting_notes.models import MeetingNotes
+t = "Zoe: Someone should update the help page too.\nNora: We need to book a room.\nBen: I'll fix the printer.\nAna: Then I'll publish the page on Thursday."
+n = MeetingNotes(action_items=[{"task": "Update the help page", "quote": "Someone should update the help page too."}, {"task": "Book a room", "quote": "We need to book a room."},
+                               {"task": "Fix the printer", "quote": "I'll fix the printer."}, {"task": "Publish the page", "quote": "Then I'll publish the page on Thursday."}])
+assert [a.owner for a in clean_owners(n, t).action_items] == ["Unassigned", "Unassigned", "Ben", "Ana"]
+'''

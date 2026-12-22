@@ -6,3 +6,7 @@ address = "127.0.0.1"
 [browser]
 # Do not send usage statistics to Streamlit.
 gatherUsageStats = false
+
+[client]
+# Hide the developer menu entries such as Deploy; people using the app do not need them.
+toolbarMode = "viewer"

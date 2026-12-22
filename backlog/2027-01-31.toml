@@ -200,3 +200,47 @@ for q in ("Any updates?", "Shall we wrap up?", "Anything else?", "Is that everyt
     assert is_small_talk(q), q
 assert not is_small_talk("Who signs the contract?")
 '''
+
+[[tasks]]
+id = "T0131-09"
+title = "Let only a direct reply answer a question with yes or no"
+complexity = "M"
+objective = "A 'Yes' later in the meeting usually answers another question, and 'Not sure yet' is no answer at all. Counting them hides questions that are still open."
+behaviour = "answered_later in meeting_notes/questions.py: a yes/no answer counts only in the first turn by another person after the question and is compared as a whole first word (yes, no, yeah, yep, nope, sure, definitely, correct, right, exactly). A reply that contains not sure, don't know, no idea, let me check, come back to, next week or next meeting never answers the question. The rule with a key word plus agreed, decided, let's go with, we will or we'll still applies to every later turn."
+hint = "Keep the code that finds the question and its asker. Replace only the loop over the later turns: take the texts of the later turns by other people, in order. Skip a text that contains one of the unsure phrases. For the very first of these texts only: compare its first word, found with re.match(r'[a-z]+', text.strip().lower()), with the set of answer words; a match means answered. startswith is wrong here, because 'not sure' starts with 'no'. For every text: keep the existing rule with a key word of the question plus agreed, decided, let's go with, we will or we'll. Count the texts with enumerate so that skipping an unsure first reply does not make the second reply the first one."
+files = ["meeting_notes/questions.py", "tests/test_questions_direct_reply.py"]
+test = "tests/test_questions_direct_reply.py"
+needs = ["T0131-04"]
+check = '''
+from meeting_notes.questions import answered_later
+t = ("Leo: Who is going to update the price list?\nMia: Good question.\nMia: We dropped the status email, right?\nTom: Yes, everyone was fine with that.\n"
+     "Ana: Should we invite the sales team?\nMia: Not sure yet.\nAna: The report stays online only, correct?\nTom: Correct, no printed report.")
+assert not answered_later("Who is going to update the price list?", t), "the later Yes answers another question"
+assert answered_later("We dropped the status email, right?", t)
+assert not answered_later("Should we invite the sales team?", t), "'Not sure' is not 'no'"
+assert answered_later("The report stays online only, correct?", t)
+u = "Ana: Can we afford new laptops?\nTom: I don't know, we'll look at the laptops budget next week."
+assert not answered_later("Can we afford new laptops?", u)
+'''
+
+[[tasks]]
+id = "T0131-10"
+title = "List each open question only once"
+complexity = "M"
+objective = "The model words a question its own way and the rules add the original sentence, so the same question appears twice."
+behaviour = "reconcile_questions in meeting_notes/questions.py adds a question found in the transcript only when no kept question has the same text or quote (one contains the other, ignoring case, spaces and final punctuation), it has at least three words, and nobody really replied to it: no turn by another person follows, or the first such turn contains not sure, don't know, no idea, good question, good point, let me check, come back to, next week or next meeting."
+hint = "Steps: (1) Helper that normalises a text: lower case, single spaces, without final punctuation and double quotes. (2) Helper _has_reply(question, transcript): use split_turns, find the turn that contains the question (ignore case), take the first later turn by another speaker; return False when there is none or when its lower-cased text contains one of the listed phrases (a tuple OPEN_REPLIES), otherwise True. (3) In reconcile_questions, for each item from open_questions_in(transcript): compare its normalised quote with the normalised quote and text of every question already kept or added; skip it when one contains the other, when it has fewer than three words, or when it ends with '?' and _has_reply is True. Otherwise append it. Keep the rest of the function."
+files = ["meeting_notes/questions.py", "tests/test_questions_once.py"]
+test = "tests/test_questions_once.py"
+needs = ["T0131-07", "T0131-09"]
+context = ["meeting_notes/models.py"]
+check = '''
+from meeting_notes.questions import reconcile_questions
+from meeting_notes.models import MeetingNotes
+t = ("Omar: What about the old server, do we keep it?\nJon: I don't know yet.\nAna: One more thing, should we invite the sales team?\nMia: Not sure yet.\n"
+     "Alex: Monday still?\nOmar: How is the login page?\nLena: Nearly done, two messages are missing.\nSam: Who owns the budget review?")
+n = MeetingNotes(open_questions=[{"text": "Do we keep the old server?", "quote": "What about the old server, do we keep it?"},
+                                 {"text": "Should the sales team be invited?", "quote": "should we invite the sales team?"}])
+out = [q.text for q in reconcile_questions(n, t).open_questions]
+assert out == ["Do we keep the old server?", "Should the sales team be invited?", "Who owns the budget review?"], out
+'''
