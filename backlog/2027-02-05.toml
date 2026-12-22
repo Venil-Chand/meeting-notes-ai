@@ -27,7 +27,7 @@ title = "Stop CSV cells from running as spreadsheet formulas"
 complexity = "S"
 objective = "A cell starting with =, +, -, @, a tab or a carriage return can run as a formula in a spreadsheet (CSV injection). An apostrophe keeps it as text."
 behaviour = "action_items_to_csv prefixes \"'\" to any cell starting with = + - @ tab or carriage return."
-hint = "def safe(v): return \"'\" + v if v[:1] in ('=', '+', '-', '@', '\\t', '\\r') else v. Apply to every cell."
+hint = "Keep the file as it is, including the header row and io.StringIO(), and make two changes only. Add def safe(v): return \"'\" + v if v[:1] in ('=', '+', '-', '@', '\\t', '\\r') else v. Then change the line that writes each item from w.writerow(row) to w.writerow([safe(v) for v in row])."
 files = ["meeting_notes/export_csv.py", "tests/test_export_csv_injection.py"]
 test = "tests/test_export_csv_injection.py"
 needs = ["T0205-01"]
@@ -35,7 +35,7 @@ check = '''
 import csv, io
 from meeting_notes.export_csv import action_items_to_csv
 from meeting_notes.models import ActionItem
-rows = list(csv.reader(io.StringIO(action_items_to_csv([ActionItem(task="=SUM(A1:A9)", owner="+Priya", deadline="-1 day", quote="@alex"), ActionItem(task="\tTabbed")]))))
+rows = list(csv.reader(io.StringIO(action_items_to_csv([ActionItem(task="=SUM(A1:A9)", owner="+Priya", deadline="-1 day", quote="@alex"), ActionItem.model_construct(task="\tTabbed", owner="Sam", deadline="Friday", quote="")]))))
 assert rows[1] == ["'=SUM(A1:A9)", "'+Priya", "'-1 day", "'@alex"] and rows[2][0] == "'\tTabbed"
 '''
 

@@ -80,7 +80,7 @@ title = "Keep multi-line text readable in Markdown"
 complexity = "S"
 objective = "Edited summaries can have paragraphs and long quotes span lines. Continuation lines must stay inside their item or quote block."
 behaviour = "notes_to_markdown keeps summary line breaks, indents continuation lines of list items by two spaces, and prefixes every quote line with '  > '."
-hint = "item text: first line after '- ', other lines with '  ' + line; quote: '\\n'.join('  > ' + l for l in quote.splitlines())."
+hint = "Keep the summary, headings and every escape_md(...) call exactly as they are. Add one helper that never escapes: def add_item(lines, text, quote): first, *rest = text.splitlines(); lines.append('- ' + first); lines.extend('  ' + l for l in rest); lines.extend('  > ' + l for l in quote.splitlines()). In the decision, action item and open question loops, replace the lines that append the bullet and its quote with one add_item(lines, text, quote) call, passing the same strings those lines use now without their '- ' and '  > ' prefixes. Do not append empty strings inside an item."
 files = ["meeting_notes/export_md.py", "tests/test_export_md_multiline.py"]
 test = "tests/test_export_md_multiline.py"
 needs = ["T0204-01"]
@@ -142,7 +142,7 @@ title = "Add a meeting title and date to the export"
 complexity = "M"
 objective = "Exported notes need context: which meeting and when."
 behaviour = "notes_to_markdown(notes, title, day=None) writes '_Date: 4 February 2027_' under the title when day is given; render_editor shows a 'Meeting title' text input (default 'Meeting notes') and a 'Meeting date' date input used for the download."
-hint = "f'_Date: {day.day} {day:%B %Y}_' after the title line and a blank line. st.date_input('Meeting date', datetime.date.today())."
+hint = "day must be the third parameter: def notes_to_markdown(notes, title='Meeting notes', day=None, ...); if another optional parameter such as model is already there, keep it after day and pass it by name in every call. Keep the title line and the empty string after it as they are; directly after that empty string add: if day is not None: lines += [f'_Date: {day.day} {day:%B %Y}_', '']. st.date_input('Meeting date', datetime.date.today())."
 files = ["meeting_notes/export_md.py", "meeting_notes/ui_edit.py", "tests/test_export_md_title_date.py"]
 test = "tests/test_export_md_title_date.py"
 needs = ["T0204-07"]
