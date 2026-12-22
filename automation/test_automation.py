@@ -185,6 +185,16 @@ def test_develop_keeps_the_check_as_the_test_when_the_models_test_contradicts_it
     assert "acceptance check is kept as its regression test" in body and "kept as the test, fails on the old code" in body
 
 
+def test_develop_says_when_a_file_comes_back_unchanged(repo, monkeypatch):
+    old = "def double(x):\n    return x\n"
+    make_commit(repo, "meeting_notes/calc.py", old, "old", author=("O", "o@x"), committer=("O", "o@x"))
+    prompts, answers = [], iter([GOOD.replace("def double(x):\n    return 2 * x\n", old), GOOD])
+    monkeypatch.setattr(agent, "chat", lambda model, prompt, attempt=1: (prompts.append(prompt), (next(answers), {}))[1])
+    stats = {"model": "fake", "attempts": 0, "model_seconds": 0.0, "eval_seconds": 0.0, "prompt_tokens": 0, "output_tokens": 0, "log": []}
+    assert agent.develop(TASK, "fake", stats)[0] == "done" and stats["attempts"] == 2, stats["log"]
+    assert "You returned meeting_notes/calc.py without any change" in prompts[1] and "without any change" not in prompts[0]
+
+
 def test_develop_names_the_earlier_feature_a_change_broke(repo, monkeypatch):
     make_commit(repo, "tests/test_old_double.py", "from meeting_notes.calc import double\n\ndef test_old():\n    assert double(1) == 2\n",
                 "old test", author=("O", "o@x"), committer=("O", "o@x"))

@@ -422,6 +422,10 @@ def develop(task, model, stats):
         if stray:
             problem += f"\n(Ignored files you may not write: {', '.join(stray)})"
         failure = summarize(problem)
+        copied = [p for p, c in files.items() if before.get(p) and c.strip() == before[p].strip()]
+        if copied:  # small models often repeat a long file and forget the change
+            failure += (f"\nYou returned {', '.join(copied)} without any change, so the behaviour is still missing. "
+                        "Write the file again with the new code in the function the approach names.")
         if files and all(previous.get(p) == c for p, c in files.items()):
             failure += "\nYour last answer repeated the previous code exactly, so it failed the same way. Take a different approach."
         if newly_writable:  # keep the instruction about old tests, which summarize() would drop
