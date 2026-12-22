@@ -579,6 +579,7 @@ def cmd_readme(a):
             ext = external_links(docs)
             lines.append("External links not reachable (not blocking): " + (", ".join(ext) or "none") + ".")
     summary("\n".join(lines))
+    print("\n".join(lines))  # in the log too, so the result can be checked through the API
     readme_problems = [p for p in problems if p.startswith("README.md:")]
     if readme_problems:
         sys.exit("The README has broken links, so it must not be published: " + "; ".join(readme_problems))

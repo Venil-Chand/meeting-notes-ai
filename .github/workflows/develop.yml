@@ -291,7 +291,7 @@ jobs:
           fi
           if [ "$MODE" != schedule ]; then
             { echo "<details><summary>README changes that would be published</summary>"; echo; echo '```diff'
-              git diff -- README.md | head -n 400; echo '```'; echo "</details>"; } >> "$GITHUB_STEP_SUMMARY"
+              git diff -- README.md | head -n 400; echo '```'; echo "</details>"; } | tee -a "$GITHUB_STEP_SUMMARY"
             echo "Rehearsal: report and README changes shown above only; nothing pushed, no tag or release created."; exit 0
           fi
           if [ "$readme" = true ] && ! git diff --quiet -- README.md; then
