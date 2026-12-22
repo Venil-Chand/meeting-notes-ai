@@ -85,7 +85,7 @@ Version 1.0.0 is released only when `meeting_notes/__init__.py` says so; otherwi
 
 1. The acceptance check must fail before any change; a task whose check already passes gets no commit, and tasks that depend on it can go ahead.
 2. The model receives the task, the signatures of the existing code, the files it may write and their dependencies' behaviour, and replies with complete files.
-3. The acceptance check must pass, the new test must fail on the old code and pass on the new code, and the full suite must pass.
+3. The acceptance check must pass, the new test must fail on the old code and pass on the new code, and the full suite must pass. A check or test also fails whenever the app page shows an error, and only tests marked `ollama` can reach a real model server.
 4. On failure the model gets a short summary of the problem (the failing line, the app's own error and where it happened, and targeted hints) and tries again, up to four times; two times for checks that call a real model.
 5. A retry may update at most two older tests when the task deliberately changes behaviour they checked. The original acceptance checks of the tasks that wrote those tests are rerun and must still pass, and the commit message names the updated tests.
 6. If the implementation passes its acceptance check but the model's own test keeps contradicting the specification, the acceptance check itself is kept as the regression test. It must still fail on the old code, and the commit message says so.
