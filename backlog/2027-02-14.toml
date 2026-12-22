@@ -152,13 +152,15 @@ reserve = true
 title = "Describe how to report a problem"
 complexity = "S"
 objective = "Users who hit a problem should know what to include and never to include real transcripts."
-behaviour = "docs/reporting-problems.md explains what to include, how to run 'python -m meeting_notes.selfcheck', and warns not to paste real meeting content."
-hint = "Three short sections: what to include, how to collect it, what never to include."
-files = ["docs/reporting-problems.md", "tests/test_docs_reporting.py"]
+behaviour = "docs/reporting-problems.md explains what to include, how to run 'python -m meeting_notes.selfcheck', and warns not to paste real meeting content; docs/index.md links the new page."
+hint = "Three short sections: what to include, how to collect it, what never to include. Add one line for the page to docs/index.md in the same style as its other lines and keep all of them."
+needs = ["T0214-03"]
+files = ["docs/reporting-problems.md", "docs/index.md", "tests/test_docs_reporting.py"]
 test = "tests/test_docs_reporting.py"
 check = '''
 text = open("docs/reporting-problems.md", encoding="utf-8").read()
 assert "python -m meeting_notes.selfcheck" in text and "real" in text.lower() and "transcript" in text.lower()
+assert "reporting-problems.md" in open("docs/index.md", encoding="utf-8").read()
 '''
 
 [[tasks]]

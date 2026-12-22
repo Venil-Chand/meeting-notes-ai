@@ -248,16 +248,18 @@ id = "T0126-10"
 title = "Keep a confirmed decision that mentions a later date"
 complexity = "S"
 objective = "'We agreed to launch next week' is a decision with a date, not a postponed decision. Treating it as postponed hides real decisions."
-behaviour = "classify_statement(text) in meeting_notes/decisions.py returns 'decision' for a confirmed decision that mentions next week, after or later, and still returns 'deferred' when the deciding itself is postponed (decide, revisit, park it, come back to)."
-hint = "Change only classify_statement. After the is_rejection line and before the is_deferral line add: low = text.lower(); postponed = re.search(r\"\\b(decide|decision|revisit|park it|come back to)\\b|\\b(not|no|never|haven't|hasn't|didn't)\\b.{0,12}\\b(decided|agreed)\\b\", low); if is_confirmed_decision(text) and not is_suggestion(text) and not postponed: return 'decision'. The second part keeps 'not decided' and 'haven't agreed' postponed, while 'agreed not to' stays a decision. Keep all other functions."
+behaviour = "classify_statement(text) in meeting_notes/decisions.py returns 'decision' for a confirmed decision that mentions next week, after or later. It returns 'deferred' when the deciding itself is postponed (decide, revisit, park it, come back to) and when the sentence says that nothing was decided or agreed (not decided, never agreed, nothing was agreed, no decision)."
+hint = "Change only classify_statement. After the is_rejection line and before the is_deferral line add three steps. 1: low = text.lower(). 2: when re.search(r\"\\b(not|no|nothing|never|haven't|hasn't|didn't)(\\s+\\w+)?\\s+(decide|decided|decision|agree|agreed)\\b\", low) finds something, return 'deferred'. 3: when is_confirmed_decision(text) is True, is_suggestion(text) is False and re.search(r'\\b(decide|revisit|park it|come back to)\\b', low) finds nothing, return 'decision'. Keep the lines below and all other functions as they are."
 files = ["meeting_notes/decisions.py", "tests/test_decisions_dates.py"]
 test = "tests/test_decisions_dates.py"
 needs = ["T0126-05"]
 check = '''
 from meeting_notes.decisions import classify_statement
-for t in ("We agreed to launch next week.", "We decided to move the launch until after the holidays.", "Approved: the new prices start next month."):
+for t in ("We agreed to launch next week.", "We decided to move the launch until after the holidays.", "Approved: the new prices start next month.",
+          "We agreed not to print the report.", "No, we agreed on Monday."):
     assert classify_statement(t) == "decision", (t, classify_statement(t))
-for t in ("Let's decide about the redesign after that.", "We agreed to decide about the budget next week.", "We'll revisit pricing next week."):
+for t in ("Let's decide about the redesign after that.", "We agreed to decide about the budget next week.", "We'll revisit pricing next week.",
+          "We haven't agreed on the budget yet.", "We have not decided about the venue.", "Nothing was agreed about the colour.", "We never agreed on a date."):
     assert classify_statement(t) == "deferred", (t, classify_statement(t))
 assert classify_statement("We decided against moving the launch to next week.") == "rejected"
 '''
@@ -268,7 +270,7 @@ title = "Keep decisions with an unclear quote and ask the user to check them"
 complexity = "M"
 objective = "People confirm decisions in many ways ('Right, Saturday night it is'). Dropping every unfamiliar wording loses real decisions; keeping it with a note lets the user judge."
 behaviour = "filter_decisions keeps a decision whose quote is classed as 'other', unless the quote is empty, a question, or a personal commitment or request (I'll, I will, I can, can you, could you, please). clean_notes adds the warning 'Please check this decision, its quote does not clearly confirm it: <text>' for each decision kept this way."
-hint = "In meeting_notes/decisions.py add is_unclear(d): True when the quote is not empty, classify_statement(quote) is 'other', the quote does not end with '?' and its lower-cased text contains none of: i'll, i will, i can, can you, could you, please. In filter_decisions keep d when classify_statement(d.quote or d.text) is 'decision' or is_unclear(d) is True; everything else goes to removed as now. In clean_notes in meeting_notes/pipeline.py, directly after notes.decisions = kept, add one warning per kept decision for which is_unclear is True: notes.warnings = notes.warnings + [...]. Import is_unclear there. Keep every other line of both files."
+hint = "In meeting_notes/decisions.py add is_unclear(d) with these steps: quote = d.quote.strip(); an empty quote gives False (never fall back to d.text here, so a decision without a quote is still removed); a quote ending with '?' gives False; a lower-cased quote containing i'll, i will, i can, can you, could you or please gives False; otherwise the result is classify_statement(quote) == 'other'. In filter_decisions keep d when its statement is 'decision' as now or when is_unclear(d) is True; pass the decision d itself, not its text. Everything else goes to removed as now. In clean_notes in meeting_notes/pipeline.py, directly after notes.decisions = kept, add one warning per kept decision for which is_unclear(d) is True: notes.warnings = notes.warnings + [...]. Import is_unclear there. Keep every other line of both files."
 files = ["meeting_notes/decisions.py", "meeting_notes/pipeline.py", "tests/test_decisions_unclear.py"]
 test = "tests/test_decisions_unclear.py"
 needs = ["T0126-08", "T0126-10"]

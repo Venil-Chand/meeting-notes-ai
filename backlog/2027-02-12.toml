@@ -28,7 +28,7 @@ title = "Test the upload journey through to CSV"
 complexity = "M"
 objective = "Windows-style files (CRLF) must flow through validation and generation into a correct CSV."
 behaviour = "tests/test_journey_upload.py: read_upload of CRLF UTF-8 bytes, store it as the transcript in an AppTest session, generate with the fake model, then check action_items_to_csv of the session notes contains Priya and Friday."
-hint = "A tiny class with getvalue() stands in for the uploaded file."
+hint = "A tiny class with getvalue() stands in for the uploaded file. Set at.session_state['transcript'] before the first at.run(timeout=60), press the button labelled 'Generate notes', then read at.session_state['notes'].action_items."
 files = ["tests/test_journey_upload.py"]
 test = "tests/test_journey_upload.py"
 context = ["meeting_notes/ui_input.py", "meeting_notes/export_csv.py"]
@@ -47,7 +47,7 @@ title = "Test every fictional sample end to end"
 complexity = "M"
 objective = "Every sample offered must work: choose it, use it, generate, and see results without an error."
 behaviour = "tests/test_journey_samples.py loops over sample_names() with AppTest and the fake model, asserting no exception and stored notes for each sample."
-hint = "Use a fresh AppTest per sample; select it in the 'Sample transcript' box, press 'Use this sample', then 'Generate notes'."
+hint = "Use a fresh AppTest per sample; select it in the 'Sample transcript' box, press 'Use this sample', then 'Generate notes'. First set the 'Transcript source' radio to 'Try a sample' if the 'Sample transcript' box is not shown. Find every widget again by its label after each .run(timeout=60)."
 files = ["tests/test_journey_samples.py"]
 test = "tests/test_journey_samples.py"
 context = ["meeting_notes/samples.py", "meeting_notes/ui_input.py"]
@@ -66,7 +66,7 @@ title = "Test recovering from a failed generation"
 complexity = "M"
 objective = "A failure followed by a retry must end in good notes with the error gone."
 behaviour = "tests/test_journey_recovery.py: with MEETING_NOTES_FAKE_MODEL=broken generate and see the error, then switch to '1', press 'Try again' and assert notes exist and no error remains."
-hint = "Change the environment variable between runs of the same AppTest."
+hint = "Change the environment variable between runs of the same AppTest. monkeypatch.setenv works for this. Read messages from at.error and find buttons by their label after every .run(timeout=60)."
 files = ["tests/test_journey_recovery.py"]
 test = "tests/test_journey_recovery.py"
 context = ["app.py"]
@@ -85,7 +85,7 @@ title = "Test adding, editing and deleting before export"
 complexity = "M"
 objective = "The CSV must reflect exactly the items left after adding one, editing it and deleting another."
 behaviour = "tests/test_journey_edit_export.py: from generated notes, add an item, set its task and owner, delete the first item, and assert the CSV rows match the remaining items."
-hint = "Read the CSV with csv.reader(io.StringIO(...))."
+hint = "Read the CSV with csv.reader(io.StringIO(...)). Labels: buttons 'Add action item' and 'Delete action item 1'; fields 'Task 2' and 'Owner 2' for the added item. After every .run(timeout=60) find the widget again by its label. Compare the CSV with at.session_state['notes'].action_items."
 files = ["tests/test_journey_edit_export.py"]
 test = "tests/test_journey_edit_export.py"
 context = ["meeting_notes/ui_edit.py", "meeting_notes/export_csv.py"]
@@ -104,7 +104,7 @@ title = "Test non-English names and emoji end to end"
 complexity = "M"
 objective = "Names like María and Zoë and emoji must survive input, editing and both exports unchanged."
 behaviour = "tests/test_journey_unicode.py: a fictional transcript with accented names and an emoji, edited owner 'María', and assertions that the Markdown and the CSV bytes decoded as utf-8-sig contain the exact characters."
-hint = "Write the test file as UTF-8; compare with the exact strings."
+hint = "Write the test file as UTF-8; compare with the exact strings. Set at.session_state['transcript'], press 'Generate notes', then change the field labelled 'Owner 1'. Use monkeypatch.setenv('MEETING_NOTES_FAKE_MODEL', '1')."
 files = ["tests/test_journey_unicode.py"]
 test = "tests/test_journey_unicode.py"
 context = ["meeting_notes/export_md.py", "meeting_notes/export_csv.py"]
@@ -123,7 +123,7 @@ title = "Test the exact contents of both downloads"
 complexity = "M"
 objective = "Download buttons are only useful if the files are right."
 behaviour = "tests/test_journey_downloads.py compares markdown_download and action_items_to_csv output for fixed edited notes with complete expected strings."
-hint = "Build MeetingNotes directly; write the expected strings in full."
+hint = "Build MeetingNotes directly; write the expected strings in full. The expected strings must match the export code shown to you exactly, including blank lines, the line endings of the csv module (\\r\\n) and escaping. Use simple texts without special characters."
 files = ["tests/test_journey_downloads.py"]
 test = "tests/test_journey_downloads.py"
 context = ["meeting_notes/export_md.py", "meeting_notes/export_csv.py"]

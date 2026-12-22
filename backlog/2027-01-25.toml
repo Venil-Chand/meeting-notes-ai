@@ -231,3 +231,23 @@ for c in cases:
     low = c["transcript"].lower()
     assert all(k.lower() in low for f in c["facts"] for k in f), c["name"]
 '''
+
+[[tasks]]
+id = "T0125-09"
+title = "Warn only about words that are really names"
+complexity = "S"
+objective = "A sentence starting with 'Meeting' or 'Whether' made the app warn that these 'names' are not in the transcript. False warnings teach people to ignore the real ones."
+behaviour = "unknown_names(summary, transcript) in meeting_notes/summary_checks.py ignores a capitalised word at the start of a sentence, unless the next words show that it is a person: will, agreed, said, asked, suggested, offered, promised, confirmed or proposed, or 'and' plus another capitalised word. Group words such as Everyone, Participants or Discussion are never names. Capitalised words inside a sentence are checked as before."
+hint = "Loop with for m in re.finditer(r'\\b[A-Z][a-z]+\\b', summary). before = summary[:m.start()].rstrip(); the word starts a sentence when before is empty or ends with one of . ! ? : or a line break (test summary[:m.start()].endswith('\\n')). For such a word, skip it when its lower-case form is in GROUP_WORDS (everyone, everybody, nobody, someone, they, we, it, participants, attendees, members, all, both, others, team, group, meeting, discussion) or when re.match(r'\\s+(?:(?:will|agreed|said|asked|suggested|offered|promised|confirmed|proposed)\\b|and [A-Z])', summary[m.end():]) finds nothing. Then keep the existing comparison with the words of the transcript, the order and the check for repeats."
+files = ["meeting_notes/summary_checks.py", "tests/test_summary_real_names.py"]
+test = "tests/test_summary_real_names.py"
+needs = ["T0125-02", "T0125-06"]
+check = '''
+from meeting_notes.summary_checks import unknown_names, summary_warnings
+t = "Alex: Maybe we should redesign the website.\nPriya: I'll check the pricing page by Friday."
+assert unknown_names("Meeting notes for a pricing discussion. Whether to redesign the website is still open.", t) == []
+assert unknown_names("Everyone agreed to wait. Participants will meet again.", t) == []
+assert unknown_names("Helena will check the pricing page. Priya agreed with Jordan.", t) == ["Helena", "Jordan"]
+assert unknown_names("Jordan and Priya will meet on Monday.", t) == ["Jordan", "Monday"]
+assert summary_warnings("Discussion of the pricing page. Priya will check it by Friday.", t) == []
+'''

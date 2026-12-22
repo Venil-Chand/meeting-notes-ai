@@ -26,8 +26,9 @@ id = "T0213-02"
 title = "Write the user guide"
 complexity = "S"
 objective = "A short guide through paste, upload, samples, generating, editing and downloading answers most questions before they are asked."
-behaviour = "docs/user-guide.md with '# User guide' and sections 'Bring in a transcript', 'Generate notes', 'Edit the notes' and 'Download', explaining Unassigned, Not specified, Markdown, CSV, UTF-8 and samples."
-hint = "Short steps under each heading; one sentence each on what Unassigned and Not specified mean."
+behaviour = "docs/user-guide.md with '# User guide' and sections 'Bring in a transcript', 'Generate notes', 'Edit the notes' and 'Download', explaining Unassigned, Not specified, Markdown, CSV, UTF-8 and samples, and naming the buttons and tabs exactly as the app shows them."
+hint = "Short steps under each heading; one sentence each on what Unassigned and Not specified mean. Real names in the app: the 'Transcript source' choice with 'Paste', 'Upload a file' and 'Try a sample'; the buttons 'Use this transcript', 'Use this sample' and 'Generate notes'; the tabs 'Notes' and 'Edit and download'; the buttons 'Add action item', 'Delete action item 1', 'Undo delete' and 'Reset to generated notes'; the downloads 'Download notes (Markdown)' and 'Download action items (CSV)'. Describe only these; do not invent other features."
+context = ["app.py", "meeting_notes/ui_input.py", "meeting_notes/ui_edit.py"]
 files = ["docs/user-guide.md", "tests/test_docs_user_guide.py"]
 test = "tests/test_docs_user_guide.py"
 check = '''
@@ -36,6 +37,8 @@ for h in ("# User guide", "## Bring in a transcript", "## Generate notes", "## E
     assert h in text, h
 for word in ("Unassigned", "Not specified", "Markdown", "CSV", "UTF-8", "sample"):
     assert word in text, word
+for label in ("Try a sample", "Use this transcript", "Generate notes", "Download notes (Markdown)", "Download action items (CSV)"):
+    assert label in text, label
 '''
 
 [[tasks]]
@@ -60,7 +63,7 @@ title = "Write the troubleshooting guide"
 complexity = "S"
 objective = "The same few problems come up; each needs a symptom and a fix."
 behaviour = "docs/troubleshooting.md with sections 'Ollama is not running', 'The model is not installed', 'Generation is slow or times out', 'The file is not UTF-8' and 'PowerShell will not run the activate script', mentioning ollama serve, ollama pull and Set-ExecutionPolicy."
-hint = "For each: what people see, then the fix in one or two commands."
+hint = "For each: what people see, then the fix in one or two commands. For slow generation name the real setting: raise 'Timeout (seconds)' in the sidebar or choose a smaller model under 'Ollama model'. For a file that is not UTF-8: open it in Notepad, choose Save as and the encoding UTF-8."
 files = ["docs/troubleshooting.md", "tests/test_docs_troubleshooting.py"]
 test = "tests/test_docs_troubleshooting.py"
 check = '''
@@ -97,7 +100,7 @@ title = "Help people choose a model"
 complexity = "S"
 objective = "The right model depends on the computer's memory. Clear guidance with sizes and licences helps people pick one that runs well."
 behaviour = "docs/choosing-a-model.md, titled '# Choosing a model', with a table of at least three Ollama models (name, download size, memory needed, licence) starting with gemma4:e4b, how to switch in the 'Ollama model' sidebar box, and a note that larger models are slower on a CPU."
-hint = "Include gemma4:e4b, qwen3.5:4b and qwen2.5:7b with approximate sizes and RAM; mention RAM and CPU explicitly."
+hint = "Use these checked facts and no others. gemma4:e4b: 9.6 GB download, about 12 GB of free RAM, Apache 2.0, the default. qwen3.5:9b: 6.6 GB download, about 9 GB of free RAM, Apache 2.0. qwen3.5:4b: 3.3 GB download, about 6 GB of free RAM, Apache 2.0. Say that the RAM figures are estimates: the download size plus two to three GB. Each model is installed with ollama pull <name>. Mention RAM and CPU explicitly and that longer meetings take several minutes on a CPU."
 files = ["docs/choosing-a-model.md", "tests/test_docs_models.py"]
 test = "tests/test_docs_models.py"
 check = '''
@@ -175,7 +178,7 @@ title = "Answer frequent questions"
 complexity = "S"
 objective = "A few questions come up every time: does it need the internet, which languages work, can it use another model."
 behaviour = "docs/faq.md with at least six questions as '## ' headings ending in '?', mentioning the internet and languages."
-hint = "Short answers, one paragraph each."
+hint = "Short answers, one paragraph each. Facts: after the model has been downloaded the app needs no internet connection; transcripts stay on the computer; the interface is in English and was tested with English meetings only, so other languages may give weaker notes; it does not record or transcribe audio."
 files = ["docs/faq.md", "tests/test_docs_faq.py"]
 test = "tests/test_docs_faq.py"
 check = '''

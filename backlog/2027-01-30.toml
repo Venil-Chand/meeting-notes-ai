@@ -233,3 +233,27 @@ assert [d.quote for d in n.decisions] == ["We agreed to launch the new website o
 assert [a.quote for a in n.action_items] == ["I will check the pricing page by Friday."], n.action_items
 assert n.warnings == [], n.warnings
 '''
+
+[[tasks]]
+id = "T0130-10"
+title = "Never show a made-up quote for an open question"
+complexity = "S"
+objective = "Decisions and action items are checked against the transcript, open questions are not. An invented quote under a question looks like something a person really said."
+behaviour = "verify_evidence(notes, transcript) in meeting_notes/quotes.py also checks open questions: a quote that is not empty and not found in the transcript is replaced by '' and the warning 'Quote not found in the transcript for open question: <text>' is added after the other warnings. The question itself stays, and a question without a quote gives no warning."
+hint = "In verify_evidence, after the loop over the action items and before the warnings are stored in the notes: for question in notes.open_questions: if question.quote and not quote_in_transcript(question.quote, transcript): append the warning and set question.quote = ''. notes is already a deep copy, so the original does not change. Keep everything else in the file."
+files = ["meeting_notes/quotes.py", "tests/test_quotes_questions.py"]
+test = "tests/test_quotes_questions.py"
+needs = ["T0130-07"]
+context = ["meeting_notes/models.py"]
+check = '''
+from meeting_notes.quotes import verify_evidence
+from meeting_notes.models import MeetingNotes
+t = "Alex: Should we keep the old logo?\nPriya: I'll check the pricing page by Friday."
+n = MeetingNotes(open_questions=[{"text": "Keep the old logo?", "quote": "Should we keep the old logo?"}, {"text": "Who pays for the venue?", "quote": "Who is going to pay for the venue?"},
+                                 {"text": "Undecided: redesign", "quote": ""}],
+                 action_items=[{"task": "Check the pricing page", "owner": "Priya", "deadline": "Friday", "quote": "I'll check the pricing page by Friday."}])
+out = verify_evidence(n, t)
+assert [(q.text, q.quote) for q in out.open_questions] == [("Keep the old logo?", "Should we keep the old logo?"), ("Who pays for the venue?", ""), ("Undecided: redesign", "")]
+assert out.warnings == ["Quote not found in the transcript for open question: Who pays for the venue?"], out.warnings
+assert n.open_questions[1].quote == "Who is going to pay for the venue?"
+'''
