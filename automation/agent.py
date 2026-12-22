@@ -153,6 +153,40 @@ def parse_files(text):
     return files
 
 
+def splice(old, new):
+    """old with the functions, classes, constants and imports of new put in; everything else in old stays."""
+    try:
+        before, after = ast.parse(old).body, ast.parse(new).body
+    except SyntaxError:
+        return new  # the acceptance check reports it
+
+    def name(n):
+        target = n.targets[0] if isinstance(n, ast.Assign) else n.target if isinstance(n, ast.AnnAssign) else n
+        return getattr(target, "id", None) or getattr(target, "name", None)
+
+    def start(n):
+        return min([n.lineno, *(d.lineno for d in getattr(n, "decorator_list", []))])
+
+    lines, source = old.splitlines(), new.splitlines()
+    place = {name(n): n for n in before if name(n)}
+    top = next((n.end_lineno for n in before if isinstance(n, (ast.Import, ast.ImportFrom))),
+               before[0].end_lineno if ast.get_docstring(ast.parse(old)) else 0)
+    main = next((n.lineno for n in before if isinstance(n, ast.If) and "__name__" in ast.unparse(n.test)), None)
+    edits, imports, added = [], [], []
+    for n in after:
+        text = source[start(n) - 1:n.end_lineno]
+        if isinstance(n, (ast.Import, ast.ImportFrom)):
+            imports += [] if text[0] in lines else text
+        elif name(n) in place:
+            edits.append((start(place[name(n)]), place[name(n)].end_lineno, text))
+        elif name(n):
+            added += [*text, "", ""] if main else ["", "", *text]
+    end = main or len(lines) + 1
+    for first, last, text in sorted([*edits, (top + 1, top, imports), (end, end - 1, added)], reverse=True):
+        lines[first - 1:last] = text
+    return "\n".join(lines).rstrip() + "\n"
+
+
 def read(path):
     p = ROOT / path
     return p.read_text(encoding="utf-8") if p.exists() else None
@@ -264,7 +298,7 @@ def api_map(limit=180):
     return "\n".join(out[:limit]) or "(no code yet)"
 
 
-def build_prompt(task, writable, previous=None, failure=""):
+def build_prompt(task, writable, previous=None, failure="", partial=()):
     """Stable parts first, so Ollama can reuse its cached prompt on retries; previous: the model's last files."""
     previous = previous or {}
     parts = [f"# Task {task['id']}: {task['title']} (complexity {task.get('complexity', 'M')})",
@@ -295,7 +329,9 @@ def build_prompt(task, writable, previous=None, failure=""):
     # Small models lose the task behind long file listings; repeat it last, right before they answer.
     parts.append(f"Reminder of the change to make: {behaviour(task)}"
                  + (f"\nHow: {task['hint']}" if task.get("hint") else ""))
-    parts.append("Files you may write: " + ", ".join(writable))
+    parts.append("Files you may write: " + ", ".join(
+        p + (" (this time only the functions you change or add, each complete, and new imports)" if p in partial else "")
+        for p in writable))
     return "\n\n".join(parts)
 
 
@@ -315,7 +351,7 @@ def develop(task, model, stats):
         return "blocked", ALREADY_PASSES + ", so there is nothing meaningful to commit", {}
     writable = list(task["files"])
     before = {p: read(p) for p in writable}
-    failure, previous = "", {}
+    failure, previous, partial = "", {}, set()
     files = {}
     tries = REAL_MODEL_ATTEMPTS if "OLLAMA_MODEL" in task["check"] else MAX_ATTEMPTS
     for attempt in range(1, tries + 1):
@@ -323,7 +359,7 @@ def develop(task, model, stats):
         stats["attempts"] = attempt
         t0 = time.time()
         try:
-            text, meta = chat(stats["model"], build_prompt(task, writable, previous, failure), attempt)
+            text, meta = chat(stats["model"], build_prompt(task, writable, previous, failure, partial), attempt)
         except Exception as e:  # noqa: BLE001 - any model failure is retried and reported
             failure = f"(model call failed: {e})"
             stats["log"].append(f"attempt {attempt}: model call failed: {e}")
@@ -334,7 +370,7 @@ def develop(task, model, stats):
         stats["eval_seconds"] += meta.get("eval_duration", 0) / 1e9
         files = parse_files(text)
         stray = sorted(set(files) - set(writable))
-        files = {p: c for p, c in files.items() if p in writable}
+        files = {p: splice(previous.get(p, before[p]), c) if p in partial else c for p, c in files.items() if p in writable}
         problem, newly_writable = None, []
         if not files:
             problem = "No usable FILE blocks were found. Use the exact reply format."
@@ -423,9 +459,11 @@ def develop(task, model, stats):
             problem += f"\n(Ignored files you may not write: {', '.join(stray)})"
         failure = summarize(problem)
         copied = [p for p, c in files.items() if before.get(p) and c.strip() == before[p].strip()]
-        if copied:  # small models often repeat a long file and forget the change
+        if copied:  # small models often repeat a long file and forget the change: ask for the changed functions only
+            partial |= {p for p in copied if re.match(r"(meeting_notes|evaluation)/.*\.py$", p)}
             failure += (f"\nYou returned {', '.join(copied)} without any change, so the behaviour is still missing. "
-                        "Write the file again with the new code in the function the approach names.")
+                        "This time write only the functions you change or add, each one complete, not the whole file: "
+                        "the rest of the file is kept as it is.")
         if files and all(previous.get(p) == c for p, c in files.items()):
             failure += "\nYour last answer repeated the previous code exactly, so it failed the same way. Take a different approach."
         if newly_writable:  # keep the instruction about old tests, which summarize() would drop

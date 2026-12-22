@@ -185,14 +185,27 @@ def test_develop_keeps_the_check_as_the_test_when_the_models_test_contradicts_it
     assert "acceptance check is kept as its regression test" in body and "kept as the test, fails on the old code" in body
 
 
-def test_develop_says_when_a_file_comes_back_unchanged(repo, monkeypatch):
-    old = "def double(x):\n    return x\n"
+def test_splice_keeps_the_rest_of_the_file():
+    old = ('"""Doc."""\nimport re\n\nLIMIT = 1\n\n\ndef a(x):\n    return x\n\n\n@cache\ndef b():\n    return 1\n\n\n'
+           'if __name__ == "__main__":\n    a(1)\n')
+    new = "import json\nimport re\n\nLIMIT = 2\n\n\n@cache\ndef b():\n    return 2\n\n\ndef c():\n    return json\n"
+    assert agent.splice(old, new) == (
+        '"""Doc."""\nimport re\nimport json\n\nLIMIT = 2\n\n\ndef a(x):\n    return x\n\n\n@cache\ndef b():\n    return 2\n\n\n'
+        'def c():\n    return json\n\n\nif __name__ == "__main__":\n    a(1)\n')
+    assert agent.splice("def a():\n    return 1\n", "def b():\n    return 2\n") == "def a():\n    return 1\n\n\ndef b():\n    return 2\n"
+    assert agent.splice(old, old) == old and agent.splice(old, "def b(:\n") == "def b(:\n"
+
+
+def test_develop_asks_for_the_changed_functions_after_an_unchanged_copy(repo, monkeypatch):
+    old = "def half(x):\n    return x / 2\n\n\ndef double(x):\n    return x\n"
     make_commit(repo, "meeting_notes/calc.py", old, "old", author=("O", "o@x"), committer=("O", "o@x"))
     prompts, answers = [], iter([GOOD.replace("def double(x):\n    return 2 * x\n", old), GOOD])
     monkeypatch.setattr(agent, "chat", lambda model, prompt, attempt=1: (prompts.append(prompt), (next(answers), {}))[1])
     stats = {"model": "fake", "attempts": 0, "model_seconds": 0.0, "eval_seconds": 0.0, "prompt_tokens": 0, "output_tokens": 0, "log": []}
     assert agent.develop(TASK, "fake", stats)[0] == "done" and stats["attempts"] == 2, stats["log"]
     assert "You returned meeting_notes/calc.py without any change" in prompts[1] and "without any change" not in prompts[0]
+    assert "meeting_notes/calc.py (this time only the functions you change or add" in prompts[1]
+    assert (repo / "meeting_notes/calc.py").read_text() == old.replace("return x\n", "return 2 * x\n")  # half() is kept
 
 
 def test_develop_names_the_earlier_feature_a_change_broke(repo, monkeypatch):
