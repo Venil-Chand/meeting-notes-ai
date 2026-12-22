@@ -194,6 +194,28 @@ assert add_missing_commitments(MeetingNotes(), t).action_items[0].quote == "I'll
 '''
 
 [[tasks]]
+id = "T0210-14"
+title = "Find a promise in the second half of a sentence"
+complexity = "S"
+objective = "'I won't be here next time, but I'll send my notes to Ruth' is a promise, but only sentences that start with I'll were recognised."
+behaviour = "find_commitments in meeting_notes/commitments.py also finds a promise that starts after a comma and but, and or so. A sentence with two promises gives two items. The quote stays the complete sentence, and all existing rules (questions, words such as think, be and see) apply to every part."
+hint = "In find_commitments, after the sentence has been stripped and is not empty: clauses = re.split(r\",\\s+(?:but|and|so)\\s+(?=(?:I'll|I will|I'm going to|I can take)\\b)\", sentence, flags=re.IGNORECASE). Put the existing code that starts with m = re.match(...) into a loop for clause in clauses and match against clause instead of sentence. Keep sentence for the question test and for the quote. Keep everything else in the file."
+files = ["meeting_notes/commitments.py", "tests/test_commitments_second_half.py"]
+test = "tests/test_commitments_second_half.py"
+needs = ["T0127-01"]
+context = ["meeting_notes/speakers.py"]
+check = '''
+from meeting_notes.commitments import find_commitments
+t = ("Ivy: I won't be here next time, but I'll send my notes to Ruth before the meeting.\nKarl: I'll book the tent, and I'll call the school.\n"
+     "Ruth: It is late, so I'll be quick.\nSam: I'll order tea, coffee and cake.")
+found = [(c["owner"], c["task"], c["quote"]) for c in find_commitments(t)]
+assert found == [("Ivy", "Send my notes to Ruth before the meeting", "I won't be here next time, but I'll send my notes to Ruth before the meeting."),
+                 ("Karl", "Book the tent", "I'll book the tent, and I'll call the school."),
+                 ("Karl", "Call the school", "I'll book the tent, and I'll call the school."),
+                 ("Sam", "Order tea, coffee and cake", "I'll order tea, coffee and cake.")], found
+'''
+
+[[tasks]]
 id = "T0210-10"
 title = "Make sure a correct answer survives the cleaning rules"
 complexity = "M"
@@ -202,7 +224,7 @@ behaviour = "tests/test_pipeline_keeps_good_answers.py passes a correct model an
 hint = "Use the meeting and the answer of the acceptance check, or a similar fictional one. FakeOllamaClient(responses=[json.dumps(answer)]). Compare lists of texts and (task, owner, deadline) tuples, so a failure shows what was lost or added."
 files = ["tests/test_pipeline_keeps_good_answers.py"]
 test = "tests/test_pipeline_keeps_good_answers.py"
-needs = ["T0126-11", "T0127-09", "T0128-09", "T0131-10", "T0210-03", "T0210-05", "T0210-07", "T0208-09", "T0210-11", "T0210-12", "T0210-13"]
+needs = ["T0126-11", "T0127-09", "T0128-09", "T0131-10", "T0210-03", "T0210-05", "T0210-07", "T0208-09", "T0210-11", "T0210-12", "T0210-13", "T0210-14"]
 context = ["meeting_notes/fake_client.py"]
 check = '''
 import json, subprocess, sys
