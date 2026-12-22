@@ -185,6 +185,11 @@ def summarize(problem, limit=25):
              for n in dict.fromkeys(re.findall(r"name '(\w+)' is not defined", problem))]
     hints += [f"Hint: the exact text '{t}' must appear, with the same letter case and spacing."
               for t in dict.fromkeys(re.findall(r"^E\s+assert '([^'\n]{1,80})' in ", problem, flags=re.M))]
+    for name in dict.fromkeys(re.findall(r"cannot import name '(\w+)' from", problem)):  # say where it really lives
+        homes = [f"meeting_notes.{p.stem}" for p in sorted((ROOT / "meeting_notes").glob("*.py"))
+                 if re.search(rf"^(?:def|class) {name}\b|^{name}\s*[:=]", p.read_text(encoding="utf-8"), re.M)]
+        if homes:
+            hints.append(f"Hint: import {name} from {homes[0]}.")
     # from_function scripts run from a temporary file named by a 32-digit hash
     if "is not defined" in problem and ("from_function" in problem or re.search(r"[/\\][0-9a-f]{32}\b", problem)):
         hints.append("Hint: AppTest.from_function runs only the function's own text. Move the imports and data it "

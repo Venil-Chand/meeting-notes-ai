@@ -373,3 +373,9 @@ def test_an_already_satisfied_task_unblocks_its_dependents_without_a_commit(repo
     out = json.loads((repo / "out.json").read_text())
     assert [(r["id"], r["status"]) for r in out["results"]] == [("T-1", "already satisfied"), ("T-2", "done")]
     assert ops.done_ids("HEAD") == {"T-2"}  # no empty commit for T-1
+
+
+def test_summarize_says_where_a_wrongly_imported_name_lives(repo):
+    make_commit(repo, "meeting_notes/speakers.py", "def split_turns(t):\n    return []\n", "x")
+    out = agent.summarize("x\nE   ImportError: cannot import name 'split_turns' from 'meeting_notes.chunking'")
+    assert out.endswith("Hint: import split_turns from meeting_notes.speakers.")
