@@ -15,20 +15,45 @@ def action_items_to_csv_bytes(items: list, include_quote: bool = True, transcrip
 def render_editor(notes: MeetingNotes) -> None:
     notes = st.session_state['notes']
     
-    title_input = st.text_input('Meeting title', value=st.session_state.get('title', 'Meeting notes'))
-    day_input = st.date_input('Meeting date', datetime.date.today())
+    title_input = st.text_input(
+        'Meeting title', 
+        value=st.session_state.get('title', 'Meeting notes'),
+        help='Enter a descriptive title for this meeting.'
+    )
+    day_input = st.date_input(
+        'Meeting date', 
+        datetime.date.today(),
+        help='Select the date when this meeting took place.'
+    )
     st.session_state['title'] = title_input
     st.session_state['day'] = day_input
     
-    new_summary = st.text_area('Summary', notes.summary)
+    new_summary = st.text_area(
+        'Summary', 
+        notes.summary,
+        height=150,
+        help='Write a brief summary of what was discussed in this meeting.'
+    )
     if new_summary != notes.summary:
         st.session_state['edited'] = True
         st.session_state['notes'] = notes.model_copy(update={'summary': new_summary.strip()})
 
     for i, item in enumerate(notes.action_items):
-        t = st.text_input(f'Task {i + 1}', item.task)
-        o = st.text_input(f'Owner {i + 1}', item.owner)
-        d = st.text_input(f'Deadline {i + 1}', item.deadline)
+        t = st.text_input(
+            f'Task {i + 1}', 
+            item.task,
+            help='Describe the action that needs to be taken.'
+        )
+        o = st.text_input(
+            f'Owner {i + 1}', 
+            item.owner,
+            help='Specify who will be responsible for completing this task.'
+        )
+        d = st.text_input(
+            f'Deadline {i + 1}', 
+            item.deadline,
+            help='Set a deadline for when this task should be completed.'
+        )
         st.caption(item.quote)
 
         if t != item.task or o != item.owner or d != item.deadline:
@@ -70,15 +95,30 @@ def render_editor(notes: MeetingNotes) -> None:
         st.rerun()
 
     for i, item in enumerate(notes.open_questions):
-        t = st.text_area(f'Question {i + 1}', item.text)
-        q = st.text_area(f'Quote {i + 1}', item.quote)
+        t = st.text_area(
+            f'Question {i + 1}', 
+            item.text,
+            height=100,
+            help='Record an open question that was raised but not yet answered.'
+        )
+        q = st.text_area(
+            f'Quote {i + 1}', 
+            item.quote,
+            height=50,
+            help='Paste the quote from the transcript where this question was mentioned.'
+        )
         if t != item.text or q != item.quote:
             notes = notes.model_copy(deep=True)
             notes.open_questions[i] = item.model_copy(update={'text': t, 'quote': q})
             st.session_state['edited'] = True
             st.session_state['notes'] = notes
 
-    decisions_text = st.text_area('Decisions (one per line)', items_to_lines(notes.decisions))
+    decisions_text = st.text_area(
+        'Decisions (one per line)', 
+        items_to_lines(notes.decisions),
+        height=200,
+        help='List the key decisions made during the meeting, one per line.'
+    )
     if decisions_text != items_to_lines(notes.decisions):
         new_decisions = lines_to_decisions(decisions_text, notes.decisions)
         notes = notes.model_copy(deep=True)
@@ -86,7 +126,12 @@ def render_editor(notes: MeetingNotes) -> None:
         st.session_state['edited'] = True
         st.session_state['notes'] = notes
 
-    questions_text = st.text_area('Open questions (one per line)', items_to_lines(notes.open_questions))
+    questions_text = st.text_area(
+        'Open questions (one per line)', 
+        items_to_lines(notes.open_questions),
+        height=200,
+        help='List any unresolved questions from the meeting, one per line.'
+    )
     if questions_text != items_to_lines(notes.open_questions):
         new_questions = lines_to_questions(questions_text, notes.open_questions)
         notes = notes.model_copy(deep=True)
@@ -95,8 +140,18 @@ def render_editor(notes: MeetingNotes) -> None:
         st.session_state['notes'] = notes
 
     for i, item in enumerate(notes.not_decided):
-        t = st.text_area(f'Not Decided {i + 1}', item.text)
-        q = st.text_area(f'Quote {i + 1}', item.quote)
+        t = st.text_area(
+            f'Not Decided {i + 1}', 
+            item.text,
+            height=100,
+            help='Record items that were discussed but no decision was reached.'
+        )
+        q = st.text_area(
+            f'Quote {i + 1}', 
+            item.quote,
+            height=50,
+            help='Paste the quote from the transcript where this undecided item was mentioned.'
+        )
         if t != item.text or q != item.quote:
             notes = notes.model_copy(deep=True)
             notes.not_decided[i] = item.model_copy(update={'text': t, 'quote': q})

@@ -30,11 +30,16 @@ def render_input() -> None:
     source = st.radio(
         'Transcript source',
         ['Paste', 'Upload a file', 'Try a sample'],
-        index=2
+        index=2,
+        help='Choose how to provide the meeting transcript text.'
     )
 
     if source == 'Paste':
-        text_area = st.text_area('Meeting transcript')
+        text_area = st.text_area(
+            'Meeting transcript', 
+            height=300,
+            help='Paste your full meeting transcript here. The app will process it to extract decisions and action items.'
+        )
         use_button = st.button('Use this transcript')
         
         if use_button:
@@ -46,7 +51,11 @@ def render_input() -> None:
                 st.error(str(e))
 
     elif source == 'Upload a file':
-        uploaded_file = st.file_uploader('Upload a UTF-8 .txt file', type=['txt'])
+        uploaded_file = st.file_uploader(
+            'Upload a UTF-8 .txt file', 
+            type=['txt'],
+            help='Select a text file containing your meeting transcript.'
+        )
         
         if uploaded_file is not None:
             try:

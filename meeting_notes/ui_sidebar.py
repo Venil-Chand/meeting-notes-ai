@@ -21,20 +21,23 @@ def render_sidebar(client):
         selected_model = st.sidebar.selectbox(
             'Ollama model', 
             options=models, 
-            index=index
+            index=index,
+            help='Select which Ollama model to use for generating meeting notes.'
         )
     else:
         selected_model = st.sidebar.selectbox(
             'Ollama model', 
             options=['fake-model'], 
-            index=0
+            index=0,
+            help='Select the model to use. When no real models are available, this defaults to a fake model for testing.'
         )
 
     timeout_value = st.sidebar.number_input(
         'Timeout (seconds)', 
         min_value=10, 
         max_value=900, 
-        value=300
+        value=300,
+        help='Set the maximum time in seconds to wait for the model to respond before timing out.'
     )
 
     return {'model': selected_model, 'timeout': timeout_value}

@@ -19,8 +19,12 @@ st.set_page_config(page_title='Meeting Notes AI')
 st.title('Meeting Notes AI')
 st.caption('This app turns a transcript into a summary, decisions, action items and open questions, and it runs on your computer.')
 
-name = st.selectbox('Sample transcript', sample_names())
-st.text_area('Transcript', SAMPLES[name], disabled=True)
+name = st.selectbox(
+    'Sample transcript', 
+    sample_names(),
+    help='Select a sample transcript to load for testing or demonstration.'
+)
+st.text_area('Transcript', SAMPLES[name], disabled=True, help='Read-only display of the current transcript text.')
 
 use_sample_button(name)
 
