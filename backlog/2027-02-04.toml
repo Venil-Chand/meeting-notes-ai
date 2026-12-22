@@ -7,7 +7,7 @@ title = "Export meeting notes as Markdown"
 complexity = "M"
 objective = "People share notes by pasting them into chat, email or docs. A fixed Markdown layout keeps exports predictable."
 behaviour = "notes_to_markdown(notes, title='Meeting notes') in meeting_notes/export_md.py produces exactly the layout in the check: '# title', then '## Summary', '## Decisions' (bullets with '  > quote' lines), '## Action items' ('- **task** — Owner: X; Deadline: Y' plus quote line) and '## Open questions', separated by blank lines, ending with one newline."
-hint = "Build a list of lines and return '\\n'.join(lines) + '\\n'. Write the quote line only when the quote is not empty."
+hint = "Build a list of lines with one empty string between blocks (after the title, after each heading and after each section) and none between bullets. Return '\\n'.join(lines).rstrip('\\n') + '\\n', so the text ends with exactly one newline. Write the '  > quote' line only when the quote is not empty."
 files = ["meeting_notes/export_md.py", "tests/test_export_md_layout.py"]
 test = "tests/test_export_md_layout.py"
 context = ["meeting_notes/models.py"]
@@ -21,7 +21,7 @@ n = MeetingNotes(summary="Pricing review.", decisions=[{"text": "Keep the price"
 expected = ("# Meeting notes\n\n## Summary\n\nPricing review.\n\n## Decisions\n\n- Keep the price\n  > We keep it.\n\n"
             "## Action items\n\n- **Check the pricing page** — Owner: Priya; Deadline: Friday\n  > I'll check the pricing page by Friday.\n\n"
             "## Open questions\n\n- Redesign the website?\n")
-assert notes_to_markdown(n) == expected, notes_to_markdown(n)
+assert notes_to_markdown(n) == expected, repr(notes_to_markdown(n))
 assert notes_to_markdown(n, title="Pricing sync").startswith("# Pricing sync\n")
 '''
 
