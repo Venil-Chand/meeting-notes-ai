@@ -217,7 +217,7 @@ title = "Leave a task for 'someone' without an owner"
 complexity = "S"
 objective = "'Someone should update the help page' names nobody. Giving the task to the person who said it invents an owner."
 behaviour = "owner_from_quote in meeting_notes/owners.py returns the speaker only when the quote is a first-person commitment (starts with I'll, I will, I can, I'm going to or let me, also after a short word such as Sure, or Then); for any other quote an Unassigned owner stays 'Unassigned'."
-hint = "In owner_from_quote, directly after the check for vague owners, add: first_person = re.match(r\"^\\W*(?:(?:sure|yes|ok|okay|then|and|so|actually|fine|great)\\W+)?(?:i'll|i will|i can|i'm going to|let me)\\b\", quote.strip().lower()); if not first_person: return 'Unassigned'. Import re at the top if it is missing. Keep everything else."
+hint = "The existing docstring of owner_from_quote already promises this, but its code never looks at how the quote starts: that is the missing part. Write owner_from_quote with these steps. (1) Keep the early return for owners that are not I, me, myself or Unassigned. (2) NEW, before the turns are searched: first_person = re.match(r\"^\\W*(?:(?:sure|yes|ok|okay|then|and|so|actually|fine|great)\\W+)?(?:i'll|i will|i can|i'm going to|let me)\\b\", quote.strip().lower()); if first_person is None: return 'Unassigned'. (3) Keep the search for the turn that contains the quote and the final return. Every other function in the file stays the same."
 files = ["meeting_notes/owners.py", "tests/test_owners_someone.py"]
 test = "tests/test_owners_someone.py"
 needs = ["T0128-05", "T0128-06"]
