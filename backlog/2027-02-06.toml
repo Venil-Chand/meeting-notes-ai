@@ -23,7 +23,7 @@ title = "Overlap chunks so context is not lost at the edges"
 complexity = "S"
 objective = "A reply at the start of a chunk often answers the turn just before it. Repeating the previous chunk's last turn keeps that context."
 behaviour = "chunk_turns(turns, max_chars=6000, overlap=0) starts each new chunk with the last `overlap` turns of the previous chunk."
-hint = "When closing a chunk: carry = cur[-overlap:] if overlap else []; cur = list(carry); size = sum of their sizes."
+hint = "Add the parameter overlap=0 and change only what happens when a chunk is full, in this order: chunks.append(cur) saves the finished chunk first; then cur = cur[-overlap:] if overlap else [] starts the next one (a new list, never cur.clear()); then size = sum(len(s2) + 2 + len(t2) + 1 for s2, t2 in cur). After that, append the current turn to cur as before."
 files = ["meeting_notes/chunking.py", "tests/test_chunking_overlap.py"]
 test = "tests/test_chunking_overlap.py"
 needs = ["T0206-01"]
@@ -40,7 +40,7 @@ title = "Split a single very long turn on sentence boundaries"
 complexity = "S"
 objective = "One person may talk for pages. Splitting that turn between sentences, with the speaker on each piece, keeps chunks within the limit."
 behaviour = "split_long_turn(speaker, text, max_chars) in meeting_notes/chunking.py returns (speaker, piece) pairs; pieces are whole sentences joined by spaces whose length stays within max_chars (a single longer sentence is its own piece)."
-hint = "sentences = re.split(r'(?<=[.!?])\\s+', text.strip()); greedily join while len(piece) + 1 + len(s) <= max_chars."
+hint = "sentences = re.split(r'(?<=[.!?])\\s+', text.strip()); pieces, piece = [], ''; for s in sentences: if piece and len(piece) + 1 + len(s) > max_chars: pieces.append(piece); piece = s; else: piece = f'{piece} {s}' if piece else s. After the loop append the last piece. Return [(speaker, p) for p in pieces]; piece starts as an empty string and never contains the speaker's name."
 files = ["meeting_notes/chunking.py", "tests/test_chunking_long_turn.py"]
 test = "tests/test_chunking_long_turn.py"
 check = '''
