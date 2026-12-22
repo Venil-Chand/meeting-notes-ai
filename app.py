@@ -15,8 +15,9 @@ from meeting_notes.ui_edit import render_editor
 from meeting_notes.errors import friendly_error
 from meeting_notes.ollama_client import OllamaError
 
+st.set_page_config(page_title='Meeting Notes AI')
 st.title('Meeting Notes AI')
-st.caption('Runs on your computer. ...')
+st.caption('This app turns a transcript into a summary, decisions, action items and open questions, and it runs on your computer.')
 
 name = st.selectbox('Sample transcript', sample_names())
 st.text_area('Transcript', SAMPLES[name], disabled=True)
