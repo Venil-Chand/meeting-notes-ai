@@ -2,24 +2,36 @@ date = "2027-02-10"
 theme = "Run the evaluation, fix observed errors, and document the remaining limitations."
 
 [[tasks]]
-id = "T0210-01"
-title = "Run the evaluation against a real local model"
+id = "T0210-11"
+title = "Ask the model for exactly the fields the notes need"
 complexity = "M"
-objective = "The evaluation must run on real inference, not only fakes. This integration test runs every case with the OLLAMA_MODEL model, prints the table, and requires the core pricing example to come out right."
-behaviour = "tests/test_integration_eval.py marked @pytest.mark.ollama runs run_eval with OllamaClient(timeout=900) on all cases, prints summary_table, and asserts for the pricing case: owner and deadline correct and no false decisions."
-hint = "pytestmark = pytest.mark.ollama; skip when OLLAMA_MODEL is unset. results = run_eval(OllamaClient(timeout=900), os.environ['OLLAMA_MODEL'], load_cases()); print(summary_table(results)) so the table appears with -s; score = next(r['score'] for r in results if r['name'] == 'pricing'); then assert score['owner_correct'] == 1 and score['deadline_correct'] == 1 and score['false_decisions'] == 0, score. Assert nothing about the other cases: they are information."
-files = ["tests/test_integration_eval.py"]
-test = "tests/test_integration_eval.py"
-context = ["evaluation/run_eval.py", "evaluation/scoring.py", "meeting_notes/ollama_client.py"]
-needs = ["T0209-08"]
+objective = "In tests with a real model most action items came back without a quote, because the answer format does not require one. The format also offers internal fields: a repeated id would crash the page."
+behaviour = "answer_schema() in meeting_notes/parsing.py returns the JSON schema of an answer: summary, decisions, action_items and open_questions; decisions and open questions have text and quote, action items have task, owner, deadline and quote. All of them are required and nothing else is offered (no id, warnings or not_decided). generate_notes sends this schema with every request. parse_notes ignores id, warnings and not_decided in an answer, so every action item gets its own new id."
+hint = "answer_schema: schema = MeetingNotes.model_json_schema(); remove 'warnings' and 'not_decided' from schema['properties'] and 'id' from schema['$defs']['ActionItem']['properties'] with pop(name, None); then for schema itself and for every part in schema['$defs'].values() set part['required'] = list(part['properties']); return schema. In parse_notes, after the answer has become a dict called data and before MeetingNotes.model_validate: build a new dict without the keys 'warnings' and 'not_decided', and when data['action_items'] is a list, replace every dict in it by a copy without the key 'id'; keep the existing conversions. In meeting_notes/pipeline.py replace the schema argument in every client.chat_json(...) call by schema=answer_schema() (there may be two calls, one for the retry) and import answer_schema from meeting_notes.parsing. Keep everything else in both files."
+files = ["meeting_notes/parsing.py", "meeting_notes/pipeline.py", "tests/test_answer_schema.py"]
+test = "tests/test_answer_schema.py"
+needs = ["T0122-08", "T0124-03", "T0126-08", "T0130-06", "T0203-01", "T0207-03"]
+context = ["meeting_notes/models.py"]
 check = '''
-import os, subprocess, sys
-assert os.environ.get("OLLAMA_MODEL"), "this check needs a real local model"
-text = open("tests/test_integration_eval.py", encoding="utf-8").read()
-assert "pytest.mark.ollama" in text and "run_eval" in text
-p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-s", "-p", "no:cacheprovider", "-m", "ollama", "tests/test_integration_eval.py"],
-                   capture_output=True, text=True, timeout=3600)
-assert p.returncode == 0 and " passed" in p.stdout and "| pricing |" in p.stdout, p.stdout[-3000:]
+from meeting_notes.parsing import answer_schema, parse_notes
+from meeting_notes.pipeline import generate_notes
+from meeting_notes.fake_client import FakeOllamaClient, FAKE_NOTES_JSON
+s = answer_schema()
+assert set(s["properties"]) == set(s["required"]) == {"summary", "decisions", "action_items", "open_questions"}, (sorted(s["properties"]), s.get("required"))
+for name, fields in {"ActionItem": {"task", "owner", "deadline", "quote"}, "Decision": {"text", "quote"}, "OpenQuestion": {"text", "quote"}}.items():
+    part = s["$defs"][name]
+    assert set(part["properties"]) == set(part["required"]) == fields, (name, sorted(part["properties"]), part.get("required"))
+schemas = []
+class Recording(FakeOllamaClient):
+    def chat_json(self, model, system, user, schema=None):
+        schemas.append(schema)
+        return "not json" if len(schemas) == 1 else FAKE_NOTES_JSON
+generate_notes("Priya: I'll check the pricing page by Friday.", Recording(), "fake-model")
+assert len(schemas) == 2 and schemas[0] == s and schemas[1] == s, "both the first request and the retry must send answer_schema()"
+n = parse_notes('{"summary": "S", "action_items": [{"task": "Book a room", "id": "1"}, {"task": "Send the slides", "id": "1"}], "warnings": ["made up"], "not_decided": [{"text": "x"}]}')
+ids = [a.id for a in n.action_items]
+assert len(set(ids)) == 2 and "1" not in ids, ids
+assert n.warnings == [] and n.not_decided == [], (n.warnings, n.not_decided)
 '''
 
 [[tasks]]
@@ -27,8 +39,8 @@ id = "T0210-02"
 title = "Take the deadline out of the task text"
 complexity = "S"
 objective = "Small models often write 'Check the pricing page by Friday' as the task and leave the deadline empty. Moving 'by Friday' into the deadline fixes the commonest scoring error."
-behaviour = "split_deadline(task) in meeting_notes/deadlines.py returns (task, deadline) when the task ends with 'by <weekday, next weekday, tomorrow, end of ..., or day and month>', else (task, None)."
-hint = "m = re.search(r'\\s+by\\s+((?:next\\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)|tomorrow|end of \\w+|\\d{1,2} \\w+)\\.?$', task, re.I); return (task[:m.start()], normalize_deadline(m.group(1))) if m else (task, None)."
+behaviour = "split_deadline(task) in meeting_notes/deadlines.py returns (task without the deadline, deadline) when the task ends with a deadline: 'by' or 'on' and a weekday or next weekday; 'by' and tomorrow, end of the week or month, or day and month; or only today, tonight, tomorrow, this week or next week. Otherwise it returns (task, None), also when the word before the deadline shows that it belongs to the task, as in 'Prepare the plan for next week'."
+hint = "Try three patterns in this order with re.search(pattern, task, re.I). 1: r'\\s+(?:by|on)\\s+((?:next\\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))\\.?$'. 2: r'\\s+by\\s+(?:the\\s+)?(tomorrow|end of (?:the\\s+)?\\w+|\\d{1,2}\\s+\\w+)\\.?$'. 3: r'\\s+(today|tonight|tomorrow|this week|next week)\\.?$'. For the first match m: rest = task[:m.start()]; when the last word of rest is one of to, for, of, from, until, in, about or since, return (task, None); otherwise return (rest, normalize_deadline(m.group(1))). Without a match return (task, None)."
 files = ["meeting_notes/deadlines.py", "tests/test_deadlines_split.py"]
 test = "tests/test_deadlines_split.py"
 needs = ["T0129-01"]
@@ -36,7 +48,11 @@ check = '''
 from meeting_notes.deadlines import split_deadline
 assert split_deadline("Check the pricing page by Friday") == ("Check the pricing page", "Friday")
 assert split_deadline("Send the slides by next Monday") == ("Send the slides", "next Monday")
-assert split_deadline("Book a room") == ("Book a room", None) and split_deadline("Stand by the plan") == ("Stand by the plan", None)
+assert split_deadline("Finish the error messages today") == ("Finish the error messages", "today")
+assert split_deadline("Publish the page on Thursday.") == ("Publish the page", "Thursday")
+assert split_deadline("Get three quotes by the end of the month") == ("Get three quotes", "end of the month")
+for task in ("Book a room", "Stand by the plan", "Prepare the plan for next week", "Move the launch to tomorrow"):
+    assert split_deadline(task) == (task, None), split_deadline(task)
 '''
 
 [[tasks]]
@@ -133,6 +149,95 @@ assert any(q.text == "Should we hire a designer?" for q in out.open_questions)
 '''
 
 [[tasks]]
+id = "T0210-12"
+title = "Recognise a listed question by the reply to it"
+complexity = "S"
+objective = "A real model often quotes the reply ('I don't know yet') as evidence for an open question. The question itself was then added a second time from the transcript."
+behaviour = "reconcile_questions in meeting_notes/questions.py does not add a question found in the transcript when the quote of a question already listed is part of the turn directly after it, because that quote is the reply to the same question. Other found questions are added as before."
+hint = "In the loop that adds the questions found in the transcript, add one more reason to skip a question. Before the loop: turns = split_turns(transcript). Inside it: find the number i of the first turn whose normalised text contains the normalised found question; reply = the normalised text of turn i + 1, or '' when there is no such turn or it is the last one. Skip the found question when the normalised quote of any question already listed is not empty and is contained in reply. Use the normalising helper that is already in the file (lower case, single spaces, without final punctuation and double quotes). Keep every other rule of the function."
+files = ["meeting_notes/questions.py", "tests/test_questions_reply_quote.py"]
+test = "tests/test_questions_reply_quote.py"
+needs = ["T0131-10"]
+context = ["meeting_notes/models.py"]
+check = '''
+from meeting_notes.questions import reconcile_questions
+from meeting_notes.models import MeetingNotes
+t = ("Omar: What about the old server, do we keep it?\nJon: I don't know yet. It depends on the hosting costs.\n"
+     "Ana: Should we invite the sales team?\nMia: Not sure yet.\nSam: Who owns the budget review?")
+n = MeetingNotes(open_questions=[{"text": "Whether the old server will be kept", "quote": "I don't know yet. It depends on the hosting costs."}])
+out = [q.text for q in reconcile_questions(n, t).open_questions]
+assert out == ["Whether the old server will be kept", "Should we invite the sales team?", "Who owns the budget review?"], out
+'''
+
+[[tasks]]
+id = "T0210-13"
+title = "End a found task before a name or a reason"
+complexity = "S"
+objective = "'I'll take the training session, Nora, you have enough to do' became a task with the whole sentence as its text and was listed next to the same task from the model."
+behaviour = "add_missing_commitments in meeting_notes/commitments.py shortens the text of every commitment found in the transcript before comparing and adding it: the text ends before a comma that is followed by the name of a speaker or by you, so, since or because. Other commas stay, and the quote stays complete."
+hint = "Add a helper trim_task(task, names): build the pattern r',\\s+(?:' + '|'.join(list of re.escape(name) for all names plus 'you', 'so', 'since', 'because') + r')\\b' and return re.split(pattern, task, maxsplit=1, flags=re.I)[0].strip(). names are the speakers in split_turns(transcript). In add_missing_commitments, as the first step for each found commitment, replace its task by the trimmed text; keep its quote and owner. Everything after that stays the same."
+files = ["meeting_notes/commitments.py", "tests/test_commitments_trim.py"]
+test = "tests/test_commitments_trim.py"
+needs = ["T0127-09"]
+context = ["meeting_notes/models.py"]
+check = '''
+from meeting_notes.commitments import add_missing_commitments
+from meeting_notes.models import MeetingNotes
+t = ("Zoe: I'll take the training session, Nora, you have enough to do.\nNora: Thanks.\nBen: I'll print the signs, because the shop is closed on Monday.\n"
+     "Ana: I'll order tea, coffee and cake.")
+def tasks(notes):
+    return [(a.owner, a.task) for a in add_missing_commitments(notes, t).action_items]
+assert tasks(MeetingNotes()) == [("Zoe", "Take the training session"), ("Ben", "Print the signs"), ("Ana", "Order tea, coffee and cake")], tasks(MeetingNotes())
+listed = MeetingNotes(action_items=[{"task": "Complete the training session", "owner": "Zoe", "quote": "It has to happen before May."}])
+assert tasks(listed) == [("Zoe", "Complete the training session"), ("Ben", "Print the signs"), ("Ana", "Order tea, coffee and cake")], tasks(listed)
+assert add_missing_commitments(MeetingNotes(), t).action_items[0].quote == "I'll take the training session, Nora, you have enough to do."
+'''
+
+[[tasks]]
+id = "T0210-10"
+title = "Make sure a correct answer survives the cleaning rules"
+complexity = "M"
+objective = "The cleaning rules exist to fix wrong answers. They must leave a correct answer as it is, otherwise every added rule can make the notes worse."
+behaviour = "tests/test_pipeline_keeps_good_answers.py passes a correct model answer for a realistic fictional meeting through generate_notes with FakeOllamaClient and asserts that the decisions, the action items (task, owner, deadline) and the open questions come out unchanged."
+hint = "Use the meeting and the answer of the acceptance check, or a similar fictional one. FakeOllamaClient(responses=[json.dumps(answer)]). Compare lists of texts and (task, owner, deadline) tuples, so a failure shows what was lost or added."
+files = ["tests/test_pipeline_keeps_good_answers.py"]
+test = "tests/test_pipeline_keeps_good_answers.py"
+needs = ["T0126-11", "T0127-09", "T0128-09", "T0131-10", "T0210-03", "T0210-05", "T0210-07", "T0208-09", "T0210-11", "T0210-12", "T0210-13"]
+context = ["meeting_notes/fake_client.py"]
+check = '''
+import json, subprocess, sys
+from meeting_notes.fake_client import FakeOllamaClient
+from meeting_notes.pipeline import generate_notes
+transcript = """Omar: Quick stand-up. Lena, how is the login page?
+Lena: Nearly done. I'll finish the error messages today.
+Omar: Jon, what about the database move?
+Jon: We could do it on Saturday night, so users are not affected.
+Omar: Right, Saturday night it is. Can you write the rollback plan?
+Jon: Yes, I'll do that by Friday.
+Lena: Someone should update the help page too.
+Omar: True. What about the old server, do we keep it?
+Jon: I don't know yet. It depends on the hosting costs.
+Omar: We agreed to stop the weekly status email, right?
+Lena: Yes, everyone was fine with that."""
+answer = {"summary": "The team planned the database move.",
+          "decisions": [{"text": "Move the database on Saturday night", "quote": "Right, Saturday night it is."},
+                        {"text": "Stop the weekly status email", "quote": "We agreed to stop the weekly status email, right?"}],
+          "action_items": [{"task": "Finish the error messages on the login page", "owner": "Lena", "deadline": "today", "quote": "I'll finish the error messages today."},
+                           {"task": "Write the rollback plan", "owner": "Jon", "deadline": "Friday", "quote": "Yes, I'll do that by Friday."},
+                           {"task": "Update the help page", "owner": "Unassigned", "deadline": "Not specified", "quote": "Someone should update the help page too."}],
+          "open_questions": [{"text": "Do we keep the old server?", "quote": "What about the old server, do we keep it?"}]}
+n = generate_notes(transcript, FakeOllamaClient(responses=[json.dumps(answer)]), "fake-model")
+assert [d.text for d in n.decisions] == [d["text"] for d in answer["decisions"]], n.decisions
+assert [(a.task, a.owner, a.deadline) for a in n.action_items] == [(a["task"], a["owner"], a["deadline"]) for a in answer["action_items"]], n.action_items
+assert len(n.warnings) == 1 and "Move the database on Saturday night" in n.warnings[0], n.warnings
+assert [q.text for q in n.open_questions] == ["Do we keep the old server?"], n.open_questions
+src = open("tests/test_pipeline_keeps_good_answers.py", encoding="utf-8").read()
+assert "generate_notes" in src and src.count("assert") >= 3
+p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_pipeline_keeps_good_answers.py"], capture_output=True, text=True)
+assert p.returncode == 0 and " passed" in p.stdout, p.stdout[-2500:]
+'''
+
+[[tasks]]
 id = "T0210-08"
 title = "Document the known limitations"
 complexity = "S"
@@ -161,6 +266,27 @@ check = '''
 text = open("docs/evaluation.md", encoding="utf-8").read()
 for needle in ("# Evaluation", "python -m evaluation.run_eval --model", "evaluation/cases", "owner_correct", "false_decisions", "quotes_verified", "## Adding a case"):
     assert needle in text, needle
+'''
+
+[[tasks]]
+id = "T0210-01"
+title = "Run the evaluation against a real local model"
+complexity = "M"
+objective = "The evaluation must run on real inference, not only fakes. This integration test runs every case with the OLLAMA_MODEL model, prints the table, and requires the core pricing example to come out right."
+behaviour = "tests/test_integration_eval.py marked @pytest.mark.ollama runs run_eval with OllamaClient(timeout=900) on all cases, prints summary_table, and asserts for the pricing case: owner and deadline correct and no false decisions."
+hint = "pytestmark = pytest.mark.ollama; skip when OLLAMA_MODEL is unset. results = run_eval(OllamaClient(timeout=900), os.environ['OLLAMA_MODEL'], load_cases()); print(summary_table(results)) so the table appears with -s; score = next(r['score'] for r in results if r['name'] == 'pricing'); then assert score['owner_correct'] == 1 and score['deadline_correct'] == 1 and score['false_decisions'] == 0, score. Assert nothing about the other cases: they are information."
+files = ["tests/test_integration_eval.py"]
+test = "tests/test_integration_eval.py"
+context = ["evaluation/run_eval.py", "evaluation/scoring.py", "meeting_notes/ollama_client.py"]
+needs = ["T0209-08"]
+check = '''
+import os, subprocess, sys
+assert os.environ.get("OLLAMA_MODEL"), "this check needs a real local model"
+text = open("tests/test_integration_eval.py", encoding="utf-8").read()
+assert "pytest.mark.ollama" in text and "run_eval" in text
+p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-s", "-p", "no:cacheprovider", "-m", "ollama", "tests/test_integration_eval.py"],
+                   capture_output=True, text=True, timeout=3600)
+assert p.returncode == 0 and " passed" in p.stdout and "| pricing |" in p.stdout, p.stdout[-3000:]
 '''
 
 [[tasks]]
@@ -196,48 +322,4 @@ check = '''
 from meeting_notes.pipeline import clean_notes
 from meeting_notes.models import MeetingNotes
 assert clean_notes(MeetingNotes(summary="One. Two. Three. Four. Five. Six. Seven."), "").summary == "One. Two. Three. Four. Five."
-'''
-
-[[tasks]]
-id = "T0210-10"
-title = "Make sure a correct answer survives the cleaning rules"
-complexity = "M"
-objective = "The cleaning rules exist to fix wrong answers. They must leave a correct answer as it is, otherwise every added rule can make the notes worse."
-behaviour = "tests/test_pipeline_keeps_good_answers.py passes a correct model answer for a realistic fictional meeting through generate_notes with FakeOllamaClient and asserts that the decisions, the action items (task, owner, deadline) and the open questions come out unchanged."
-hint = "Use the meeting and the answer of the acceptance check, or a similar fictional one. FakeOllamaClient(responses=[json.dumps(answer)]). Compare lists of texts and (task, owner, deadline) tuples, so a failure shows what was lost or added."
-files = ["tests/test_pipeline_keeps_good_answers.py"]
-test = "tests/test_pipeline_keeps_good_answers.py"
-needs = ["T0126-11", "T0127-09", "T0128-09", "T0131-10", "T0210-03", "T0210-05", "T0210-07", "T0208-09"]
-context = ["meeting_notes/fake_client.py"]
-check = '''
-import json, subprocess, sys
-from meeting_notes.fake_client import FakeOllamaClient
-from meeting_notes.pipeline import generate_notes
-transcript = """Omar: Quick stand-up. Lena, how is the login page?
-Lena: Nearly done. I'll finish the error messages today.
-Omar: Jon, what about the database move?
-Jon: We could do it on Saturday night, so users are not affected.
-Omar: Right, Saturday night it is. Can you write the rollback plan?
-Jon: Yes, I'll do that by Friday.
-Lena: Someone should update the help page too.
-Omar: True. What about the old server, do we keep it?
-Jon: I don't know yet. It depends on the hosting costs.
-Omar: We agreed to stop the weekly status email, right?
-Lena: Yes, everyone was fine with that."""
-answer = {"summary": "The team planned the database move.",
-          "decisions": [{"text": "Move the database on Saturday night", "quote": "Right, Saturday night it is."},
-                        {"text": "Stop the weekly status email", "quote": "We agreed to stop the weekly status email, right?"}],
-          "action_items": [{"task": "Finish the error messages on the login page", "owner": "Lena", "deadline": "today", "quote": "I'll finish the error messages today."},
-                           {"task": "Write the rollback plan", "owner": "Jon", "deadline": "Friday", "quote": "Yes, I'll do that by Friday."},
-                           {"task": "Update the help page", "owner": "Unassigned", "deadline": "Not specified", "quote": "Someone should update the help page too."}],
-          "open_questions": [{"text": "Do we keep the old server?", "quote": "What about the old server, do we keep it?"}]}
-n = generate_notes(transcript, FakeOllamaClient(responses=[json.dumps(answer)]), "fake-model")
-assert [d.text for d in n.decisions] == [d["text"] for d in answer["decisions"]], n.decisions
-assert [(a.task, a.owner, a.deadline) for a in n.action_items] == [(a["task"], a["owner"], a["deadline"]) for a in answer["action_items"]], n.action_items
-assert len(n.warnings) == 1 and "Move the database on Saturday night" in n.warnings[0], n.warnings
-assert [q.text for q in n.open_questions] == ["Do we keep the old server?"], n.open_questions
-src = open("tests/test_pipeline_keeps_good_answers.py", encoding="utf-8").read()
-assert "generate_notes" in src and src.count("assert") >= 3
-p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_pipeline_keeps_good_answers.py"], capture_output=True, text=True)
-assert p.returncode == 0 and " passed" in p.stdout, p.stdout[-2500:]
 '''
