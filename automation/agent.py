@@ -81,9 +81,30 @@ def pytest(*paths):
     return run([PY, "-m", "pytest", "-q", "-p", "no:cacheprovider", *paths])
 
 
+# A check may look at one widget while the rest of the page has crashed, so every run of the page is checked.
+PAGE_ERRORS_FAIL = '''import pytest
+from streamlit.testing.v1 import AppTest
+
+
+@pytest.fixture(autouse=True)
+def page_must_not_crash(monkeypatch):
+    run = AppTest._run
+
+    def checked(self, *args, **kwargs):
+        page = run(self, *args, **kwargs)
+        errors = [e.message for e in page.exception]
+        assert not errors, f"the page shows an error: {errors}"
+        return page
+
+    monkeypatch.setattr(AppTest, "_run", checked)
+'''
+
+
 def acceptance(task):
     """Run the task's check as a pytest test so failures show the actual values, not a bare AssertionError."""
     with tempfile.TemporaryDirectory() as tmp:
+        if "AppTest" in task["check"]:
+            (Path(tmp) / "conftest.py").write_text(PAGE_ERRORS_FAIL, encoding="utf-8")
         test = Path(tmp) / "test_acceptance.py"
         test.write_text("def test_acceptance():\n" + textwrap.indent(textwrap.dedent(task["check"]).strip(), "    ") + "\n",
                         encoding="utf-8")

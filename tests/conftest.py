@@ -3,6 +3,7 @@ a test that switches to another fake model or Ollama address cannot affect the n
 `ollama` can reach the real model server: any other test would be slow and give a different result each time."""
 import os
 import socket
+import sys
 
 import pytest
 
@@ -44,3 +45,20 @@ def no_real_model(request, monkeypatch):
         return connect(self, address)
 
     monkeypatch.setattr(socket.socket, "connect", guarded)
+
+
+@pytest.fixture(autouse=True)
+def page_must_not_crash(monkeypatch):
+    """A test may look at one widget while the rest of the page has crashed: any error on the page fails the test."""
+    testing = sys.modules.get("streamlit.testing.v1")
+    if testing is None:  # this test file does not open the app
+        return
+    run = testing.AppTest._run
+
+    def checked(self, *args, **kwargs):
+        page = run(self, *args, **kwargs)
+        errors = [e.message for e in page.exception]
+        assert not errors, f"the page shows an error: {errors}"
+        return page
+
+    monkeypatch.setattr(testing.AppTest, "_run", checked)

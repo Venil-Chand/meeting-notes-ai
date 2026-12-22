@@ -384,7 +384,7 @@ Verify privacy, session isolation, and handling of instructions spoken inside tr
 | T0208-08 | Only talk to an Ollama server on this computer | M | T0123-01 | is_local_url(url) in meeting_notes/ollama_client.py is True for http(s) URLs whose host is localhost, 127.x.x.x or ::1; OllamaClient raises ValueError mentioning MEETING_NOTES_ALLOW_REMOTE for other hosts unless that variable is '1'. |
 | T0208-09 | Keep every warning until the notes are shown | S | T0208-07, T0126-11, T0130-08 | After generate_notes, notes.warnings contains the warnings of every step: an unclear decision, a removed planted instruction and a quote that was not found. |
 | T0208-R1 (reserve) | Document how the app protects meeting content | S | — | docs/privacy.md with sections 'What stays on your computer', 'What is never logged', 'Instructions inside transcripts' and 'Remote Ollama servers', mentioning MEETING_NOTES_ALLOW_REMOTE and 127.0.0.1. |
-| T0208-R2 (reserve) | Warn about planted instructions in the app | M | T0208-05, T0124-08 | When a transcript is ready, app.py shows st.warning naming how many suspicious lines suspicious_lines found ('1 line looks like an instruction to the AI...'). |
+| T0208-R2 (reserve) | Warn about planted instructions in the app | M | T0208-05, T0124-08 | When the session holds a transcript with lines found by suspicious_lines, app.py shows one st.warning with their number: '1 line looks like an instruction to the AI. Check the notes carefully.' or '2 lines look like an instruction to the AI. Check the notes carefully.' Without a transcript or without such lines there is no warning. |
 
 ## Tue 09 Feb 2027 — [2027-02-09.toml](2027-02-09.toml)
 

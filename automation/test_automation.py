@@ -384,3 +384,16 @@ def test_summarize_says_where_a_wrongly_imported_name_lives(repo):
 def test_run_keeps_the_error_that_comes_before_a_long_trace(repo):
     rc, out = agent.run([agent.PY, "-c", "import sys; print('E   the real error'); print('trace ' * 5000, file=sys.stderr); sys.exit(1)"])
     assert rc == 1 and "the real error" in agent.summarize("x\n" + out)
+
+
+def test_a_crashed_page_fails_the_check(tmp_path):
+    """A check that looks at one widget must still fail when the rest of the page has crashed."""
+    app = tmp_path / "app.py"
+    app.write_text('import streamlit as st\nst.title("Hi")\nst.write(st.session_state["missing"])\n', encoding="utf-8")
+    check = (f"from streamlit.testing.v1 import AppTest\nat = AppTest.from_file({str(app)!r}).run(timeout=60)\n"
+             'assert at.title[0].value == "Hi"')
+    rc, out = agent.acceptance({"check": check})
+    assert rc != 0 and "the page shows an error" in out
+    app.write_text('import streamlit as st\nst.title("Hi")\n', encoding="utf-8")
+    rc, out = agent.acceptance({"check": check})
+    assert rc == 0, out
