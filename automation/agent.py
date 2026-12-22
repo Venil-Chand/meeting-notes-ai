@@ -126,7 +126,7 @@ def capabilities(model):
     return _capabilities[model]
 
 
-def chat(model, prompt, attempt=1, timeout=1800):
+def chat(model, prompt, attempt=1, timeout=3600):  # a long file takes over 30 minutes at 2.8 tokens/s
     # A new seed and more temperature on each retry, otherwise the model repeats the same wrong answer.
     body = {"model": model, "stream": False, "keep_alive": "60m",
             "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}],
