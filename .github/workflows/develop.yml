@@ -5,10 +5,11 @@ name: Automated development
 # Scheduled runs work on the date's backlog; manual runs are rehearsals on rehearsal/* branches only.
 on:
   schedule:
-    # 14:17, 18:17 and 21:17 Auckland time (NZDT, UTC+13) from 20 January to 14 February. The gate also
-    # checks the year and the Auckland date and stops before downloading anything outside 2027-01-20..02-14.
-    - cron: "17 1,5,8 20-31 1 *"
-    - cron: "17 1,5,8 1-14 2 *"
+    # 13:17, 16:17, 19:17 and 21:17 Auckland time (NZDT, UTC+13) from 20 January to 14 February, when the UTC
+    # and Auckland dates agree. The gate also checks the year and the Auckland date and stops before downloading
+    # anything outside 2027-01-20..02-14. 15 February only publishes the release if the last date could not.
+    - cron: "17 0,3,6,8 20-31 1 *"
+    - cron: "17 0,3,6,8 1-15 2 *"
   workflow_dispatch:
     inputs:
       backlog:
@@ -68,6 +69,7 @@ jobs:
       model: ${{ inputs.model || 'qwen3.5:9b' }}
       backlog: ${{ inputs.backlog }}
       branch: ${{ inputs.branch }}
+      previous: ${{ needs.round-1.outputs.date }}
       skip: ${{ needs.round-1.outputs.blocked }}
       last: ${{ fromJSON(inputs.max_tasks || '7') <= 2 && 'true' || 'false' }}
 
@@ -82,6 +84,7 @@ jobs:
       model: ${{ inputs.model || 'qwen3.5:9b' }}
       backlog: ${{ inputs.backlog }}
       branch: ${{ inputs.branch }}
+      previous: ${{ needs.round-2.outputs.date }}
       skip: ${{ needs.round-2.outputs.blocked }}
       last: ${{ fromJSON(inputs.max_tasks || '7') <= 3 && 'true' || 'false' }}
 
@@ -96,6 +99,7 @@ jobs:
       model: ${{ inputs.model || 'qwen3.5:9b' }}
       backlog: ${{ inputs.backlog }}
       branch: ${{ inputs.branch }}
+      previous: ${{ needs.round-3.outputs.date }}
       skip: ${{ needs.round-3.outputs.blocked }}
       last: ${{ fromJSON(inputs.max_tasks || '7') <= 4 && 'true' || 'false' }}
 
@@ -110,6 +114,7 @@ jobs:
       model: ${{ inputs.model || 'qwen3.5:9b' }}
       backlog: ${{ inputs.backlog }}
       branch: ${{ inputs.branch }}
+      previous: ${{ needs.round-4.outputs.date }}
       skip: ${{ needs.round-4.outputs.blocked }}
       last: ${{ fromJSON(inputs.max_tasks || '7') <= 5 && 'true' || 'false' }}
 
@@ -124,6 +129,7 @@ jobs:
       model: ${{ inputs.model || 'qwen3.5:9b' }}
       backlog: ${{ inputs.backlog }}
       branch: ${{ inputs.branch }}
+      previous: ${{ needs.round-5.outputs.date }}
       skip: ${{ needs.round-5.outputs.blocked }}
       last: ${{ fromJSON(inputs.max_tasks || '7') <= 6 && 'true' || 'false' }}
 
@@ -138,6 +144,7 @@ jobs:
       model: ${{ inputs.model || 'qwen3.5:9b' }}
       backlog: ${{ inputs.backlog }}
       branch: ${{ inputs.branch }}
+      previous: ${{ needs.round-6.outputs.date }}
       skip: ${{ needs.round-6.outputs.blocked }}
       last: ${{ 'true' }}
 

@@ -138,7 +138,13 @@ def run_suite(cwd):
 def cmd_gate(a):
     """Decide what this run does. Nothing here downloads the model or changes the repository."""
     day = auckland_today()
+    # Midnight passed since the previous round: only merge the finished date's work, then the run ends.
+    closing = bool(a.previous) and a.previous != str(day)
+    if closing:
+        day = dt.date.fromisoformat(a.previous)
     if a.mode == "schedule":
+        if day == WINDOW[1] + dt.timedelta(days=1) and not git("tag", "-l", "v1.0.0", "final-report-*"):
+            day, closing = WINDOW[1], True  # the last date ended before its release: finish that, develop nothing
         if not in_window(day):
             outputs(go="false")
             summary(f"Stopped: Auckland date {day} is outside {WINDOW[0]} to {WINDOW[1]}. Nothing was downloaded or changed.")
@@ -161,16 +167,18 @@ def cmd_gate(a):
     if a.mode == "schedule":
         windows = day >= WINDOW[1] - dt.timedelta(days=1)  # Windows verification on the last two dates
         last_run = dt.datetime.now(dt.timezone.utc).hour >= 8  # the 21:17 Auckland run
-        final = day == WINDOW[1] and (last_run or landed >= TARGET)
+        final = day == WINDOW[1] and (closing or last_run or landed >= TARGET)
     else:
         windows, final = a.windows == "true", a.final == "true"
     cap = day_cap(day)
+    develop = on_branch < cap and not closing
     outputs(go="true", date=day, backlog=backlog, branch=branch, target=target, base=base, start=start,
-            landed=landed, on_branch=on_branch, cap=cap, need_model="true" if on_branch < cap else "false",
+            landed=landed, on_branch=on_branch, cap=cap, need_model=str(develop).lower(),
             # a pending merge still needs Ollama for the real-model integration tests
-            need_ollama="true" if on_branch < cap or landed < on_branch else "false",
+            need_ollama=str(develop or landed < on_branch).lower(),
             windows=str(windows).lower(), final=str(final).lower())
-    summary(f"Auckland date {day}: {landed} task commits landed on `{target}`, {on_branch} on `{branch}`; target {TARGET}.")
+    summary(f"Auckland date {day}: {landed} task commits landed on `{target}`, {on_branch} on `{branch}`; target {TARGET}."
+            + (" This round only merges finished work and starts nothing new." if closing else ""))
 
 
 def cmd_verify(a):
@@ -594,6 +602,7 @@ def main(argv=None):
     g.add_argument("--branch", default="")
     g.add_argument("--windows", default="false")
     g.add_argument("--final", default="false")
+    g.add_argument("--previous", default="", help="Auckland date of the round before this one in the same run")
     v = sub.add_parser("verify")
     for s in (v,):
         s.add_argument("--mode", required=True)

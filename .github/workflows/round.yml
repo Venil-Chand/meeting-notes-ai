@@ -24,6 +24,10 @@ on:
       final:
         type: string
         default: "false"
+      previous:
+        description: Auckland date of the round before this one in the same run
+        type: string
+        default: ""
       last:
         description: "true when the caller runs no round after this one"
         type: string
@@ -87,7 +91,8 @@ jobs:
           BRANCH: ${{ inputs.branch }}
           WINDOWS: ${{ inputs.windows }}
           FINAL: ${{ inputs.final }}
-        run: python3 -I automation/ops.py gate --mode "$MODE" --backlog "$BACKLOG" --branch "$BRANCH" --windows "$WINDOWS" --final "$FINAL"
+          PREVIOUS: ${{ inputs.previous }}
+        run: python3 -I automation/ops.py gate --mode "$MODE" --backlog "$BACKLOG" --branch "$BRANCH" --windows "$WINDOWS" --final "$FINAL" --previous "$PREVIOUS"
 
       - name: Resume from the working branch
         if: steps.gate.outputs.go == 'true'

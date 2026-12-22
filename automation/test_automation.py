@@ -50,10 +50,10 @@ def test_gate_in_schedule_mode(repo, monkeypatch, tmp_path_factory):
     monkeypatch.setenv("GITHUB_OUTPUT", str(out))
     monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
 
-    def gate(day):
+    def gate(day, previous=""):
         out.write_text("")
         monkeypatch.setattr(ops, "auckland_today", lambda: day)
-        ops.cmd_gate(argparse.Namespace(mode="schedule", backlog="", branch="", windows="false", final="false"))
+        ops.cmd_gate(argparse.Namespace(mode="schedule", backlog="", branch="", windows="false", final="false", previous=previous))
         return dict(line.split("=", 1) for line in out.read_text().splitlines())
 
     assert gate(dt.date(2027, 1, 19)) == {"go": "false"}  # outside the window: stop before anything else
@@ -64,6 +64,19 @@ def test_gate_in_schedule_mode(repo, monkeypatch, tmp_path_factory):
     assert gate(dt.date(2027, 2, 13))["windows"] == "true"
     g = gate(dt.date(2027, 2, 14))
     assert (g["cap"], g["windows"]) == ("7", "true")
+
+    # Midnight passes during a run: the next round merges the finished date's work and develops nothing.
+    make_commit(repo, "meeting_notes/a.py", "1", "T1\n\nTask-ID: T0120-01")
+    git(repo, "update-ref", "refs/remotes/origin/auto/2027-01-20", "HEAD")
+    g = gate(dt.date(2027, 1, 21), previous="2027-01-20")
+    assert (g["date"], g["branch"], g["start"], g["need_model"], g["need_ollama"], g["on_branch"], g["landed"]) == (
+        "2027-01-20", "auto/2027-01-20", "origin/auto/2027-01-20", "false", "true", "1", "0")
+    assert gate(dt.date(2027, 1, 20), previous="2027-01-20")["need_model"] == "true"
+    # The last date ended without its release: 15 February publishes it, and does nothing once it exists.
+    g = gate(dt.date(2027, 2, 15))
+    assert (g["date"], g["need_model"], g["final"]) == ("2027-02-14", "false", "true")
+    git(repo, "tag", "v1.0.0")
+    assert gate(dt.date(2027, 2, 15)) == {"go": "false"}
 
 
 def test_seven_is_a_floor_except_on_the_release_date():
@@ -301,11 +314,11 @@ def test_summarize_surfaces_streamlit_app_errors():
     assert "no button labelled 'Use this sample'" in agent.summarize(missing)
 
 
-def test_candidates_put_earlier_unfinished_work_first():
-    t = lambda i, r=False: {"id": i, "reserve": r}
-    today = {"tasks": [t("T2-1"), t("T2-R1", True)]}
-    earlier = [{"tasks": [t("T1-1"), t("T1-R1", True)]}]
-    assert [x["id"] for x in agent.candidates(today, earlier)] == ["T1-1", "T2-1", "T2-R1", "T1-R1"]
+def test_candidates_put_todays_tasks_and_what_they_need_first():
+    t = lambda i, r=False, needs=(): {"id": i, "reserve": r, "needs": list(needs)}
+    today = {"tasks": [t("T2-1", needs=["T1-3"]), t("T2-R1", True)]}
+    earlier = [{"tasks": [t("T1-1"), t("T1-2"), t("T1-3", needs=["T1-2"]), t("T1-R1", True)]}]
+    assert [x["id"] for x in agent.candidates(today, earlier)] == ["T1-2", "T1-3", "T2-1", "T1-1", "T2-R1", "T1-R1"]
 
 
 def main_tasks():

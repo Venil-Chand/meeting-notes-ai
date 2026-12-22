@@ -52,16 +52,16 @@ python -m pytest automation/test_automation.py
 
 ## Automated development workflow
 
-[`develop.yml`](../.github/workflows/develop.yml) runs on a date-guarded schedule, three times a day within a fixed development window (`WINDOW` in [`automation/ops.py`](../automation/ops.py)). Outside the window the gate stops before anything is downloaded or changed. Manual runs (`workflow_dispatch`) are rehearsals; see [Rehearsals](#rehearsals).
+[`develop.yml`](../.github/workflows/develop.yml) runs on a date-guarded schedule, four times a day within a fixed development window (`WINDOW` in [`automation/ops.py`](../automation/ops.py)). Outside the window the gate stops before anything is downloaded or changed. Manual runs (`workflow_dispatch`) are rehearsals; see [Rehearsals](#rehearsals).
 
 Each run chains up to seven rounds ([`round.yml`](../.github/workflows/round.yml)), and each round makes at most one commit:
 
 - The **develop** job runs the model and every test with a read-only token. It checks out the date's working branch `auto/<date>`, installs the pinned dependencies and Ollama, and runs one task.
 - The **publish** job holds write access and never runs project code. It validates the new commit with git alone (allowed paths, author and committer identity, exactly one task ID, no merge commits) and pushes it to the working branch.
 
-Tasks are chosen in this order: unfinished main tasks from earlier dates, the current date's main tasks, its reserve tasks, then earlier reserve tasks. A task waits until the tasks it needs are done. A task that stays blocked is skipped for the rest of the run and retried by later runs with new seeds.
+Tasks are chosen in this order: earlier tasks that the current date's main tasks need, those main tasks, other unfinished main tasks from earlier dates, the date's reserve tasks, then earlier reserve tasks. A task waits until the tasks it needs are done. A task that stays blocked is skipped for the rest of the run and retried by later runs with new seeds.
 
-`TARGET` in `automation/ops.py` is the minimum number of task commits per date. Later runs of a date keep working through unfinished tasks after it is reached; the last date stops at it, so the release and final report happen once. On the last two dates a Windows job checks a clean install, the tests and a real model on a Windows runner. On the last date the release steps below run.
+`TARGET` in `automation/ops.py` is the minimum number of task commits per date. Later runs of a date keep working through unfinished tasks after it is reached; the last date stops at it, so the release and final report happen once. When midnight passes during a run, its next round only merges the finished date's work and the run ends. If the last date ends without a release, the first run of the next day publishes it and develops nothing. On the last two dates a Windows job checks a clean install, the tests and a real model on a Windows runner. On the last date the release steps below run.
 
 ## Release and README update
 

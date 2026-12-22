@@ -453,12 +453,21 @@ def commit(task, files, stats, model, run_url):
 
 
 def candidates(backlog, earlier):
-    """Unfinished main tasks from earlier dates first (foundations before what builds on them), then
-    today's main tasks, then today's reserves, then earlier reserves."""
+    """Earlier tasks that today's main tasks build on, then today's main tasks, the other unfinished main
+    tasks, today's reserves and earlier reserves. A slow runner reaches seven before retrying old failures."""
     today = backlog["tasks"]
     old = [t for b in earlier for t in b["tasks"]]
-    return ([t for t in old if not t["reserve"]] + [t for t in today if not t["reserve"]]
-            + [t for t in today if t["reserve"]] + [t for t in old if t["reserve"]])
+    known, wanted = {t["id"]: t for t in old}, set()
+    stack = [n for t in today if not t["reserve"] for n in t["needs"]]
+    while stack:
+        n = stack.pop()
+        if n in known and n not in wanted:
+            wanted.add(n)
+            stack += known[n]["needs"]
+    main = [t for t in old if not t["reserve"]]
+    return ([t for t in old if t["id"] in wanted] + [t for t in today if not t["reserve"]]
+            + [t for t in main if t["id"] not in wanted] + [t for t in today if t["reserve"]]
+            + [t for t in old if t["reserve"] and t["id"] not in wanted])
 
 
 def environment(model):
