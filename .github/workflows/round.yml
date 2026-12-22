@@ -24,10 +24,10 @@ on:
       final:
         type: string
         default: "false"
-      previous:
-        description: Auckland date of the round before this one in the same run
+      closed:
+        description: "true when an earlier round of this run already merged the previous date's work"
         type: string
-        default: ""
+        default: "false"
       last:
         description: "true when the caller runs no round after this one"
         type: string
@@ -49,6 +49,8 @@ on:
         value: ${{ jobs.develop.outputs.windows }}
       final:
         value: ${{ jobs.develop.outputs.final }}
+      closed:
+        value: ${{ inputs.closed == 'true' || jobs.develop.outputs.closing == 'true' }}
 
 permissions: {}
 
@@ -73,6 +75,7 @@ jobs:
       base: ${{ steps.gate.outputs.base }}
       windows: ${{ steps.gate.outputs.windows }}
       final: ${{ steps.gate.outputs.final }}
+      closing: ${{ steps.gate.outputs.closing }}
       bundle: ${{ steps.bundle.outputs.bundle }}
       suite: ${{ steps.verify.outputs.suite }}
       merge_ready: ${{ steps.decide.outputs.merge_ready }}
@@ -91,8 +94,8 @@ jobs:
           BRANCH: ${{ inputs.branch }}
           WINDOWS: ${{ inputs.windows }}
           FINAL: ${{ inputs.final }}
-          PREVIOUS: ${{ inputs.previous }}
-        run: python3 -I automation/ops.py gate --mode "$MODE" --backlog "$BACKLOG" --branch "$BRANCH" --windows "$WINDOWS" --final "$FINAL" --previous "$PREVIOUS"
+          CLOSED: ${{ inputs.closed }}
+        run: python3 -I automation/ops.py gate --mode "$MODE" --backlog "$BACKLOG" --branch "$BRANCH" --windows "$WINDOWS" --final "$FINAL" --closed "$CLOSED"
 
       - name: Resume from the working branch
         if: steps.gate.outputs.go == 'true'
@@ -192,11 +195,13 @@ jobs:
           INTEGRATION: ${{ steps.integration.outcome }}
           NEW: ${{ steps.bundle.outputs.new_commits }}
           LAST: ${{ steps.last.outputs.last }}
+          CLOSING: ${{ steps.gate.outputs.closing }}
         run: |
           # Merge at the end of every run, so a date that falls short still lands its tested work on main.
           ready=false; more=false
           if [ "$LAST" = true ] && [ "$SUITE_OK" = true ] && [ "$INTEGRATION" != failure ]; then ready=true; fi
-          if [ "$LAST" != true ]; then more=true; fi
+          # After merging the previous date's work the run goes on with today's, even if that merge was refused.
+          if [ "$LAST" != true ] || [ "$CLOSING" = true ]; then more=true; fi
           echo "merge_ready=$ready" >> "$GITHUB_OUTPUT"; echo "more=$more" >> "$GITHUB_OUTPUT"
           echo "Round result: ${NEW:-0} new commit(s); ${COUNT:-0} for today on the branch; full suite ok: $SUITE_OK; integration: ${INTEGRATION:-not run}; last round: $LAST; merge ready: $ready." >> "$GITHUB_STEP_SUMMARY"
 

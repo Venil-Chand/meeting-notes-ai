@@ -61,7 +61,7 @@ Each run chains up to seven rounds ([`round.yml`](../.github/workflows/round.yml
 
 Tasks are chosen in this order: earlier tasks that the current date's main tasks need, those main tasks, other unfinished main tasks from earlier dates, the date's reserve tasks, then earlier reserve tasks. A task waits until the tasks it needs are done. A task that stays blocked is skipped for the rest of the run and retried by later runs with new seeds.
 
-`TARGET` in `automation/ops.py` is the minimum number of task commits per date. Later runs of a date keep working through unfinished tasks after it is reached; the last date stops at it, so the release and final report happen once. When midnight passes during a run, its next round only merges the finished date's work and the run ends. If the last date ends without a release, the first run of the next day publishes it and develops nothing. On the last two dates a Windows job checks a clean install, the tests and a real model on a Windows runner. On the last date the release steps below run.
+`TARGET` in `automation/ops.py` is the minimum number of task commits per date. Later runs of a date keep working through unfinished tasks after it is reached; the last date stops at it, so the release and final report happen once. If a date ends with tested commits that are not on `main` yet, because midnight passed during a run or a run failed, the next round merges them first and then continues with the new date. If the last date ends without a release, the first run of the next day publishes it and develops nothing. On the last two dates a Windows job checks a clean install, the tests and a real model on a Windows runner. On the last date the release steps below run.
 
 ## Release and README update
 

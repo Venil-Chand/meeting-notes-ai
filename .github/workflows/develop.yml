@@ -69,7 +69,7 @@ jobs:
       model: ${{ inputs.model || 'qwen3.5:9b' }}
       backlog: ${{ inputs.backlog }}
       branch: ${{ inputs.branch }}
-      previous: ${{ needs.round-1.outputs.date }}
+      closed: ${{ needs.round-1.outputs.closed }}
       skip: ${{ needs.round-1.outputs.blocked }}
       last: ${{ fromJSON(inputs.max_tasks || '7') <= 2 && 'true' || 'false' }}
 
@@ -84,7 +84,7 @@ jobs:
       model: ${{ inputs.model || 'qwen3.5:9b' }}
       backlog: ${{ inputs.backlog }}
       branch: ${{ inputs.branch }}
-      previous: ${{ needs.round-2.outputs.date }}
+      closed: ${{ needs.round-2.outputs.closed }}
       skip: ${{ needs.round-2.outputs.blocked }}
       last: ${{ fromJSON(inputs.max_tasks || '7') <= 3 && 'true' || 'false' }}
 
@@ -99,7 +99,7 @@ jobs:
       model: ${{ inputs.model || 'qwen3.5:9b' }}
       backlog: ${{ inputs.backlog }}
       branch: ${{ inputs.branch }}
-      previous: ${{ needs.round-3.outputs.date }}
+      closed: ${{ needs.round-3.outputs.closed }}
       skip: ${{ needs.round-3.outputs.blocked }}
       last: ${{ fromJSON(inputs.max_tasks || '7') <= 4 && 'true' || 'false' }}
 
@@ -114,7 +114,7 @@ jobs:
       model: ${{ inputs.model || 'qwen3.5:9b' }}
       backlog: ${{ inputs.backlog }}
       branch: ${{ inputs.branch }}
-      previous: ${{ needs.round-4.outputs.date }}
+      closed: ${{ needs.round-4.outputs.closed }}
       skip: ${{ needs.round-4.outputs.blocked }}
       last: ${{ fromJSON(inputs.max_tasks || '7') <= 5 && 'true' || 'false' }}
 
@@ -129,7 +129,7 @@ jobs:
       model: ${{ inputs.model || 'qwen3.5:9b' }}
       backlog: ${{ inputs.backlog }}
       branch: ${{ inputs.branch }}
-      previous: ${{ needs.round-5.outputs.date }}
+      closed: ${{ needs.round-5.outputs.closed }}
       skip: ${{ needs.round-5.outputs.blocked }}
       last: ${{ fromJSON(inputs.max_tasks || '7') <= 6 && 'true' || 'false' }}
 
@@ -144,7 +144,7 @@ jobs:
       model: ${{ inputs.model || 'qwen3.5:9b' }}
       backlog: ${{ inputs.backlog }}
       branch: ${{ inputs.branch }}
-      previous: ${{ needs.round-6.outputs.date }}
+      closed: ${{ needs.round-6.outputs.closed }}
       skip: ${{ needs.round-6.outputs.blocked }}
       last: ${{ 'true' }}
 

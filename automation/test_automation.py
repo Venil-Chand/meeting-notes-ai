@@ -43,17 +43,17 @@ def test_window_is_inclusive():
 def test_gate_in_schedule_mode(repo, monkeypatch, tmp_path_factory):
     import argparse, pathlib, shutil
     (repo / "backlog").mkdir()
-    for day in ("2027-01-20", "2027-02-13", "2027-02-14"):
+    for day in ("2027-01-20", "2027-01-21", "2027-02-13", "2027-02-14"):
         shutil.copy(pathlib.Path(__file__).parent.parent / "backlog" / f"{day}.toml", repo / "backlog")
     git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
     out = tmp_path_factory.mktemp("gh") / "out.txt"
     monkeypatch.setenv("GITHUB_OUTPUT", str(out))
     monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
 
-    def gate(day, previous=""):
+    def gate(day, closed="false"):
         out.write_text("")
         monkeypatch.setattr(ops, "auckland_today", lambda: day)
-        ops.cmd_gate(argparse.Namespace(mode="schedule", backlog="", branch="", windows="false", final="false", previous=previous))
+        ops.cmd_gate(argparse.Namespace(mode="schedule", backlog="", branch="", windows="false", final="false", closed=closed))
         return dict(line.split("=", 1) for line in out.read_text().splitlines())
 
     assert gate(dt.date(2027, 1, 19)) == {"go": "false"}  # outside the window: stop before anything else
@@ -65,16 +65,22 @@ def test_gate_in_schedule_mode(repo, monkeypatch, tmp_path_factory):
     g = gate(dt.date(2027, 2, 14))
     assert (g["cap"], g["windows"]) == ("7", "true")
 
-    # Midnight passes during a run: the next round merges the finished date's work and develops nothing.
+    # Midnight passed or a run failed: the previous date's tested work lands first, once per run.
     make_commit(repo, "meeting_notes/a.py", "1", "T1\n\nTask-ID: T0120-01")
     git(repo, "update-ref", "refs/remotes/origin/auto/2027-01-20", "HEAD")
-    g = gate(dt.date(2027, 1, 21), previous="2027-01-20")
-    assert (g["date"], g["branch"], g["start"], g["need_model"], g["need_ollama"], g["on_branch"], g["landed"]) == (
-        "2027-01-20", "auto/2027-01-20", "origin/auto/2027-01-20", "false", "true", "1", "0")
-    assert gate(dt.date(2027, 1, 20), previous="2027-01-20")["need_model"] == "true"
+    assert gate(dt.date(2027, 1, 20))["closing"] == "false"  # the date itself just continues
+    g = gate(dt.date(2027, 1, 21))
+    assert (g["date"], g["branch"], g["start"], g["closing"], g["need_model"], g["need_ollama"], g["on_branch"], g["landed"]) == (
+        "2027-01-20", "auto/2027-01-20", "origin/auto/2027-01-20", "true", "false", "true", "1", "0")
+    g = gate(dt.date(2027, 1, 21), closed="true")
+    assert (g["date"], g["closing"], g["need_model"]) == ("2027-01-21", "false", "true")
+    make_commit(repo, "meeting_notes/b.py", "1", "T2\n\nTask-ID: T0120-02")
+    git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")  # merged, and main has moved on
+    assert gate(dt.date(2027, 1, 21))["date"] == "2027-01-21"
     # The last date ended without its release: 15 February publishes it, and does nothing once it exists.
     g = gate(dt.date(2027, 2, 15))
     assert (g["date"], g["need_model"], g["final"]) == ("2027-02-14", "false", "true")
+    assert gate(dt.date(2027, 2, 15), closed="true") == {"go": "false"}
     git(repo, "tag", "v1.0.0")
     assert gate(dt.date(2027, 2, 15)) == {"go": "false"}
 
