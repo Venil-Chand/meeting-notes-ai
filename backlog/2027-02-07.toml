@@ -38,7 +38,7 @@ title = "Ask the model once more when its answer is unreadable"
 complexity = "M"
 objective = "One unreadable answer should not end the run. A second request asking for JSON only usually succeeds."
 behaviour = "generate_notes retries once with the user message plus '\\n\\nYour previous answer was not valid JSON. Reply with JSON only.' and raises GenerationError if the second answer also fails."
-hint = "Wrap parse in a loop for attempt in range(2); on ValueError the first time, append the sentence to the user message and call chat_json again."
+hint = "Keep everything else in pipeline.py unchanged. In _generate_one, replace return parse_notes(answer) with: try: return parse_notes(answer) except ValueError: user += '\\n\\nYour previous answer was not valid JSON. Reply with JSON only.'; answer = client.chat_json(...) with the same arguments again; return parse_notes(answer). Do not catch the second ValueError: generate_notes already turns it into GenerationError, so _generate_one must be called inside its try. An older test that gives the fake only one bad answer now gets a second, good one: change that test to responses=['bad'] * 5. If _generate_one does not exist, do the same where generate_notes parses the answer."
 files = ["meeting_notes/pipeline.py", "tests/test_pipeline_retry.py"]
 test = "tests/test_pipeline_retry.py"
 context = ["meeting_notes/fake_client.py"]
@@ -85,7 +85,7 @@ title = "Explain out-of-memory failures"
 complexity = "S"
 objective = "A model too large for free memory fails with a technical message. 'Try a smaller model' is the real fix."
 behaviour = "friendly_error returns advice mentioning 'smaller model' and 'memory' when an OllamaError's text mentions memory."
-hint = "Check 'memory' in str(exc).lower() before the generic OllamaError case."
+hint = "Make this the first check in friendly_error, before every isinstance check: if 'memory' in str(exc).lower(): return 'This model needs more memory than this computer has free. Close other programs or choose a smaller model.' Leave the other cases unchanged."
 files = ["meeting_notes/errors.py", "tests/test_errors_memory.py"]
 test = "tests/test_errors_memory.py"
 needs = ["T0207-04"]
@@ -102,7 +102,7 @@ title = "Show the error advice in the app"
 complexity = "M"
 objective = "The app should always show plain advice, never a raw exception, whichever step failed."
 behaviour = "app.py shows st.error(friendly_error(exc)) for any exception during generation, and the sidebar warning for an unreachable Ollama uses friendly_error too."
-hint = "except Exception as exc: st.error(friendly_error(exc)). In ui_sidebar: st.sidebar.warning(friendly_error(e))."
+hint = "In app.py import friendly_error from meeting_notes.errors and change only the except block of the generation: except Exception as exc: st.error(friendly_error(exc)). In render_sidebar change only the warning for an unreachable Ollama: st.sidebar.warning(friendly_error(e)). Keep all widgets and labels."
 files = ["app.py", "meeting_notes/ui_sidebar.py", "tests/test_app_friendly_errors.py"]
 test = "tests/test_app_friendly_errors.py"
 context = ["meeting_notes/errors.py"]
@@ -135,7 +135,7 @@ title = "Keep going when one part of a long meeting fails"
 complexity = "M"
 objective = "If part 1 of 5 fails, the other parts still hold useful notes. Keeping them with a warning beats losing everything."
 behaviour = "The chunked path of generate_notes continues past a failed chunk, adds the warning 'Part n of m could not be processed: <reason>', and raises GenerationError only when every chunk fails."
-hint = "Wrap each chunk's generation in try/except GenerationError; collect warnings; after merging, extend merged.warnings."
+hint = "Change only the loop over chunks. Before it: failed = []. Inside it: try: parts.append(_generate_one(...)) except (ValueError, GenerationError) as e: failed.append(f'Part {i} of {len(chunks)} could not be processed: {e}'). Unreadable answers arrive as ValueError, so both types are needed. Keep the on_progress call after each chunk. After the loop: if not parts: raise GenerationError('No part of the transcript could be processed. Try again or choose another model.'); notes = merge_notes(parts); notes.warnings.extend(failed). Other errors, such as Ollama not running, are not caught. The cleaning lines stay unchanged."
 files = ["meeting_notes/pipeline.py", "tests/test_pipeline_partial.py"]
 test = "tests/test_pipeline_partial.py"
 context = ["meeting_notes/fake_client.py"]
@@ -160,7 +160,7 @@ title = "Offer a Try again button after a failure"
 complexity = "M"
 objective = "After starting Ollama or choosing another model, people should retry with one click."
 behaviour = "app.py stores the last error in st.session_state['last_error'] and shows a 'Try again' button that reruns generation, clearing the error on success."
-hint = "Factor the generation into a function run_generation(); call it from both buttons; set last_error to the message on failure and None on success."
+hint = "Copy app.py and keep these two existing lines exactly as they are: the line that sets replace with st.checkbox('Replace my edits'), and if st.session_state.get('notes'): (with .get, because there are no notes after a failure). Move the generation into def run_generation(): above the Generate notes button; it does what the button did and sets st.session_state['last_error'] = None on success, or = friendly_error(exc) on failure instead of calling st.error. Initialise it with st.session_state.setdefault('last_error', None). The Generate notes button keeps its edit guard and calls run_generation(). Below that button, outside its if block: if st.session_state['last_error']: st.error(st.session_state['last_error']); if st.button('Try again'): run_generation(); st.rerun(). Keep everything else in app.py."
 files = ["app.py", "tests/test_app_try_again.py"]
 test = "tests/test_app_try_again.py"
 needs = ["T0207-06"]
@@ -185,7 +185,7 @@ title = "Retry a dropped connection to Ollama once"
 complexity = "S"
 objective = "Ollama can refuse a connection for a moment while it loads a model. One retry after a short pause avoids a false 'not running' error."
 behaviour = "OllamaClient(..., retries=1, sleep=time.sleep) retries list_models and chat_json once after sleep(1) on requests.ConnectionError before raising OllamaUnavailable."
-hint = "Store self.retries and self.sleep; wrap the session call in for attempt in range(self.retries + 1) with a sleep(1) between attempts."
+hint = "Add retries=1, sleep=time.sleep to __init__ and store both. Add one method: def _send(self, call): for attempt in range(self.retries + 1): try: return call() except requests.ConnectionError as e: if isinstance(e, requests.Timeout) or attempt == self.retries: raise; self.sleep(1). Then wrap only the two requests, inside the try blocks they are already in: r = self._send(lambda: self.session.get(...)) in list_models and r = self._send(lambda: self.session.post(...)) in chat_json, with unchanged arguments. The existing except blocks stay and still raise OllamaTimeout and OllamaUnavailable."
 files = ["meeting_notes/ollama_client.py", "tests/test_ollama_retry.py"]
 test = "tests/test_ollama_retry.py"
 needs = ["T0123-03"]
