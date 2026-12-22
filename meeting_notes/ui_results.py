@@ -28,6 +28,10 @@ def render_results(notes: Any, transcript: str = '') -> None:
         for warning in summary_warnings(d['summary'], transcript):
             st.warning(warning)
 
+    # Check if all lists are empty
+    if not (d['decisions'] or d['action_items'] or d['open_questions']):
+        st.info('No decisions, action items or open questions were found in this transcript.')
+
     # Decisions
     st.subheader('Decisions')
     for item in d['decisions']:
