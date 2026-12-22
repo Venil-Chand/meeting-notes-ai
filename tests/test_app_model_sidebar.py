@@ -9,7 +9,7 @@ def test_sidebar_fake_model():
     box = [s for s in at.sidebar.selectbox if s.label == "Ollama model"][0]
     assert list(box.options) == ["fake-model"] and box.value == "fake-model"
     t = [n for n in at.sidebar.number_input if n.label == "Timeout (seconds)"][0]
-    assert t.value == 120 and t.min == 10 and t.max == 900
+    assert t.value == 300 and t.min == 10 and t.max == 900
     del os.environ["MEETING_NOTES_FAKE_MODEL"]
 
 

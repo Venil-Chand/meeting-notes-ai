@@ -34,7 +34,7 @@ def render_sidebar(client):
         'Timeout (seconds)', 
         min_value=10, 
         max_value=900, 
-        value=120
+        value=300
     )
 
     return {'model': selected_model, 'timeout': timeout_value}
