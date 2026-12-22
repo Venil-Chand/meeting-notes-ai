@@ -64,5 +64,11 @@ def format_duration(seconds: float) -> str:
     return f'{m} min {s} s'
 
 
+def progress_message(model: str, done: int | None = None, total: int | None = None) -> str:
+    if done is None:
+        return f'Generating notes with {model}. This can take a minute on a laptop.'
+    return f'Generating notes with {model}: part {done} of {total}.'
+
+
 def progress_text(done: int, total: int) -> str:
     return f"Processing part {done} of {total}"

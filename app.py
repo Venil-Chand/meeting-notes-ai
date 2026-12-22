@@ -4,7 +4,7 @@ import streamlit as st
 
 from meeting_notes.samples import sample_names, SAMPLES
 from meeting_notes.examples import example_result
-from meeting_notes.render import results_sections, progress_text
+from meeting_notes.render import results_sections, progress_message
 from meeting_notes.ui_input import render_input, use_sample_button
 from meeting_notes.clients import make_client
 from meeting_notes.ui_sidebar import render_sidebar
@@ -50,9 +50,13 @@ if st.button('Generate notes'):
     if not replace:
         st.warning("Your edits would be lost. Tick 'Replace my edits' to generate again.")
     else:
-        bar = st.progress(0.0)
-        on_progress = lambda d, t: bar.progress(d / t, text=progress_text(d, t))
-        with st.spinner('Generating...'):
+        area = st.empty()
+        
+        def on_progress(done, total):
+            if total > 1:
+                area.progress(done / total, text=progress_message(config['model'], done, total))
+        
+        with st.spinner(progress_message(config['model'])):
             try:
                 generated_notes = generate_notes(
                     st.session_state['transcript'], 
