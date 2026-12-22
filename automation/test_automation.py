@@ -1,9 +1,12 @@
 """Tests for the workflow helpers. Run: python -m pytest automation/test_automation.py"""
+import ast
 import datetime as dt
+import http.server
 import json
 import os
 import subprocess
 import textwrap
+import threading
 
 import pytest
 
@@ -439,3 +442,47 @@ def test_a_crashed_page_fails_the_check(tmp_path):
     app.write_text('import streamlit as st\nst.title("Hi")\n', encoding="utf-8")
     rc, out = agent.acceptance({"check": check})
     assert rc == 0, out
+
+
+def test_chat_stops_an_answer_that_keeps_writing_tests(repo, monkeypatch):
+    class Model(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            self.send_response(200)
+            self.end_headers()
+            for line in answer:
+                self.wfile.write(json.dumps(line).encode() + b"\n")
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Model)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setattr(agent, "OLLAMA", f"http://127.0.0.1:{server.server_port}")
+    monkeypatch.setitem(agent._capabilities, "m", [])
+
+    def stream(text, end={"message": {"content": ""}, "done": True, "eval_count": 7}):
+        return [{"message": {"content": text[i:i + 5]}, "done": False} for i in range(0, len(text), 5)] + ([end] if end else [])
+
+    test = "@pytest.mark.parametrize(\n    'n', [1],\n)\ndef test_{}(n):\n    assert n\n\n\n"
+    code = "FILE: meeting_notes/calc.py\n```python\nX = 1\n```\n\n"
+    long = code + "FILE: tests/test_new.py\n```python\nimport pytest\n\n\n" + "".join(test.format(i) for i in range(60))
+    try:
+        answer = stream(GOOD)
+        assert agent.chat("m", "p") == (GOOD, answer[-1])
+        answer = stream(long)
+        text, meta = agent.chat("m", "p")
+        files = agent.parse_files(text)
+        assert files["meeting_notes/calc.py"] == "X = 1\n" and 0 < meta["eval_count"] < len(answer) / 5
+        names = [n.name for n in ast.parse(files["tests/test_new.py"]).body if isinstance(n, ast.FunctionDef)]
+        assert names == ["test_0", "test_1", "test_2", "test_3"]
+        old = "import pytest\n\n\n" + "".join(test.format(i) for i in range(60))  # a file that already has them keeps them
+        (repo / "tests").mkdir(exist_ok=True)
+        (repo / "tests" / "test_new.py").write_text(old, encoding="utf-8")
+        answer = stream(long + "```\n")
+        assert agent.chat("m", "p")[0] == long + "```\n"
+        for answer, message in ((stream(GOOD, None), "broke off"), ([{"error": "out of memory"}], "out of memory")):
+            with pytest.raises(RuntimeError, match=message):
+                agent.chat("m", "p")
+    finally:
+        server.shutdown()

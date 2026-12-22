@@ -126,9 +126,24 @@ def capabilities(model):
     return _capabilities[model]
 
 
-def chat(model, prompt, attempt=1, timeout=3600):  # a long file takes over 30 minutes at 2.8 tokens/s
+MAX_NEW_TESTS = 4  # the prompt asks for at most 3; 2% of the simulated answers wrote tests until num_predict
+TEST_FILE = re.compile(r"^[#*>\s]*FILE:\s*[`*]*(tests/[\w./-]+?)[`*]*\s*$", re.M)
+TEST_START = re.compile(r"^(?:@.*\n(?:[ \t)\]].*\n)*)*def test_", re.M)  # with its decorators
+
+
+def without_runaway(text):
+    """The answer cut before the first test too many in its last file, or None while it is not running away."""
+    header = next(reversed([*TEST_FILE.finditer(text)]), None)
+    if not header:
+        return None
+    starts = [m.start() for m in TEST_START.finditer(text, header.end())]
+    allowed = len(TEST_START.findall(read(header[1]) or "")) + MAX_NEW_TESTS  # tests the file already has are kept
+    return text[:starts[allowed]].rstrip() + "\n```\n" if len(starts) > allowed else None
+
+
+def chat(model, prompt, attempt=1, timeout=3600):  # the longest wait for one piece; a long prompt takes minutes
     # A new seed and more temperature on each retry, otherwise the model repeats the same wrong answer.
-    body = {"model": model, "stream": False, "keep_alive": "60m",
+    body = {"model": model, "stream": True, "keep_alive": "60m",
             "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}],
             # 0.8 lost the reply format in 4 of 68 simulated attempts without solving more than 0.6 did
             "options": {"temperature": (0.2, 0.4, 0.5, 0.6)[min(attempt, 4) - 1], "num_ctx": 16384,
@@ -136,9 +151,19 @@ def chat(model, prompt, attempt=1, timeout=3600):  # a long file takes over 30 m
     if "thinking" in capabilities(model):
         body["think"] = False  # reasoning tokens are too slow on a CPU runner
     req = urllib.request.Request(f"{OLLAMA}/api/chat", json.dumps(body).encode(), {"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        data = json.load(r)
-    return data["message"]["content"], data
+    text, pieces, start = "", 0, None
+    with urllib.request.urlopen(req, timeout=timeout) as r:  # leaving the block early makes Ollama stop writing
+        for line in r:
+            data = json.loads(line)
+            if "error" in data:
+                raise RuntimeError(data["error"])
+            piece = data["message"]["content"]
+            text, pieces, start = text + piece, pieces + 1, start or time.time()
+            if data.get("done"):
+                return text, data
+            if "\n" in piece and (cut := without_runaway(text)):
+                return cut, {"eval_count": pieces, "eval_duration": int((time.time() - start) * 1e9)}
+    raise RuntimeError("the model's answer broke off")
 
 
 def parse_files(text):
