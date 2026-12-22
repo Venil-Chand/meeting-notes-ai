@@ -2,6 +2,7 @@ import streamlit as st
 from typing import Any
 
 from meeting_notes.summary_checks import summary_warnings
+from meeting_notes.quotes import quote_speaker
 
 
 def render_results(notes: Any, transcript: str = '') -> None:
@@ -37,7 +38,7 @@ def render_results(notes: Any, transcript: str = '') -> None:
     for item in d['decisions']:
         st.markdown('- ' + item['text'])
         if item.get('quote'):
-            st.caption(f'"{item["quote"]}"')
+            st.caption(quote_caption(item['quote'], transcript))
 
     # Action items
     n = sum(a.owner == 'Unassigned' for a in notes.action_items)
@@ -50,20 +51,35 @@ def render_results(notes: Any, transcript: str = '') -> None:
         formatted = format_action_item(item)
         st.markdown('- ' + formatted)
         if item.get('quote'):
-            st.caption(f'"{item["quote"]}"')
+            st.caption(quote_caption(item['quote'], transcript))
 
     # Open questions
     st.subheader('Open questions')
     for item in d['open_questions']:
         st.markdown('- ' + item['text'])
         if item.get('quote'):
-            st.caption(f'"{item["quote"]}"')
+            st.caption(quote_caption(item['quote'], transcript))
 
     # Proposals not decided
     if getattr(notes, 'not_decided', None):
         with st.expander('Proposals not decided'):
             for d_item in notes.not_decided:
                 st.markdown(f'- {d_item.text}')
+
+
+def quote_caption(quote: str, transcript: str) -> str:
+    """Return the caption text for a quote, optionally including the speaker.
+
+    Args:
+        quote: The quoted text.
+        transcript: The meeting transcript to find the speaker in.
+
+    Returns:
+        The quote wrapped in quotes, followed by ' — <speaker>' if the speaker is found.
+    """
+    speaker = quote_speaker(quote, transcript) if transcript else None
+    base = f'"{quote}"'
+    return f'{base} — {speaker}' if speaker else base
 
 
 def format_action_item(item: dict[str, Any]) -> str:
