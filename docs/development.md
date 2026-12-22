@@ -79,7 +79,7 @@ On the last date:
 4. It commits the README to `main` with the usual attribution, then tags the release on that commit, so the release download contains the updated README.
 5. It checks that the release page and the source archive download.
 
-Version 1.0.0 is released only when `meeting_notes/__init__.py` says so; otherwise the README describes a development snapshot and the report is published as a prerelease. In a rehearsal with `final=true`, the README changes appear in the run summary only.
+Version 1.0.0 is released only when `meeting_notes/__init__.py` says so; otherwise the README describes a development snapshot and the report is published as a prerelease. In a rehearsal with `final=true`, the README update is committed to the rehearsal's own target branch through the same steps, and no tag or release is created.
 
 ## How a task becomes a commit
 

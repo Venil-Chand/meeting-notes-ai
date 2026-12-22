@@ -289,11 +289,8 @@ jobs:
               git checkout -q -- README.md
             fi
           fi
-          if [ "$MODE" != schedule ]; then
-            { echo "<details><summary>README changes that would be published</summary>"; echo; echo '```diff'
-              git diff -- README.md | head -n 400; echo '```'; echo "</details>"; } | tee -a "$GITHUB_STEP_SUMMARY"
-            echo "Rehearsal: report and README changes shown above only; nothing pushed, no tag or release created."; exit 0
-          fi
+          { echo "<details><summary>README changes</summary>"; echo; echo '```diff'
+            git diff -- README.md | head -n 400; echo '```'; echo "</details>"; } | tee -a "$GITHUB_STEP_SUMMARY"
           if [ "$readme" = true ] && ! git diff --quiet -- README.md; then
             what="version $version"; [ "$released" = true ] || what="the development snapshot"
             git add README.md
@@ -308,7 +305,13 @@ jobs:
 
           Automated-by: $RUN_URL
           EOF
-            git push -q origin HEAD:main  # fast-forward only: main is the commit the checks ran on
+            # Fast-forward only. A scheduled release pushes to main (the commit the checks ran on); a rehearsal
+            # pushes to its own rehearsal target, so the same commit path is exercised before the real release.
+            git push -q origin "HEAD:$TARGET_REF"
+            echo "README committed to $TARGET_REF: $(git log -1 --format='%h %an <%ae> / %cn')" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ "$MODE" != schedule ]; then
+            echo "Rehearsal: README committed to $TARGET_REF only; no tag or release created." | tee -a "$GITHUB_STEP_SUMMARY"; exit 0
           fi
           if gh release view "$tag" > /dev/null 2>&1; then
             gh release edit "$tag" --notes-file "$RUNNER_TEMP/report.md"
