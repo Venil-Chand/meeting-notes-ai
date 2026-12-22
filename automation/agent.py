@@ -450,11 +450,31 @@ def environment(model):
     return f"model `{model}`, Ollama {version}, {os.cpu_count()} CPUs ({cpu}){mem}, {platform.platform()}"
 
 
+def release_checks(out=""):
+    """For the release (read-only job): re-run the acceptance check of every finished task on HEAD.
+    The README marks a feature as available only when the checks of its tasks pass here."""
+    tasks = {t["id"]: t for f in sorted((ROOT / "backlog").glob("2027-*.toml")) for t in ops.load_backlog(f)["tasks"]}
+    results = {}
+    for tid in sorted(ops.done_ids("HEAD") & set(tasks)):
+        rc, _ = acceptance(tasks[tid])
+        results[tid] = "passed" if rc == 0 else "failed"
+        print(f"{tid}: {results[tid]}", flush=True)
+    text = json.dumps(results, separators=(",", ":"))
+    if out:
+        Path(out).write_text(text, encoding="utf-8")
+    ops.outputs(results=text)
+    failed = sorted(t for t, r in results.items() if r != "passed")
+    ops.summary(f"Release checks: {len(results) - len(failed)} of {len(results)} finished tasks pass their acceptance "
+                f"checks on HEAD." + (f" Failing: {', '.join(failed)}." if failed else ""))
+
+
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--backlog", required=True)
-    p.add_argument("--date", required=True)
-    p.add_argument("--model", required=True)
+    p.add_argument("--backlog", default="")
+    p.add_argument("--date", default="")
+    p.add_argument("--model", default="")
+    p.add_argument("--release-checks", action="store_true",
+                   help="re-run the acceptance check of every finished task on HEAD and report pass or fail")
     p.add_argument("--earlier-dir", default="", help="backlog folder for carry-over tasks (scheduled mode)")
     p.add_argument("--max-tasks", type=int, default=ops.TARGET, help="stop after this many new commits")
     p.add_argument("--budget-minutes", type=float, default=230, help="start no new task after this")
@@ -462,6 +482,10 @@ def main():
     p.add_argument("--tasks", default="", help="benchmark: comma-separated task IDs to attempt, in order")
     p.add_argument("--out", default="")
     a = p.parse_args()
+    if a.release_checks:
+        return release_checks(a.out)
+    if not (a.backlog and a.date and a.model):
+        p.error("--backlog, --date and --model are required")
     skip = {i for i in a.skip.split(",") if i}
     started = time.time()
     day = dt.date.fromisoformat(a.date)

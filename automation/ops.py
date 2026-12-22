@@ -355,6 +355,235 @@ def cmd_index(a):
     print(f"{main_n} main, {res_n} reserve")
 
 
+# ----------------------------------------------------------------------------------------------- README release
+# The README's product sections between <!-- release:NAME --> markers are rendered from automation/release.toml:
+# the planned state now, and on the final date the state proven by the acceptance checks that passed.
+README_BLOCK = re.compile(r"(<!-- release:([\w-]+) -->\n)(.*?)(<!-- /release:\2 -->)", re.S)
+VERSION_LINE = re.compile(r"""^__version__\s*=\s*['"]([^'"]+)['"]""", re.M)
+STATIC_BADGES = [
+    "![Python 3.12](https://img.shields.io/badge/python-3.12-3776AB?logo=python&logoColor=white)",
+    "![Streamlit 1.68](https://img.shields.io/badge/Streamlit-1.68-FF4B4B?logo=streamlit&logoColor=white)",
+    "![Pydantic v2](https://img.shields.io/badge/Pydantic-v2-E92063?logo=pydantic&logoColor=white)",
+    "![Ollama: local models](https://img.shields.io/badge/Ollama-local%20models-000000?logo=ollama&logoColor=white)",
+    "![Default model: Gemma 4](https://img.shields.io/badge/default%20model-Gemma%204-4285F4?logo=google&logoColor=white)",
+    "![Privacy: local-first](https://img.shields.io/badge/privacy-local--first-2E7D32)",
+]
+
+
+def read_version(root=None):
+    p = Path(root or ROOT) / "meeting_notes" / "__init__.py"
+    m = VERSION_LINE.search(p.read_text(encoding="utf-8")) if p.exists() else None
+    return m[1] if m else ""
+
+
+def load_release(root=None):
+    return tomllib.loads((Path(root or ROOT) / "automation" / "release.toml").read_text(encoding="utf-8"))
+
+
+def readme_blocks(cfg, rel=None, root=None):
+    """Markdown for every marked block. rel=None renders the planned state; otherwise rel is a dict with
+    'verified' (task IDs whose acceptance checks passed on the release commit), 'released' (bool) and 'url'."""
+    root = Path(root or ROOT)
+    tasks = {t["id"]: t for f in sorted((root / "backlog").glob("2027-*.toml")) for t in load_backlog(f)["tasks"]}
+    ok = (lambda ids: True) if rel is None else (lambda ids: all(i in rel["verified"] for i in ids))
+    version, repo = cfg["release_version"], cfg["repository"]
+    name = f"version {version}" if rel and rel["released"] else "this snapshot"
+    b = {}
+
+    full = [f for f in cfg["feature"] if ok(f["core"] + f["extra"])]
+    part = [f for f in cfg["feature"] if f not in full and ok(f["core"])]
+    if rel is None:
+        b["badge"] = "![Status: in development](https://img.shields.io/badge/status-in%20development-orange)"
+        b["status"] = (f"> **Project status ({cfg['status_date']}):** version 1.0 is in development. The features below are "
+                       "**planned** and are being implemented and tested one at a time; none is released yet. The "
+                       "[Product roadmap](#product-roadmap) shows what each release stage covers.")
+    else:
+        counts = (f"{len(full)} of {len(cfg['feature'])} features are available and {len(part)} partly available. A feature "
+                  "is marked available only when the acceptance checks of its tasks passed on the release commit.")
+        if rel["released"]:
+            b["badge"] = f"[![Release {version}](https://img.shields.io/badge/release-{version}-2E7D32)]({rel['url']})"
+            b["status"] = (f"> **Version {version}, released {cfg['release_date']}.** {counts} Every feature was added as a "
+                           f"separate tested commit; see the [release notes]({rel['url']}) and the "
+                           "[Development Guide](docs/development.md).")
+        else:
+            b["badge"] = "![Status: development snapshot](https://img.shields.io/badge/status-development%20snapshot-orange)"
+            b["status"] = (f"> **Development snapshot, {cfg['release_date']}.** Version {version} was not released because "
+                           f"its release tasks did not all pass. {counts} See the [Development Guide](docs/development.md).")
+
+    b["badges"] = "\n".join([b.pop("badge"), *STATIC_BADGES])  # one block: a comment between badges would split the row
+
+    rows = ["| Feature | Description | Status |", "|---|---|---|"]
+    for f in cfg["feature"]:
+        status = (f.get("planned_status", "Planned (1.0)") if rel is None else
+                  "Available" if f in full else "Partly available" if f in part else f"Not included in {name}")
+        rows.append(f"| {f['name']} | {f['text']} | {status} |")
+    b["features"] = "\n".join(rows)
+    if rel is not None and part:
+        b["features"] += "\n\nNot yet included in the partly available features:\n\n" + "\n".join(
+            f"- **{f['name']}:** " + "; ".join(tasks[i]["title"] for i in f["extra"] if i not in rel["verified"])
+            for f in part)
+
+    if rel is None:
+        b["screenshots"] = "## Screenshots\n\nScreenshots will be added when the user interface is released."
+    else:  # placeholder removed at release; the section stays only when screenshots exist
+        shots = sorted(p for p in (root / "docs" / "images").glob("*") if p.suffix.lower() in (".png", ".jpg", ".gif"))
+        b["screenshots"] = ("## Screenshots\n\n" + "\n\n".join(f"![{p.stem.replace('-', ' ')}]({p.relative_to(root).as_posix()})"
+                                                                for p in shots)) if shots else ""
+
+    b["arch"] = "The planned processing pipeline:" if rel is None else "The processing pipeline:"
+    def exists(n):
+        return any((root / "meeting_notes").glob(f"{n}.py")) if rel is not None else True
+    mods = ["| Modules | Responsibility |", "|---|---|"]
+    for m in cfg["module"]:
+        names = [n for n in m["names"] if exists(n)]
+        if names:
+            mods.append(f"| {', '.join(f'`{n}`' for n in names)} | {m['text']} |")
+    guides = [g for g in cfg["guide"] if rel is not None and (root / g["path"]).exists() and ok(g["tasks"])]
+    if rel is None:
+        b["modules"] = ("Planned module layout of the `meeting_notes` package:\n\n" + "\n".join(mods)
+                        + "\n\nEvaluation cases and scoring will live in `evaluation/`, and user guides in `docs/`.")
+    else:
+        evaluation = next(f for f in cfg["feature"] if f["name"] == "Evaluation")
+        where = (["evaluation cases and scoring are in `evaluation/`"] if ok(evaluation["core"]) else []) + (
+            ["user guides are in `docs/`"] if guides else [])
+        table = ("Module layout of the `meeting_notes` package:\n\n" + "\n".join(mods)) if len(mods) > 2 else ""
+        tail = ("; ".join(where).capitalize() + ".") if where else ""
+        b["modules"] = "\n\n".join(x for x in (table, tail) if x)
+
+    guide_line = ("\n\nStep-by-step guides: " + ", ".join(f"[{g['title']}]({g['path']})" for g in guides) + ".") if guides else ""
+    if rel is None:
+        b["install"] = "These steps apply once the application code is available on `main`."
+    elif rel["released"]:
+        b["install"] = (f"Version {version} is available from the [release page]({rel['url']}) ([source code, zip]"
+                        f"(https://github.com/{repo}/archive/refs/tags/v{version}.zip)). The steps below install the latest "
+                        f"code from `main`; to install exactly this version, add `--branch v{version}` to `git clone`." + guide_line)
+    else:
+        b["install"] = f"There is no {version} release yet; the steps below install the latest development snapshot from `main`." + guide_line
+
+    fake = ("To explore the interface without a model, set the environment variable `MEETING_NOTES_FAKE_MODEL=1` before "
+            "starting the app; a deterministic fake model then answers instead.")
+    api = ("```python\nfrom meeting_notes import OllamaClient, action_items_to_csv, generate_notes, notes_to_markdown\n\n"
+           "transcript = open(\"meeting.txt\", encoding=\"utf-8\").read()\n"
+           "notes = generate_notes(transcript, OllamaClient(), \"gemma4:e4b\")\nprint(notes_to_markdown(notes))\n"
+           "print(action_items_to_csv(notes.action_items))\n```")
+    if rel is None:
+        b["usage"] = fake + "\n\nThe package will also offer a small Python interface (planned for 1.0):\n\n" + api
+    else:
+        b["usage"] = "\n\n".join(([fake] if ok(cfg["usage"]["fake_model"]) else []) +
+                                 ([f"The package also offers a small Python interface:\n\n{api}"] if ok(cfg["usage"]["python_api"]) else []))
+
+    now = [p["text"] for p in cfg["privacy"] if not p["tasks"] or (rel is not None and ok(p["tasks"]))]
+    later = [p["text"] for p in cfg["privacy"] if p["text"] not in now]
+    bullets = lambda items: "\n".join(f"- {t}" for t in items)
+    head = "**In place now**" if rel is None else f"**In place in {name}**"
+    b["privacy"] = f"{head}\n\n{bullets(now)}" + (
+        f"\n\n{'**Planned for 1.0**' if rel is None else '**Not yet implemented**'}\n\n{bullets(later)}" if later else "")
+
+    if rel is None:
+        b["roadmap"] = ("All stages below lead to version 1.0 and are planned.\n\n| Stage | Scope |\n|---|---|\n"
+                        + "\n".join(f"| {s['name']} | {s['scope']} |" for s in cfg["stage"]))
+    else:
+        lines = [f"Status of each stage in {name}:", "", "| Stage | Scope | Status |", "|---|---|---|"]
+        for s in cfg["stage"]:
+            ids = [t["id"] for t in tasks.values() if t["date"] in s["dates"] and not t["reserve"]]
+            n = sum(i in rel["verified"] for i in ids)
+            lines.append(f"| {s['name']} | {s['scope']} | " + ("Done" if n == len(ids) else
+                         f"Partly done ({n} of {len(ids)} tasks)" if n else "Not started") + " |")
+        b["roadmap"] = "\n".join(lines)
+    b["roadmap"] += "\n\nPlans after 1.0 will be decided from user feedback."
+
+    feat = {f["name"]: f for f in cfg["feature"]}
+    editing, export = ok(feat["Editing"]["core"]), ok(feat["Export"]["core"])
+    steps = ["Choose **Paste**, **Upload a file** or **Try a sample**, and confirm the transcript.",
+             "Pick a model in the sidebar and select **Generate notes**.",
+             "Review the results and any warnings" + (", and correct anything that needs it." if editing else ".")]
+    if export:
+        steps.append("Download the notes as Markdown or the action items as CSV.")
+    b["steps"] = "\n".join(f"{i}. {s}" for i, s in enumerate(steps, 1))
+    b["example-note"] = (
+        "The single action item owned by Priya and due Friday, the empty *Decisions* section and the open redesign "
+        "question are the results the project's acceptance tests require. The summary wording varies between models. "
+        "When the transcript is available, the CSV can also include a *Quote found* column."
+        + ("" if export else f" Markdown and CSV export are not included in {name}, so these files show the planned format."))
+
+    b["prs"] = ("- **Pull requests are paused** until version 1.0 is released, because `main` is updated by the project's "
+                "development workflow during this phase. To propose a change, open an issue that describes the behaviour "
+                "and how to check it." if rel is None else
+                "- **Pull requests are welcome.** For larger changes, open an issue first to agree on the behaviour, and "
+                "make sure `python -m pytest` passes before you submit.")
+    return b
+
+
+def render_readme(text, blocks):
+    def sub(m):
+        if m[2] not in blocks:
+            sys.exit(f"README block {m[2]!r} has no renderer")
+        body = blocks[m[2]]
+        return m[1] + (body + "\n" if body else "") + m[4]
+    return README_BLOCK.sub(sub, text)
+
+
+def heading_anchors(md):
+    text = re.sub(r"```.*?```", "", md, flags=re.S)
+    return {re.sub(r"[^\w\- ]", "", h.strip().lower()).replace(" ", "-") for h in re.findall(r"^#{1,6} (.+)$", text, flags=re.M)}
+
+
+def link_problems(paths, root=None):
+    """Broken relative links and anchors in Markdown files (external links are reported separately)."""
+    root, problems = Path(root or ROOT), []
+    for path in paths:
+        md = (root / path).read_text(encoding="utf-8")
+        for link in re.findall(r"\]\(([^)\s]+)\)", re.sub(r"```.*?```", "", md, flags=re.S)):
+            if re.match(r"[a-z]+:", link):
+                continue
+            target, _, anchor = link.partition("#")
+            dest = ((root / path).parent / target) if target else root / path
+            if not dest.exists():
+                problems.append(f"{path}: {link} (missing file)")
+            elif anchor and dest.suffix == ".md" and anchor not in heading_anchors(dest.read_text(encoding="utf-8")):
+                problems.append(f"{path}: {link} (missing heading)")
+    return problems
+
+
+def external_links(paths, root=None):
+    import urllib.request
+    root, bad = Path(root or ROOT), []
+    links = {l for p in paths for l in re.findall(r"\]\((https?://[^)\s]+)\)", (root / p).read_text(encoding="utf-8"))}
+    for url in sorted(links):
+        try:
+            req = urllib.request.Request(url, method="GET", headers={"User-Agent": "meeting-notes-ai-release-check"})
+            with urllib.request.urlopen(req, timeout=20) as r:
+                if r.status >= 400:
+                    bad.append(f"{url} ({r.status})")
+        except Exception as e:  # noqa: BLE001 - reported, not fatal: external sites can be briefly down
+            bad.append(f"{url} ({e})")
+    return bad
+
+
+def cmd_readme(a):
+    """Render the README's marked blocks: planned state by default, release state with --results."""
+    cfg = load_release()
+    rel = None
+    if a.results:
+        results = json.loads(Path(a.results).read_text(encoding="utf-8") or "{}")
+        rel = {"verified": {t for t, r in results.items() if r == "passed"}, "released": a.released == "true", "url": a.url}
+    readme = ROOT / "README.md"
+    readme.write_bytes(render_readme(readme.read_text(encoding="utf-8"), readme_blocks(cfg, rel)).encode("utf-8"))
+    docs = ["README.md"] + sorted(p.relative_to(ROOT).as_posix() for p in (ROOT / "docs").glob("*.md"))
+    problems = link_problems(docs)
+    lines = ["### README for the release" if rel else "### README (planned state)"]
+    if rel:
+        b = readme_blocks(cfg, rel)
+        lines += ["", b["status"], "", b["features"], "", "Broken documentation links: " + (", ".join(problems) or "none") + "."]
+        if a.check_external:
+            ext = external_links(docs)
+            lines.append("External links not reachable (not blocking): " + (", ".join(ext) or "none") + ".")
+    summary("\n".join(lines))
+    readme_problems = [p for p in problems if p.startswith("README.md:")]
+    if readme_problems:
+        sys.exit("The README has broken links, so it must not be published: " + "; ".join(readme_problems))
+
+
 def main(argv=None):
     p = argparse.ArgumentParser()
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -381,9 +610,15 @@ def main(argv=None):
     for k in ("contributions", "release-url", "suite", "windows"):
         r.add_argument(f"--{k}", default="")
     sub.add_parser("index")
+    rd = sub.add_parser("readme")
+    rd.add_argument("--results", default="", help="JSON from agent.py --release-checks; omit for the planned state")
+    rd.add_argument("--released", default="false")
+    rd.add_argument("--url", default="")
+    rd.add_argument("--check-external", action="store_true")
+    sub.add_parser("version")
     a = p.parse_args(argv)
     {"gate": cmd_gate, "verify": cmd_verify, "bundle": cmd_bundle, "publish": cmd_publish, "report": cmd_report,
-     "index": cmd_index}[a.cmd](a)
+     "index": cmd_index, "readme": cmd_readme, "version": lambda _: print(read_version())}[a.cmd](a)
 
 
 if __name__ == "__main__":

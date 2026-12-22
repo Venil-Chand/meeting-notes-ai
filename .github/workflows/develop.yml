@@ -201,9 +201,49 @@ jobs:
           $result >> $env:GITHUB_STEP_SUMMARY
           "result=passed: $result" >> $env:GITHUB_OUTPUT
 
+  release-checks:
+    # The README marks a feature as available only when its tasks' acceptance checks pass here, on the release state.
+    name: Re-run acceptance checks for the release (read-only)
+    needs: [round-1, round-2, round-3, round-4, round-5, round-6, round-7]
+    if: ${{ !cancelled() && needs.round-1.outputs.final == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    permissions:
+      contents: read
+    outputs:
+      results: ${{ steps.checks.outputs.results }}
+    env:
+      MODEL: ${{ inputs.model || 'qwen3.5:9b' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'schedule' && 'main' || format('{0}-target', inputs.branch) }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install app dependencies (pinned)
+        run: python -m pip install -q -r requirements.txt -c constraints.txt
+
+      - name: Install Ollama (local-only) for the checks that need a real model
+        run: |
+          curl -fsSL "https://github.com/ollama/ollama/releases/download/${OLLAMA_VERSION}/ollama-linux-amd64.tar.zst" | sudo tar -x --zstd -C /usr
+          OLLAMA_HOST=127.0.0.1:11434 OLLAMA_NO_CLOUD=1 nohup ollama serve > "$RUNNER_TEMP/ollama.log" 2>&1 &
+          for i in $(seq 60); do curl -fsS http://127.0.0.1:11434/api/version && break; sleep 1; done
+          ollama pull "$MODEL" 2>&1 | tail -1
+
+      - name: Re-run the acceptance check of every finished task
+        id: checks
+        env:
+          OLLAMA_MODEL: ${{ env.MODEL }}
+        run: python automation/agent.py --release-checks
+
   final-report:
     name: Final report and release (write access, runs no project code)
-    needs: [round-1, round-2, round-3, round-4, round-5, round-6, round-7, windows]
+    needs: [round-1, round-2, round-3, round-4, round-5, round-6, round-7, windows, release-checks]
     if: ${{ !cancelled() && needs.round-1.outputs.final == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -219,22 +259,63 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SUITE: ${{ needs.round-7.outputs.suite || needs.round-6.outputs.suite || needs.round-5.outputs.suite || needs.round-4.outputs.suite || needs.round-3.outputs.suite || needs.round-2.outputs.suite || needs.round-1.outputs.suite }}
           WINDOWS_RESULT: ${{ needs.windows.outputs.result || needs.windows.result }}
+          CHECKS: ${{ needs.release-checks.outputs.results }}
+          TARGET_REF: ${{ github.event_name == 'schedule' && 'main' || format('{0}-target', inputs.branch) }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           git fetch -q origin
           gh api graphql -f login=Venil-Chand -f query='query($login:String!){user(login:$login){contributionsCollection(
               from:"2027-01-20T00:00:00Z",to:"2027-02-14T23:59:59Z"){contributionCalendar{weeks{contributionDays{date contributionCount}}}}}}' \
             --jq '[.data.user.contributionsCollection.contributionCalendar.weeks[].contributionDays[] | {(.date): .contributionCount}] | add' \
             > "$RUNNER_TEMP/contributions.json" || echo '{}' > "$RUNNER_TEMP/contributions.json"
-          version=$(git show origin/main:meeting_notes/__init__.py 2>/dev/null | sed -n 's/^__version__ = "\(.*\)"/\1/p')
-          if [ "$version" = "1.0.0" ]; then tag=v1.0.0; flags=""; else tag=final-report-2027-02-14; flags="--prerelease"; fi
+          git checkout -q -B release "origin/$TARGET_REF"  # the release state; automation/ there is owner-only code
+          version=$(python3 -I automation/ops.py version)  # accepts single or double quotes
+          if [ "$version" = "1.0.0" ]; then tag=v1.0.0; flags=""; released=true; else tag=final-report-2027-02-14; flags="--prerelease"; released=false; fi
           url="https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag"
-          python3 -I automation/ops.py report --rev origin/main --contributions "$RUNNER_TEMP/contributions.json" \
+          python3 -I automation/ops.py report --rev HEAD --contributions "$RUNNER_TEMP/contributions.json" \
             --release-url "$url" --suite "$SUITE" --windows "$WINDOWS_RESULT" --out "$RUNNER_TEMP/report.md"
           tee -a "$GITHUB_STEP_SUMMARY" < "$RUNNER_TEMP/report.md"
-          if [ "$MODE" != schedule ]; then echo "Rehearsal: report shown above only; no tag or release created."; exit 0; fi
+
+          # README for the release, rendered from the acceptance checks that passed in the read-only job.
+          readme=false
+          if [ -z "$CHECKS" ]; then
+            echo "README not updated: the release checks produced no results." >> "$GITHUB_STEP_SUMMARY"
+          else
+            printf '%s' "$CHECKS" > "$RUNNER_TEMP/checks.json"
+            if python3 -I automation/ops.py readme --results "$RUNNER_TEMP/checks.json" --released "$released" --url "$url" --check-external; then
+              readme=true
+            else
+              echo "README not updated: it would contain broken links (see above)." >> "$GITHUB_STEP_SUMMARY"
+              git checkout -q -- README.md
+            fi
+          fi
+          if [ "$MODE" != schedule ]; then
+            { echo "<details><summary>README changes that would be published</summary>"; echo; echo '```diff'
+              git diff -- README.md | head -n 400; echo '```'; echo "</details>"; } >> "$GITHUB_STEP_SUMMARY"
+            echo "Rehearsal: report and README changes shown above only; nothing pushed, no tag or release created."; exit 0
+          fi
+          if [ "$readme" = true ] && ! git diff --quiet -- README.md; then
+            what="version $version"; [ "$released" = true ] || what="the development snapshot"
+            git add README.md
+            GIT_AUTHOR_NAME="Venil-Chand" GIT_AUTHOR_EMAIL="265229104+Venil-Chand@users.noreply.github.com" \
+            GIT_COMMITTER_NAME="github-actions[bot]" GIT_COMMITTER_EMAIL="41898282+github-actions[bot]@users.noreply.github.com" \
+              git commit -q -F - <<EOF
+          Update the README for $what
+
+          Rendered by the release workflow from automation/release.toml and the acceptance checks
+          that passed on the release commit: feature status, privacy safeguards, installation, usage,
+          roadmap and contributing. No model wrote this change.
+
+          Automated-by: $RUN_URL
+          EOF
+            git push -q origin HEAD:main  # fast-forward only: main is the commit the checks ran on
+          fi
           if gh release view "$tag" > /dev/null 2>&1; then
             gh release edit "$tag" --notes-file "$RUNNER_TEMP/report.md"
           else
-            gh release create "$tag" --target "$(git rev-parse origin/main)" --title "Meeting Notes AI ${version:-final report}" \
+            gh release create "$tag" --target "$(git rev-parse HEAD)" --title "Meeting Notes AI ${version:-final report}" \
               --notes-file "$RUNNER_TEMP/report.md" $flags
           fi
+          for u in "$url" "https://github.com/$GITHUB_REPOSITORY/archive/refs/tags/$tag.zip"; do
+            echo "Download link $u: HTTP $(curl -s -o /dev/null -L -w '%{http_code}' "$u")" >> "$GITHUB_STEP_SUMMARY"
+          done

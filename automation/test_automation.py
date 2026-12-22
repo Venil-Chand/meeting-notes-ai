@@ -305,3 +305,55 @@ def test_candidates_put_earlier_unfinished_work_first():
     today = {"tasks": [t("T2-1"), t("T2-R1", True)]}
     earlier = [{"tasks": [t("T1-1"), t("T1-R1", True)]}]
     assert [x["id"] for x in agent.candidates(today, earlier)] == ["T1-1", "T2-1", "T2-R1", "T1-R1"]
+
+
+def main_tasks():
+    return {t["id"]: t for f in (ops.ROOT / "backlog").glob("2027-*.toml") for t in ops.load_backlog(f)["tasks"]
+            if not t["reserve"]}
+
+
+def test_readme_matches_the_planned_release_state():
+    text = (ops.ROOT / "README.md").read_text(encoding="utf-8")
+    assert ops.render_readme(text, ops.readme_blocks(ops.load_release())) == text, "README is out of sync with release.toml"
+    assert not ops.link_problems(["README.md", "docs/development.md"])
+
+
+def test_release_toml_names_real_main_tasks_and_every_date():
+    cfg, tasks = ops.load_release(), main_tasks()
+    ids = ([i for f in cfg["feature"] for i in f["core"] + f["extra"]] + [i for p in cfg["privacy"] for i in p["tasks"]]
+           + [i for g in cfg["guide"] for i in g["tasks"]] + cfg["usage"]["fake_model"] + cfg["usage"]["python_api"])
+    assert not [i for i in ids if i not in tasks], "unknown or reserve task IDs in release.toml"
+    assert [d for s in cfg["stage"] for d in s["dates"]] == sorted({t["date"] for t in tasks.values()})
+
+
+def test_release_readme_marks_only_verified_features():
+    cfg, tasks = ops.load_release(), main_tasks()
+    feature = {f["name"]: f for f in cfg["feature"]}
+    verified = set(tasks) - {feature["Export"]["extra"][0], feature["Transcript input"]["core"][0], "T0208-08"}
+    b = ops.readme_blocks(cfg, {"verified": verified, "released": True, "url": "https://example.invalid/release"})
+    status = {line.split(" | ")[0][2:]: line.rsplit(" | ", 1)[1][:-2] for line in b["features"].splitlines()
+              if line.startswith("| ") and not line.startswith("| Feature")}
+    assert status["Local models"] == "Available"
+    assert status["Export"] == "Partly available" and tasks[feature["Export"]["extra"][0]]["title"] in b["features"]
+    assert status["Transcript input"] == "Not included in version 1.0.0"
+    assert "release-1.0.0" in b["badges"] and "Version 1.0.0, released 14 February 2027." in b["status"]
+    assert "archive/refs/tags/v1.0.0.zip" in b["install"] and b["screenshots"] == ""  # placeholder removed
+    in_place, _, not_yet = b["privacy"].partition("**Not yet implemented**")
+    assert "talks only to an Ollama server" in not_yet and "talks only to an Ollama server" not in in_place  # T0208-08
+    assert "neutralise cells" in in_place
+    assert "Pull requests are welcome" in b["prs"] and "Partly done" in b["roadmap"]
+    readme = ops.render_readme((ops.ROOT / "README.md").read_text(encoding="utf-8"), b)
+    assert "planned" not in readme.lower() and "will be added" not in readme
+    assert "Download the notes" in b["steps"] and "planned format" not in b["example-note"]
+    no_export = ops.readme_blocks(cfg, {"verified": set(tasks) - {feature["Export"]["core"][0]}, "released": True, "url": "u"})
+    assert "Download" not in no_export["steps"] and "show the planned format" in no_export["example-note"]
+    snapshot = ops.readme_blocks(cfg, {"verified": verified, "released": False, "url": ""})
+    assert "development%20snapshot" in snapshot["badges"] and "There is no 1.0.0 release yet" in snapshot["install"]
+
+
+def test_version_and_link_checks(tmp_path):
+    (tmp_path / "meeting_notes").mkdir()
+    (tmp_path / "meeting_notes" / "__init__.py").write_text("__version__ = '1.0.0'\n")
+    assert ops.read_version(tmp_path) == "1.0.0"  # single quotes, as the version task asks
+    (tmp_path / "a.md").write_text("# Top\n\n[ok](#top) [gone](missing.md) [bad](a.md#nowhere) [web](https://x.invalid)\n")
+    assert ops.link_problems(["a.md"], tmp_path) == ["a.md: missing.md (missing file)", "a.md: a.md#nowhere (missing heading)"]

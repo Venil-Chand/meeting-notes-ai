@@ -1,5 +1,6 @@
 # Meeting Notes AI
 
+<!-- release:badges -->
 ![Status: in development](https://img.shields.io/badge/status-in%20development-orange)
 ![Python 3.12](https://img.shields.io/badge/python-3.12-3776AB?logo=python&logoColor=white)
 ![Streamlit 1.68](https://img.shields.io/badge/Streamlit-1.68-FF4B4B?logo=streamlit&logoColor=white)
@@ -7,10 +8,13 @@
 ![Ollama: local models](https://img.shields.io/badge/Ollama-local%20models-000000?logo=ollama&logoColor=white)
 ![Default model: Gemma 4](https://img.shields.io/badge/default%20model-Gemma%204-4285F4?logo=google&logoColor=white)
 ![Privacy: local-first](https://img.shields.io/badge/privacy-local--first-2E7D32)
+<!-- /release:badges -->
 
 A privacy-first AI meeting assistant that turns meeting transcripts into structured summaries, decisions, action items and follow-up questions, using language models that run on your own computer through [Ollama](https://ollama.com). Gemma 4 is the recommended default model.
 
+<!-- release:status -->
 > **Project status (22 December 2026):** version 1.0 is in development. The features below are **planned** and are being implemented and tested one at a time; none is released yet. The [Product roadmap](#product-roadmap) shows what each release stage covers.
+<!-- /release:status -->
 
 ## Product overview
 
@@ -35,6 +39,7 @@ Meeting Notes AI keeps the model local and ties every result to the words it res
 
 ## Key features
 
+<!-- release:features -->
 | Feature | Description | Status |
 |---|---|---|
 | Transcript input | Paste text, upload a UTF-8 `.txt` file (Windows line endings and byte-order marks handled) or try a fictional sample | Planned (1.0) |
@@ -48,10 +53,13 @@ Meeting Notes AI keeps the model local and ties every result to the words it res
 | Clear errors | Plain-language messages with a next step when Ollama is not running, a model is missing, a request times out or an answer cannot be read, plus a *Try again* button | Planned (1.0) |
 | Privacy safeguards | See [Privacy and security](#privacy-and-security) | Partly in place |
 | Evaluation | Fictional test cases and a scoring script for comparing models | Planned (1.0) |
+<!-- /release:features -->
 
+<!-- release:screenshots -->
 ## Screenshots
 
 Screenshots will be added when the user interface is released.
+<!-- /release:screenshots -->
 
 ## Technology stack
 
@@ -69,7 +77,9 @@ Direct dependencies are pinned in [`requirements.txt`](requirements.txt), and al
 
 ## Application architecture
 
+<!-- release:arch -->
 The planned processing pipeline:
+<!-- /release:arch -->
 
 ```text
 transcript (paste, upload or sample)
@@ -83,6 +93,7 @@ transcript (paste, upload or sample)
   -> export      Markdown and CSV
 ```
 
+<!-- release:modules -->
 Planned module layout of the `meeting_notes` package:
 
 | Modules | Responsibility |
@@ -90,12 +101,15 @@ Planned module layout of the `meeting_notes` package:
 | `inputs`, `speakers`, `samples` | Reading and validating transcripts, speaker turns, fictional samples |
 | `models`, `parsing` | `MeetingNotes`, `ActionItem`, `Decision` and `OpenQuestion`; turning model answers into validated objects |
 | `ollama_client`, `model_choice`, `clients`, `fake_client` | Local Ollama access, default model choice, a deterministic fake model for demos and tests |
-| `prompts`, `pipeline`, `chunking` | Prompt rules, the generation pipeline, long transcripts |
+| `prompts`, `pipeline` | Prompt rules and the generation pipeline |
+| `chunking` | Long transcripts |
 | `decisions`, `commitments`, `owners`, `deadlines`, `quotes`, `questions`, `reconcile`, `summary_checks`, `injection` | Rule-based checks applied after every generation |
-| `ui_*`, `editing` | Streamlit input, sidebar, results and editing |
+| `ui_input`, `ui_sidebar`, `ui_results` | Streamlit input, sidebar and results |
+| `ui_edit`, `editing` | Editing the results |
 | `export_md`, `export_csv` | Downloads |
 
 Evaluation cases and scoring will live in `evaluation/`, and user guides in `docs/`.
+<!-- /release:modules -->
 
 ## System requirements
 
@@ -110,7 +124,9 @@ Evaluation cases and scoring will live in `evaluation/`, and user guides in `doc
 
 ## Installation
 
+<!-- release:install -->
 These steps apply once the application code is available on `main`.
+<!-- /release:install -->
 
 **macOS or Linux**
 
@@ -145,11 +161,14 @@ Start the app:
 streamlit run app.py
 ```
 
+<!-- release:steps -->
 1. Choose **Paste**, **Upload a file** or **Try a sample**, and confirm the transcript.
 2. Pick a model in the sidebar and select **Generate notes**.
 3. Review the results and any warnings, and correct anything that needs it.
 4. Download the notes as Markdown or the action items as CSV.
+<!-- /release:steps -->
 
+<!-- release:usage -->
 To explore the interface without a model, set the environment variable `MEETING_NOTES_FAKE_MODEL=1` before starting the app; a deterministic fake model then answers instead.
 
 The package will also offer a small Python interface (planned for 1.0):
@@ -162,6 +181,7 @@ notes = generate_notes(transcript, OllamaClient(), "gemma4:e4b")
 print(notes_to_markdown(notes))
 print(action_items_to_csv(notes.action_items))
 ```
+<!-- /release:usage -->
 
 ## Example meeting transcript and generated output
 
@@ -204,10 +224,13 @@ Task,Owner,Deadline,Quote
 Check the pricing page,Priya,Friday,I'll check the pricing page by Friday.
 ```
 
+<!-- release:example-note -->
 The single action item owned by Priya and due Friday, the empty *Decisions* section and the open redesign question are the results the project's acceptance tests require. The summary wording varies between models. When the transcript is available, the CSV can also include a *Quote found* column.
+<!-- /release:example-note -->
 
 ## Privacy and security
 
+<!-- release:privacy -->
 **In place now**
 
 - [`.streamlit/config.toml`](.streamlit/config.toml) serves the app on `127.0.0.1` only, so other devices on your network cannot open it, and turns off Streamlit's usage statistics.
@@ -219,6 +242,7 @@ The single action item owned by Priya and due Friday, the empty *Decisions* sect
 - Transcript text stays in the running app session and is never written to logs; one action clears the transcript and the results.
 - The transcript is passed to the model as delimited data. Instructions planted in it are flagged, and the items they produce are removed.
 - CSV exports neutralise cells that a spreadsheet would otherwise run as formulas.
+<!-- /release:privacy -->
 
 ## Testing instructions
 
@@ -238,6 +262,7 @@ On Windows PowerShell, set the variable first with `$env:OLLAMA_MODEL = "gemma4:
 
 ## Product roadmap
 
+<!-- release:roadmap -->
 All stages below lead to version 1.0 and are planned.
 
 | Stage | Scope |
@@ -251,12 +276,15 @@ All stages below lead to version 1.0 and are planned.
 | Usability and release | Guidance in the interface, end-to-end tests, installation and user guides, Windows verification, version 1.0 |
 
 Plans after 1.0 will be decided from user feedback.
+<!-- /release:roadmap -->
 
 ## Contributing guidelines
 
 - **Issues are welcome:** bug reports, unclear behaviour and suggestions. Use fictional transcripts only and never paste real meeting content.
+<!-- release:prs -->
 - **Pull requests are paused** until version 1.0 is released, because `main` is updated by the project's development workflow during this phase. To propose a change, open an issue that describes the behaviour and how to check it.
-- Maintainer documentation, including how development and testing are automated, is in [`docs/development.md`](docs/development.md).
+<!-- /release:prs -->
+- For development setup, testing and contribution guidelines, see the [Development Guide](docs/development.md).
 
 ## Licence
 

@@ -8,6 +8,7 @@ This guide is for maintainers. It explains how Meeting Notes AI is developed, te
 - [Repository layout](#repository-layout)
 - [Backlog](#backlog)
 - [Automated development workflow](#automated-development-workflow)
+- [Release and README update](#release-and-readme-update)
 - [How a task becomes a commit](#how-a-task-becomes-a-commit)
 - [Recovery and merging](#recovery-and-merging)
 - [Model and runners](#model-and-runners)
@@ -60,7 +61,25 @@ Each run chains up to seven rounds ([`round.yml`](../.github/workflows/round.yml
 
 Tasks are chosen in this order: unfinished main tasks from earlier dates, the current date's main tasks, its reserve tasks, then earlier reserve tasks. A task waits until the tasks it needs are done. A task that stays blocked is skipped for the rest of the run and retried by later runs with new seeds.
 
-`TARGET` in `automation/ops.py` is the minimum number of task commits per date. Later runs of a date keep working through unfinished tasks after it is reached; the last date stops at it, so the release and final report happen once. On the last two dates a Windows job checks a clean install, the tests and a real model on a Windows runner. On the last date a final job writes the report and tags the release.
+`TARGET` in `automation/ops.py` is the minimum number of task commits per date. Later runs of a date keep working through unfinished tasks after it is reached; the last date stops at it, so the release and final report happen once. On the last two dates a Windows job checks a clean install, the tests and a real model on a Windows runner. On the last date the release steps below run.
+
+## Release and README update
+
+The README's product sections between `<!-- release:NAME -->` markers are rendered from [`automation/release.toml`](../automation/release.toml), which lists each feature, privacy safeguard, guide, module and roadmap stage with the backlog tasks that prove it. Edit the README outside the markers as usual. To change a marked section, edit `release.toml`, then run `python automation/ops.py readme`. The automation tests check that the README and `release.toml` agree and that every link resolves.
+
+On the last date:
+
+1. The **release-checks** job (read-only) re-runs the acceptance check of every finished task on the release state, with a real local model for the checks that need one.
+2. The **final-report** job (write access, runs no project code) renders the README from those results:
+   - a feature is *Available* only when the checks of all its tasks pass, *Partly available* when its core tasks pass, and otherwise not included;
+   - privacy safeguards, installation notes, usage examples, the roadmap and the contributing section follow the same rule;
+   - placeholders such as the screenshots note are removed;
+   - the release version and download links are added.
+3. It checks every documentation link. A README with broken links is not published, and unreachable external links are reported.
+4. It commits the README to `main` with the usual attribution, then tags the release on that commit, so the release download contains the updated README.
+5. It checks that the release page and the source archive download.
+
+Version 1.0.0 is released only when `meeting_notes/__init__.py` says so; otherwise the README describes a development snapshot and the report is published as a prerelease. In a rehearsal with `final=true`, the README changes appear in the run summary only.
 
 ## How a task becomes a commit
 

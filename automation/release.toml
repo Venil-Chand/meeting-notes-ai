@@ -1,0 +1,215 @@
+# What the README promises, and the backlog tasks whose acceptance checks prove each promise.
+# `python automation/ops.py readme` renders the README's marked blocks from this file (planned state);
+# on the final date the release job renders them again from the acceptance checks that passed.
+# A feature is "Available" when all its core and extra tasks pass, "Partly available" when its core
+# tasks pass, and "Not included" otherwise.
+
+release_version = "1.0.0"
+release_date = "14 February 2027"
+status_date = "22 December 2026"
+repository = "Venil-Chand/meeting-notes-ai"
+
+[[feature]]
+name = "Transcript input"
+text = "Paste text, upload a UTF-8 `.txt` file (Windows line endings and byte-order marks handled) or try a fictional sample"
+core = ["T0120-01", "T0121-01", "T0121-02", "T0121-06", "T0121-07", "T0121-08"]
+extra = ["T0120-02", "T0120-03", "T0121-03", "T0121-04", "T0121-05"]
+
+[[feature]]
+name = "Structured extraction"
+text = "Summary, confirmed decisions, action items and open questions, validated with Pydantic"
+core = ["T0122-01", "T0122-05", "T0122-06", "T0122-08", "T0124-01", "T0124-03", "T0124-07", "T0124-08"]
+extra = ["T0122-02", "T0122-03", "T0122-04", "T0122-07", "T0124-02", "T0124-04", "T0124-05", "T0124-06", "T0124-09"]
+
+[[feature]]
+name = "Local models"
+text = "Any model installed in Ollama; Gemma 4 is selected by default when installed"
+core = ["T0123-01", "T0123-02", "T0123-04", "T0123-06", "T0123-09"]
+extra = ["T0123-03", "T0123-05", "T0123-07", "T0123-08"]
+
+[[feature]]
+name = "Evidence checks"
+text = "Quotes verified against the transcript; warnings for summary numbers or names the meeting never mentioned and for statements more certain than the meeting"
+core = ["T0130-02", "T0130-08", "T0125-06", "T0125-08"]
+extra = ["T0125-01", "T0125-02", "T0125-03", "T0125-04", "T0125-05", "T0125-07", "T0130-01", "T0130-03", "T0130-04",
+         "T0130-05", "T0130-06", "T0130-07"]
+
+[[feature]]
+name = "Clean-up rules"
+text = "Missed commitments added; owners and deadlines normalised; corrections, reassignments and withdrawn tasks applied; duplicates merged; small talk left out of open questions"
+core = ["T0126-08", "T0127-08", "T0128-07", "T0129-08", "T0131-08", "T0201-08"]
+extra = ["T0126-01", "T0126-02", "T0126-03", "T0126-04", "T0126-05", "T0126-06", "T0126-07", "T0126-09",
+         "T0127-01", "T0127-02", "T0127-03", "T0127-04", "T0127-05", "T0127-06", "T0127-07",
+         "T0128-01", "T0128-02", "T0128-03", "T0128-04", "T0128-05", "T0128-06", "T0128-08",
+         "T0129-01", "T0129-02", "T0129-03", "T0129-04", "T0129-05", "T0129-06", "T0129-07",
+         "T0131-01", "T0131-02", "T0131-03", "T0131-04", "T0131-05", "T0131-06", "T0131-07",
+         "T0201-01", "T0201-02", "T0201-03", "T0201-04", "T0201-05", "T0201-06", "T0201-07",
+         "T0210-02", "T0210-03", "T0210-04", "T0210-05", "T0210-06", "T0210-07"]
+
+[[feature]]
+name = "Long meetings"
+text = "Transcripts split at speaker turns, processed in chunks and merged"
+core = ["T0206-01", "T0206-06", "T0206-07"]
+extra = ["T0206-02", "T0206-03", "T0206-04", "T0206-05", "T0206-08", "T0206-09"]
+
+[[feature]]
+name = "Editing"
+text = "Edit the summary, decisions and open questions; add, edit and delete action items"
+core = ["T0202-04", "T0202-05", "T0202-06", "T0202-07", "T0203-05", "T0203-06"]
+extra = ["T0202-01", "T0202-02", "T0202-03", "T0202-08", "T0203-01", "T0203-02", "T0203-03", "T0203-04",
+         "T0203-07", "T0203-08"]
+
+[[feature]]
+name = "Export"
+text = "Markdown notes and CSV action items that open correctly in Excel"
+core = ["T0204-01", "T0204-07", "T0205-01", "T0205-03", "T0205-07"]
+extra = ["T0204-02", "T0204-03", "T0204-04", "T0204-05", "T0204-06", "T0204-08", "T0205-02", "T0205-04",
+         "T0205-05", "T0205-06", "T0205-08"]
+
+[[feature]]
+name = "Clear errors"
+text = "Plain-language messages with a next step when Ollama is not running, a model is missing, a request times out or an answer cannot be read, plus a *Try again* button"
+core = ["T0123-03", "T0123-05", "T0124-04", "T0207-04", "T0207-06", "T0207-08"]
+extra = ["T0207-01", "T0207-02", "T0207-03", "T0207-05", "T0207-07", "T0207-09"]
+
+[[feature]]
+name = "Privacy safeguards"
+text = "See [Privacy and security](#privacy-and-security)"
+planned_status = "Partly in place"
+core = ["T0208-01", "T0208-02", "T0208-03", "T0208-04", "T0208-05", "T0208-06", "T0208-07", "T0208-08", "T0205-02"]
+extra = []
+
+[[feature]]
+name = "Evaluation"
+text = "Fictional test cases and a scoring script for comparing models"
+core = ["T0209-01", "T0209-02", "T0209-06", "T0209-08"]
+extra = ["T0209-03", "T0209-04", "T0209-05", "T0209-07", "T0210-01", "T0210-09"]
+
+# Privacy and security. Items without tasks are already in place in the repository.
+[[privacy]]
+text = "[`.streamlit/config.toml`](.streamlit/config.toml) serves the app on `127.0.0.1` only, so other devices on your network cannot open it, and turns off Streamlit's usage statistics."
+tasks = []
+
+[[privacy]]
+text = "The repository and its tests use fictional meetings only. The `private/` folder is ignored by Git, so real transcripts kept there are never committed."
+tasks = []
+
+[[privacy]]
+text = "The app talks only to an Ollama server on the same computer (`localhost`, `127.x.x.x` or `::1`); a remote server has to be allowed explicitly with `MEETING_NOTES_ALLOW_REMOTE=1`."
+tasks = ["T0208-08"]
+
+[[privacy]]
+text = "Transcript text stays in the running app session and is never written to logs; one action clears the transcript and the results."
+tasks = ["T0208-01", "T0208-02"]
+
+[[privacy]]
+text = "The transcript is passed to the model as delimited data. Instructions planted in it are flagged, and the items they produce are removed."
+tasks = ["T0208-03", "T0208-04", "T0208-05", "T0208-06", "T0208-07"]
+
+[[privacy]]
+text = "CSV exports neutralise cells that a spreadsheet would otherwise run as formulas."
+tasks = ["T0205-02"]
+
+# Optional parts of the usage instructions.
+[usage]
+fake_model = ["T0123-07", "T0123-08"]
+python_api = ["T0214-06", "T0124-03", "T0204-01", "T0205-01"]
+
+# Guides linked from the installation instructions once they exist and their tasks pass.
+[[guide]]
+title = "Windows installation guide"
+path = "docs/install-windows.md"
+tasks = ["T0213-01"]
+
+[[guide]]
+title = "macOS and Linux setup guide"
+path = "docs/setup-macos-linux.md"
+tasks = ["T0213-03"]
+
+[[guide]]
+title = "User guide"
+path = "docs/user-guide.md"
+tasks = ["T0213-02"]
+
+[[guide]]
+title = "Troubleshooting"
+path = "docs/troubleshooting.md"
+tasks = ["T0213-04"]
+
+[[guide]]
+title = "Choosing a model"
+path = "docs/choosing-a-model.md"
+tasks = ["T0213-06"]
+
+# Module table of the application architecture; at release only modules that exist are listed.
+[[module]]
+names = ["inputs", "speakers", "samples"]
+text = "Reading and validating transcripts, speaker turns, fictional samples"
+
+[[module]]
+names = ["models", "parsing"]
+text = "`MeetingNotes`, `ActionItem`, `Decision` and `OpenQuestion`; turning model answers into validated objects"
+
+[[module]]
+names = ["ollama_client", "model_choice", "clients", "fake_client"]
+text = "Local Ollama access, default model choice, a deterministic fake model for demos and tests"
+
+[[module]]
+names = ["prompts", "pipeline"]
+text = "Prompt rules and the generation pipeline"
+
+[[module]]
+names = ["chunking"]
+text = "Long transcripts"
+
+[[module]]
+names = ["decisions", "commitments", "owners", "deadlines", "quotes", "questions", "reconcile", "summary_checks", "injection"]
+text = "Rule-based checks applied after every generation"
+
+[[module]]
+names = ["ui_input", "ui_sidebar", "ui_results"]
+text = "Streamlit input, sidebar and results"
+
+[[module]]
+names = ["ui_edit", "editing"]
+text = "Editing the results"
+
+[[module]]
+names = ["export_md", "export_csv"]
+text = "Downloads"
+
+# Roadmap stages and the backlog dates whose main tasks make up each stage.
+[[stage]]
+name = "Foundation"
+scope = "Fictional samples, transcript input and validation, data models, parsing of model answers"
+dates = ["2027-01-20", "2027-01-21", "2027-01-22"]
+
+[[stage]]
+name = "Local model integration"
+scope = "Ollama client, model selection with Gemma 4 as default, first end-to-end generation"
+dates = ["2027-01-23", "2027-01-24"]
+
+[[stage]]
+name = "Result quality"
+scope = "Faithful summaries, confirmed decisions, commitments, owners, deadlines, evidence checks, open questions, changes of plan"
+dates = ["2027-01-25", "2027-01-26", "2027-01-27", "2027-01-28", "2027-01-29", "2027-01-30", "2027-01-31", "2027-02-01"]
+
+[[stage]]
+name = "Editing and export"
+scope = "Editing every section, Markdown and CSV downloads"
+dates = ["2027-02-02", "2027-02-03", "2027-02-04", "2027-02-05"]
+
+[[stage]]
+name = "Robustness and privacy"
+scope = "Long meetings, clear error handling, local-only operation, protection against planted instructions"
+dates = ["2027-02-06", "2027-02-07", "2027-02-08"]
+
+[[stage]]
+name = "Evaluation"
+scope = "Fictional evaluation cases and model comparison"
+dates = ["2027-02-09", "2027-02-10"]
+
+[[stage]]
+name = "Usability and release"
+scope = "Guidance in the interface, end-to-end tests, installation and user guides, Windows verification, version 1.0"
+dates = ["2027-02-11", "2027-02-12", "2027-02-13", "2027-02-14"]
