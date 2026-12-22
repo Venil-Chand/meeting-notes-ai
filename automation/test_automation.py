@@ -379,3 +379,8 @@ def test_summarize_says_where_a_wrongly_imported_name_lives(repo):
     make_commit(repo, "meeting_notes/speakers.py", "def split_turns(t):\n    return []\n", "x")
     out = agent.summarize("x\nE   ImportError: cannot import name 'split_turns' from 'meeting_notes.chunking'")
     assert out.endswith("Hint: import split_turns from meeting_notes.speakers.")
+
+
+def test_run_keeps_the_error_that_comes_before_a_long_trace(repo):
+    rc, out = agent.run([agent.PY, "-c", "import sys; print('E   the real error'); print('trace ' * 5000, file=sys.stderr); sys.exit(1)"])
+    assert rc == 1 and "the real error" in agent.summarize("x\n" + out)

@@ -72,7 +72,7 @@ def run(cmd, timeout=900):
     try:
         p = subprocess.run(cmd, cwd=ROOT, env=ENV, capture_output=True, text=True, encoding="utf-8",
                            errors="replace", timeout=timeout)
-        return p.returncode, (p.stdout + p.stderr).strip()[-3500:]
+        return p.returncode, (p.stdout + p.stderr).strip()  # whole: summarize() picks the lines; a cut tail loses the error
     except subprocess.TimeoutExpired:
         return 124, f"timed out after {timeout}s"
 
