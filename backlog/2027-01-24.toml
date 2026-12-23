@@ -38,7 +38,7 @@ title = "Generate validated notes from a transcript"
 complexity = "M"
 objective = "This joins the pieces: build the prompt, ask the chosen model, and validate the answer into MeetingNotes."
 behaviour = "generate_notes(transcript, client, model) in meeting_notes/pipeline.py calls client.chat_json(model, system, user) with build_messages(transcript) and returns parse_notes(answer)."
-hint = "Three lines: system, user = build_messages(transcript); answer = client.chat_json(model, system, user); return parse_notes(answer). Test with FakeOllamaClient from meeting_notes.fake_client."
+hint = "Three lines: system, user = build_messages(transcript); answer = client.chat_json(model, system, user); return parse_notes(answer). Test with FakeOllamaClient from meeting_notes.fake_client. Test only a good answer; the next task decides what happens with an unreadable one."
 files = ["meeting_notes/pipeline.py", "tests/test_pipeline_generate.py"]
 test = "tests/test_pipeline_generate.py"
 context = ["meeting_notes/prompts.py", "meeting_notes/parsing.py", "meeting_notes/fake_client.py"]
@@ -62,7 +62,7 @@ title = "Turn an unreadable model answer into a clear error"
 complexity = "S"
 objective = "A bad answer should become one clear GenerationError the app can show, not a stack trace."
 behaviour = "GenerationError(Exception) in meeting_notes/pipeline.py; generate_notes raises it with a message containing 'could not be read' when parse_notes raises ValueError."
-hint = "In tests let the fake keep giving bad answers (responses=['bad'] * 5), because a later task retries once. try: return parse_notes(answer) except ValueError as e: raise GenerationError(\"The model's answer could not be read as meeting notes. Try again or choose another model.\") from e."
+hint = "In tests let the fake keep giving bad answers (responses=['bad'] * 5), because a later task retries once. try: return parse_notes(answer) except ValueError as e: raise GenerationError(\"The model's answer could not be read as meeting notes. Try again or choose another model.\") from e. If an older test expects a ValueError for an unreadable answer, change it to GenerationError: that is the purpose of this task."
 files = ["meeting_notes/pipeline.py", "tests/test_pipeline_unreadable.py"]
 test = "tests/test_pipeline_unreadable.py"
 needs = ["T0124-03"]
@@ -156,7 +156,7 @@ title = "Generate notes from the app"
 complexity = "M"
 objective = "The first end-to-end flow in the interface: choose a transcript, press Generate notes, and see validated results from the selected local model."
 behaviour = "app.py shows a 'Generate notes' button; clicking it calls generate_notes(st.session_state['transcript'], make_client(timeout), model) with the sidebar's model and timeout, stores the result in st.session_state['notes'], and the app renders render_results(st.session_state['notes']) whenever notes exist."
-hint = "settings = render_sidebar(client). if st.button('Generate notes') and st.session_state.get('transcript'): with st.spinner('Generating...'): st.session_state['notes'] = generate_notes(...). Then if st.session_state.get('notes'): render_results(...)."
+hint = "Keep the line settings = render_sidebar(...) and use its result. Below everything else in app.py add:\n1. if st.button('Generate notes') and st.session_state.get('transcript'): and inside it: with st.spinner('Generating...'): and inside that: st.session_state['notes'] = generate_notes(st.session_state['transcript'], make_client(timeout=settings['timeout']), settings['model'])\n2. Without indentation: if st.session_state.get('notes'): render_results(st.session_state['notes']).\nImports: generate_notes from meeting_notes.pipeline, render_results from meeting_notes.ui_results."
 files = ["app.py", "tests/test_app_generate.py"]
 test = "tests/test_app_generate.py"
 context = ["meeting_notes/pipeline.py", "meeting_notes/ui_results.py", "meeting_notes/ui_sidebar.py", "meeting_notes/ui_input.py", "meeting_notes/clients.py"]

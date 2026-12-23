@@ -224,7 +224,7 @@ title = "Choose the model and timeout in the sidebar"
 complexity = "M"
 objective = "People need to see which local models are available, pick one, and allow more time on slow computers. When Ollama is not running the sidebar should say so instead of failing."
 behaviour = "render_sidebar(client) in meeting_notes/ui_sidebar.py, called from app.py with make_client(), shows an 'Ollama model' select box of installed models with choose_model() preselected, a 'Timeout (seconds)' number input (default 120, 10 to 900) and an st.warning mentioning Ollama when listing fails; it returns {'model': ..., 'timeout': ...}."
-hint = "try: models = client.list_models() except OllamaError as e: st.sidebar.warning(f'Ollama is not running: {e}'); models = []. index = models.index(choose_model(models)) when models. st.sidebar.number_input('Timeout (seconds)', min_value=10, max_value=900, value=120). When there are no models, keep the select box empty (options [], index=None) and return None as the model; never invent a model name."
+hint = "In app.py add the imports and exactly one line below the caption of the sidebar: settings = render_sidebar(make_client()). Everything else goes into render_sidebar: app.py draws no model or timeout field itself and stores nothing about them in st.session_state.\nIn render_sidebar: try: models = client.list_models() except OllamaError as e: st.sidebar.warning(f'Ollama is not running: {e}'); models = []. index = models.index(choose_model(models)) when models. st.sidebar.number_input('Timeout (seconds)', min_value=10, max_value=900, value=120). When there are no models, keep the select box empty (options [], index=None) and return None as the model; never invent a model name."
 files = ["meeting_notes/ui_sidebar.py", "app.py", "tests/test_app_model_sidebar.py"]
 test = "tests/test_app_model_sidebar.py"
 context = ["meeting_notes/clients.py", "meeting_notes/model_choice.py", "meeting_notes/ollama_client.py"]
@@ -245,16 +245,33 @@ def page():
     class Client:
         def list_models(self):
             return ["all-minilm:latest", "gemma4:e4b", "other:1b"]
-    st.session_state["settings"] = render_sidebar(Client())
+    settings = render_sidebar(Client())
+    st.text(str(settings["model"]))
 at = AppTest.from_function(page).run(timeout=60)
 box = [s for s in at.sidebar.selectbox if s.label == "Ollama model"][0]
-assert box.value == "gemma4:e4b" == at.session_state["settings"]["model"], f"an installed Gemma 4 is chosen wherever it stands in the list, not {box.value}"
+assert box.value == "gemma4:e4b" == at.text[0].value, f"an installed Gemma 4 is chosen wherever it stands in the list, not {box.value}"
 del os.environ["MEETING_NOTES_FAKE_MODEL"]
 os.environ["MEETING_NOTES_OLLAMA_URL"] = "http://127.0.0.1:9"
 at = AppTest.from_file(os.path.abspath("app.py")).run(timeout=60)
 assert not (errors := [e.message for e in at.exception]), errors
 assert any("Ollama" in w.value for w in at.sidebar.warning), [w.value for w in at.sidebar.warning]
 del os.environ["MEETING_NOTES_OLLAMA_URL"]
+import meeting_notes.clients as clients
+class Client:
+    def list_models(self):
+        return ["gemma4:e4b", "other:1b"]
+original, clients.make_client = clients.make_client, lambda *args, **kwargs: Client()
+try:
+    at = AppTest.from_file(os.path.abspath("app.py")).run(timeout=60)
+    for choice in ("other:1b", "gemma4:e4b", "other:1b"):
+        boxes = lambda: [s for s in at.sidebar.selectbox if s.label == "Ollama model"]
+        assert not (errors := [e.message for e in at.exception]), errors
+        assert len(boxes()) == 1 and list(boxes()[0].options) == ["gemma4:e4b", "other:1b"], ("one box with the installed models, in every run", [b.options for b in boxes()])
+        boxes()[0].set_value(choice).run()
+        assert [b.value for b in boxes()] == [choice], f"{choice} was chosen, the page shows {[b.value for b in boxes()]}"
+    assert len([n for n in at.sidebar.number_input if n.label == "Timeout (seconds)"]) == 1
+finally:
+    clients.make_client = original
 '''
 
 [[tasks]]
