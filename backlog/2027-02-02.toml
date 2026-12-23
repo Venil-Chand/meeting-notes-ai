@@ -288,24 +288,32 @@ assert count_changes(c, c) == 0 and count_changes(c, d) == 2, ("one changed deci
 [[tasks]]
 id = "T0202-R3"
 reserve = true
-title = "Remember that the notes were edited"
+title = "Say when the notes were changed"
 complexity = "S"
-objective = "Later steps (regenerating, exporting) need to know the notes contain human edits."
-behaviour = "render_editor sets st.session_state['edited'] = True whenever it saves a change; app.py sets it to False after a new generation."
-hint = "One line directly above every line in which render_editor stores st.session_state['notes'], with the same indentation and so inside the same if block; below it the line would never run, because st.rerun() comes first."
-files = ["meeting_notes/ui_edit.py", "app.py", "tests/test_app_edited_flag.py"]
+objective = "People should see that the notes are no longer exactly what the model wrote, and that their changes were taken."
+behaviour = "render_editor shows st.caption('You changed these notes.') at its top when st.session_state['generated_notes'] exists and the current notes differ from it. Otherwise the caption is absent."
+hint = "At the top of render_editor, below the line that reads the current notes from st.session_state['notes'] if there is one: if st.session_state.get('generated_notes') not in (None, notes): st.caption('You changed these notes.'). The name notes stands for the current notes. Nothing else changes."
+files = ["meeting_notes/ui_edit.py", "tests/test_app_edited_flag.py"]
 test = "tests/test_app_edited_flag.py"
-needs = ["T0202-04"]
+needs = ["T0202-04", "T0202-09"]
 check = '''
 import os
 from streamlit.testing.v1 import AppTest
 from meeting_notes.models import MeetingNotes
 os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
+said = lambda: [c.value for c in at.caption].count("You changed these notes.")
 at = AppTest.from_file(os.path.abspath("app.py"))
 at.session_state["transcript"] = "Alex: hi"
 at.session_state["notes"] = MeetingNotes(summary="Draft.")
 at.run(timeout=60)
-assert "edited" not in at.session_state or not at.session_state["edited"]
-[t for t in at.text_area if t.label == "Summary"][0].input("Changed.").run()
-assert at.session_state["edited"] is True
+assert not (errors := [e.message for e in at.exception]), errors
+assert said() == 0, "there is no generated copy to compare with"
+at.session_state["generated_notes"] = at.session_state["notes"].model_copy(deep=True)
+at.run(timeout=60)
+assert said() == 0, "nothing was changed yet"
+[t for t in at.text_area if t.label == "Summary"][0].input("Changed.").run(timeout=60)
+assert said() == 1, "the summary was changed"
+[b for b in at.button if b.label == "Reset to generated notes"][0].click().run(timeout=60)
+assert not (errors := [e.message for e in at.exception]), errors
+assert said() == 0, "after Reset the notes are the generated ones again"
 '''

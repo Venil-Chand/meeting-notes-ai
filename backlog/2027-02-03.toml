@@ -170,42 +170,44 @@ id = "T0203-08"
 title = "Protect edits from an accidental regeneration"
 complexity = "M"
 objective = "Pressing Generate notes again would throw away careful edits. The app asks for confirmation first."
-behaviour = "When st.session_state['edited'] is True, 'Generate notes' shows st.warning mentioning 'Replace my edits' and keeps the notes unless the 'Replace my edits' checkbox is ticked; render_editor sets 'edited' to True on any saved change, but not by only showing the notes."
-hint = "Draw the checkbox BEFORE the button and outside its if block; inside it, Streamlit removes the checkbox on the next rerun and the tick is lost. In app.py, on the line above if st.button('Generate notes'): write replace = st.checkbox('Replace my edits') if st.session_state.get('edited') else True. Then inside the button's block: if not replace: st.warning(\"Your edits would be lost. Tick 'Replace my edits' to generate again.\") else: generate as before and set st.session_state['edited'] = False. In render_editor put st.session_state['edited'] = True directly above every line that stores st.session_state['notes'], with the same indentation, so that it stands inside the same if block and runs only when something has changed; below that line it would never run, because st.rerun() comes first."
-files = ["app.py", "meeting_notes/ui_edit.py", "tests/test_app_regenerate_guard.py"]
+behaviour = "On every run app.py compares the notes with st.session_state['generated_notes'], the copy from the last generation: st.session_state['edited'] is True if both exist and differ, otherwise False. When it is True, the page shows the checkbox 'Replace my edits', and 'Generate notes' without the tick only shows st.warning mentioning 'Replace my edits' and keeps the notes."
+hint = "Only app.py changes; render_editor stays as it is.\n1. Directly above the line that starts with if st.button('Generate notes', without indentation, three new lines:\noriginal = st.session_state.get('generated_notes')\nst.session_state['edited'] = original is not None and st.session_state.get('notes') not in (None, original)\nreplace = st.checkbox('Replace my edits') if st.session_state['edited'] else True\nThe checkbox stands above the button and not inside its block, because there Streamlit would forget the tick.\n2. Inside the button's block: if not replace: st.warning(\"Your edits would be lost. Tick 'Replace my edits' to generate again.\") else: generate as before."
+files = ["app.py", "tests/test_app_regenerate_guard.py"]
 test = "tests/test_app_regenerate_guard.py"
-needs = ["T0202-04", "T0124-08"]
+needs = ["T0202-04", "T0202-09", "T0124-08"]
 check = '''
 import os
 from streamlit.testing.v1 import AppTest
-from meeting_notes.models import MeetingNotes
 os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
 at = AppTest.from_file(os.path.abspath("app.py"))
 at.session_state["transcript"] = "Priya: I'll check the pricing page by Friday."
-at.session_state["notes"] = MeetingNotes(summary="Draft.")
 at.run(timeout=60)
-def unedited():
-    return not ("edited" in at.session_state and at.session_state["edited"]) and not [c for c in at.checkbox if c.label == "Replace my edits"]
-assert unedited(), "showing the editor is no edit: set the mark inside the if block that stores a change"
-[t for t in at.text_area if t.label == "Summary"][0].input("My careful edit.").run()
-[b for b in at.button if b.label == "Generate notes"][0].click().run()
-assert not (errors := [e.message for e in at.exception]), errors
-assert at.session_state["notes"].summary == "My careful edit."
-assert any("Replace my edits" in w.value for w in at.warning)
-[c for c in at.checkbox if c.label == "Replace my edits"][0].check().run()
-[b for b in at.button if b.label == "Generate notes"][0].click().run()
-assert at.session_state["notes"].summary != "My careful edit."
+def generate():
+    [b for b in at.button if b.label == "Generate notes"][0].click().run(timeout=60)
+    assert not (errors := [e.message for e in at.exception]), errors
+tick = lambda: [c for c in at.checkbox if c.label == "Replace my edits"]
+generate()
 at.run(timeout=60)
-assert unedited(), "freshly generated notes are not edited"
+assert not at.session_state["edited"] and not tick(), "freshly generated notes are not edited"
+[t for t in at.text_area if t.label == "Summary"][0].input("My careful edit.").run(timeout=60)
+assert at.session_state["edited"] and tick(), "changed notes are edited: compare them with st.session_state['generated_notes'] above the button"
+generate()
+assert at.session_state["notes"].summary == "My careful edit.", "without the tick the edits must stay"
+assert any("Replace my edits" in w.value for w in at.warning), [w.value for w in at.warning]
+tick()[0].check().run(timeout=60)
+generate()
+assert at.session_state["notes"].summary != "My careful edit.", "with the tick new notes are generated"
+at.run(timeout=60)
+assert not tick(), "the new notes are not edited"
 '''
 
 [[tasks]]
 id = "T0203-09"
-title = "Protect added, deleted and moved items like changed fields"
+title = "Keep an untouched copy of the generated notes"
 complexity = "S"
-objective = "Only a changed field counted as an edit. An added, deleted or moved item could be overwritten by a new generation without a question."
-behaviour = "app.py keeps a copy of the generated notes in st.session_state['generated_notes']. Whenever the page runs and there is such a copy, st.session_state['edited'] is True if the current notes differ from it and False if they are the same. New notes also forget the last deletion, st.session_state['last_deleted']."
-hint = "Two places in app.py; every other line stays.\n1. Directly below the line that stores the new notes in st.session_state['notes'], with the same indentation (in place of an older line that sets generated_notes, if there is one): st.session_state['generated_notes'] = st.session_state['notes'].model_copy(deep=True)\nBelow that, one more line with the same indentation: st.session_state.pop('last_deleted', None)\n2. Directly above the line that starts with replace = st.checkbox('Replace my edits'): two new lines without indentation:\nif st.session_state.get('generated_notes'):\n    st.session_state['edited'] = st.session_state.get('notes') != st.session_state['generated_notes']"
+objective = "Reset, and the question before edits are replaced, both rely on the notes exactly as the model wrote them."
+behaviour = "After a generation st.session_state['generated_notes'] is a deep copy of the new notes, so nothing that happens later to the notes, an item or a list can change it. New notes also forget the last deletion, st.session_state['last_deleted']. Added and deleted items count as edits."
+hint = "One place in app.py; every other line stays. Directly below the line that stores the new notes in st.session_state['notes'], with the same indentation, two lines (the first one in place of an older line that sets generated_notes, if there is one):\nst.session_state['generated_notes'] = st.session_state['notes'].model_copy(deep=True)\nst.session_state.pop('last_deleted', None)"
 files = ["app.py", "tests/test_app_every_edit.py"]
 test = "tests/test_app_every_edit.py"
 needs = ["T0203-08", "T0203-05"]
@@ -221,6 +223,10 @@ tick = lambda: [c for c in at.checkbox if c.label == "Replace my edits"]
 press("Generate notes")
 assert "generated_notes" in at.session_state and at.session_state["generated_notes"] == at.session_state["notes"], "keep a copy of the generated notes"
 assert not tick(), "nothing has been edited yet"
+at.session_state["notes"].action_items.clear()
+assert at.session_state["generated_notes"].action_items, "generated_notes must be a copy of its own: .model_copy(deep=True)"
+at.session_state["notes"] = at.session_state["generated_notes"].model_copy(deep=True)
+at.run(timeout=60)
 press("Add action item")
 assert at.session_state["edited"] is True and tick(), "an added item is an edit"
 kept = at.session_state["notes"]

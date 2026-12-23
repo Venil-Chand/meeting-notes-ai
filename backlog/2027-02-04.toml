@@ -115,9 +115,9 @@ assert markdown_filename("  ***  ", d) == "meeting-notes-2027-02-04.md"
 id = "T0204-07"
 title = "Download the edited notes as Markdown"
 complexity = "M"
-objective = "The export must contain what people see after editing, not the original model output."
-behaviour = "markdown_download(notes, title, day) in meeting_notes/export_md.py returns (notes_to_markdown(notes, title), markdown_filename(title, day)); render_editor shows st.download_button('Download notes (Markdown)', ...) built from st.session_state['notes']."
-hint = "text, name = markdown_download(st.session_state['notes'], 'Meeting notes', datetime.date.today()); st.download_button('Download notes (Markdown)', text, file_name=name, mime='text/markdown')."
+objective = "The export must contain what people see after editing, not the original model output. A field is saved only when people leave it, so a download button next to the fields would be clicked before the last change is in the file, and the download would fail. Opening a menu first gives the page time to save."
+behaviour = "markdown_download(notes, title, day) in meeting_notes/export_md.py returns (notes_to_markdown(notes, title), markdown_filename(title, day)); render_editor shows a menu, st.popover('Download', key='downloads', on_change='rerun'), and in it the download button 'Download notes (Markdown)', built from st.session_state['notes']."
+hint = "At the end of render_editor: text, name = markdown_download(st.session_state['notes'], 'Meeting notes', datetime.date.today()); downloads = st.popover('Download', key='downloads', on_change='rerun'); downloads.download_button('Download notes (Markdown)', text, file_name=name, mime='text/markdown'). Without key and on_change the menu closes again as soon as the page saves a field."
 files = ["meeting_notes/export_md.py", "meeting_notes/ui_edit.py", "tests/test_app_download_md.py"]
 test = "tests/test_app_download_md.py"
 needs = ["T0204-01", "T0204-06", "T0202-04"]
@@ -142,6 +142,9 @@ at = page("First.")
 assert link(at) and link(at)[0].endswith(".md"), link(at)
 [t for t in at.text_area if t.label == "Summary"][0].input("Edited.").run()
 assert link(at) == link(page("Edited.")) != link(page("First.")), "the file must hold the notes with the latest edit"
+at = page("Edited.")
+assert "Download notes (Markdown)" in [b.proto.label for p in at.get("popover") for b in p.get("download_button")], "the download button belongs into the menu: downloads.download_button(...)"
+assert "downloads" in at.session_state, "st.popover needs key='downloads' and on_change='rerun'; otherwise the menu closes while the page saves the last field"
 '''
 
 [[tasks]]
