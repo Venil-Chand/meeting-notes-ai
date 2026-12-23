@@ -222,7 +222,7 @@ def splice(old, new):
     return "\n".join(lines).rstrip() + "\n"
 
 
-EDIT = re.compile(r"^<{5,9} ?SEARCH.*\n((?:.*\n)*?)={5,9} *\n((?:.*\n)*?)>{5,9} ?REPLACE", re.M)
+EDIT = re.compile(r"^<{5,9} ?SEARCH.*\n((?:.*\n)*?)={5,9} *\n((?:.*\n)*?)>{5,9}", re.M)  # any word may follow the end
 
 
 def repeated(rest, text):
@@ -487,7 +487,7 @@ def api_map(task):
     return "\n".join(out) or "(no code yet)"
 
 
-def build_prompt(task, writable, previous=None, failure="", partial=()):
+def build_prompt(task, writable, previous=None, failure="", partial=frozenset()):
     """Stable parts first, so Ollama can reuse its cached prompt on retries; previous: the model's last files."""
     previous = previous or {}
     parts = [f"# Task {task['id']}: {task['title']} (complexity {task.get('complexity', 'M')})",
@@ -515,14 +515,15 @@ def build_prompt(task, writable, previous=None, failure="", partial=()):
     if failure:
         parts.append("## Your previous attempt failed\n" + failure
                      + "\nFix exactly this problem in your previous version above. Keep everything that already works. "
-                     "A file you do not send again stays as it is above.")
+                     "A file you do not send again stays as it is above."
+                     + (" Of a long file send only the places that still have to change." if partial & set(previous) else ""))
     # Small models lose the task behind long file listings; repeat it last, right before they answer.
     parts.append(f"Reminder of the change to make: {behaviour(task)}"
                  + (f"\nHow: {task['hint']}" if task.get("hint") else ""))
     parts += [PLACES.format(p) for p in writable if p in partial]
     parts.append("Files you may write: " + ", ".join(
         p + (" (only its changed places)" if p in partial else " (complete file)") for p in writable)
-        + (f". Your first answer must contain {task['test']}." if task.get("test") and not previous else ""))
+        + (f". Your first answer must contain both the code and its test {task['test']}." if task.get("test") and not previous else ""))
     return "\n\n".join(parts)
 
 
@@ -548,6 +549,20 @@ def slips(path, old, new, limit=25):
     if len(twice) > 3:  # a whole block, not a line that is simply needed again
         note += f"\nYour {path} contains a block twice. Keep one copy of the block with these lines:\n" + "\n".join(twice[:3])
     return note
+
+
+def elsewhere(task, path, old, new):
+    """A note if the change is in other functions than those the task names in this file, or ''."""
+    try:
+        was, now = ({n.name: ast.dump(n) for n in ast.parse(text).body if hasattr(n, "name")} for text in (old, new))
+    except (SyntaxError, ValueError):
+        return ""
+    words = set(re.findall(r"\w+_\w+", f"{behaviour(task)} {task.get('hint', '')}"))
+    named, changed = [n for n in was if n in words], [n for n in was if now.get(n) != was[n]]
+    if not named or not changed or set(named) & set(changed):
+        return ""
+    return (f"\nIn {path} your change is in {' and '.join(changed)}, but the task is about {' and '.join(named)}, which you "
+            "left as it was. Move the change there.")
 
 
 TEST_OWNERS = {}  # test file -> backlog task that created it; filled in main()
@@ -731,6 +746,8 @@ def develop(task, model, stats):
             failure += "".join(slips(p, before[p], c) for p, c in files.items()
                                if before.get(p) and p.endswith(".py") and not p.startswith("tests/")
                                and p not in placed and c != before[p])
+            failure += "".join(elsewhere(task, p, before[p], c) for p, c in files.items()
+                               if before.get(p) and p.endswith(".py") and not p.startswith("tests/"))
         failure += notes
         copied = [p for p, c in files.items() if p in task["files"] and before.get(p) and c.strip() == before[p].strip()]
         if copied:  # small models often repeat a long file and forget the change: ask for the changed functions only

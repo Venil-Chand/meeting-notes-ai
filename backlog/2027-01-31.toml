@@ -243,4 +243,7 @@ n = MeetingNotes(open_questions=[{"text": "Do we keep the old server?", "quote":
                                  {"text": "Should the sales team be invited?", "quote": "should we invite the sales team?"}])
 out = [q.text for q in reconcile_questions(n, t).open_questions]
 assert out == ["Do we keep the old server?", "Should the sales team be invited?", "Who owns the budget review?"], out
+out = [q.text for q in reconcile_questions(MeetingNotes(), t).open_questions]
+assert "One more thing, should we invite the sales team?" in out, ("only the first turn by another person counts, here 'Not sure yet.'", out)
+assert not any("login page" in q for q in out), out
 '''

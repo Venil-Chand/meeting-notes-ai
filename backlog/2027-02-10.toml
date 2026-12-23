@@ -61,7 +61,7 @@ title = "Move deadlines out of task text on every generation"
 complexity = "S"
 objective = "The fix only helps if the pipeline applies it to items whose deadline is missing."
 behaviour = "clean_notes takes a deadline at the end of the task text out of the text: it becomes the deadline when that is 'Not specified', and is only removed from the text when the item already has the same deadline."
-hint = "As the last step before return in clean_notes: for item in notes.action_items: task, found = split_deadline(item.task); if found and (item.deadline == 'Not specified' or item.deadline.lower() == found.lower()): item.task = task; item.deadline = found if item.deadline == 'Not specified' else item.deadline. Import split_deadline from meeting_notes.deadlines at the top. Keep every other step in its order. An older pipeline test may still expect a task text such as 'Check the pricing page by Friday'; change that expectation to the text without the deadline."
+hint = "The place is the function clean_notes; generate_notes ends with similar lines, but it is the wrong place. Directly before the return notes of clean_notes, after its last step (such as add_missing_commitments), add: for item in notes.action_items: task, found = split_deadline(item.task); if found and (item.deadline == 'Not specified' or item.deadline.lower() == found.lower()): item.task = task; item.deadline = found if item.deadline == 'Not specified' else item.deadline. Import split_deadline from meeting_notes.deadlines at the top. Keep every other step in its order. An older pipeline test may still expect a task text such as 'Check the pricing page by Friday'; change that expectation to the text without the deadline."
 files = ["meeting_notes/pipeline.py", "tests/test_pipeline_split_deadline.py"]
 test = "tests/test_pipeline_split_deadline.py"
 context = ["meeting_notes/deadlines.py"]
@@ -101,7 +101,7 @@ title = "Clean task text on every generation"
 complexity = "S"
 objective = "Owner prefixes in tasks should never reach the notes."
 behaviour = "clean_notes applies clean_task_text(item.task, item.owner) to every action item."
-hint = "As the last step before return in clean_notes: for item in notes.action_items: item.task = clean_task_text(item.task, item.owner). Import clean_task_text from meeting_notes.owners at the top. Keep every other step in its order."
+hint = "The place is the function clean_notes; generate_notes ends with similar lines, but it is the wrong place. Directly before the return notes of clean_notes, after its last step (such as add_missing_commitments), add: for item in notes.action_items: item.task = clean_task_text(item.task, item.owner). Import clean_task_text from meeting_notes.owners at the top. Keep every other step in its order."
 files = ["meeting_notes/pipeline.py", "tests/test_pipeline_task_text.py"]
 test = "tests/test_pipeline_task_text.py"
 context = ["meeting_notes/owners.py"]
@@ -154,7 +154,7 @@ title = "Recognise a listed question by the reply to it"
 complexity = "S"
 objective = "A real model often quotes the reply ('I don't know yet') as evidence for an open question. The question itself was then added a second time from the transcript."
 behaviour = "reconcile_questions in meeting_notes/questions.py does not add a question found in the transcript when the quote of a question already listed is part of the turn directly after it, because that quote is the reply to the same question. Other found questions are added as before."
-hint = "In the loop that adds the questions found in the transcript, add one more reason to skip a question. Before the loop: turns = split_turns(transcript). Inside it: find the number i of the first turn whose normalised text contains the normalised found question; reply = the normalised text of turn i + 1, or '' when there is no such turn or it is the last one. Skip the found question when the normalised quote of any question already listed is not empty and is contained in reply. Use the normalising helper that is already in the file (lower case, single spaces, without final punctuation and double quotes). Keep every other rule of the function."
+hint = "In the loop that adds the questions found in the transcript, add one more reason to skip a question. Before the loop: turns = split_turns(transcript). Inside it: find the number i of the first turn whose normalised text contains the normalised found question; reply = the normalised text of turn i + 1, or '' when there is no such turn or it is the last one. Skip the found question when the normalised quote of any question already listed is not empty and is contained in reply. Use the normalising helper that is already in the file (lower case, single spaces, without final punctuation and double quotes). The question 'Should we invite the sales team?' must be added: only the first turn by another person says whether a question was answered, and 'Not sure yet.' is no answer. If the helper that looks for a real reply goes on to later turns after such a phrase, return False there instead. Keep every other rule of the function."
 files = ["meeting_notes/questions.py", "tests/test_questions_reply_quote.py"]
 test = "tests/test_questions_reply_quote.py"
 needs = ["T0131-10"]
@@ -336,7 +336,7 @@ title = "Shorten long generated summaries"
 complexity = "S"
 objective = "When the model ignores the length rule, trimming to five sentences keeps the summary readable."
 behaviour = "clean_notes keeps only the first five sentences of the summary."
-hint = "Before return in clean_notes: notes.summary = limit_sentences(notes.summary, 5), imported from meeting_notes.summary_checks, if that function exists; otherwise sentences = re.split(r'(?<=[.!?])\\s+', notes.summary.strip()) and notes.summary = ' '.join(sentences[:5])."
+hint = "In the function clean_notes, directly before its own return notes (generate_notes ends with similar lines, but it is the wrong place): notes.summary = limit_sentences(notes.summary, 5), imported from meeting_notes.summary_checks, if that function exists; otherwise sentences = re.split(r'(?<=[.!?])\\s+', notes.summary.strip()) and notes.summary = ' '.join(sentences[:5])."
 files = ["meeting_notes/pipeline.py", "tests/test_pipeline_summary_length.py"]
 test = "tests/test_pipeline_summary_length.py"
 needs = ["T0124-03"]

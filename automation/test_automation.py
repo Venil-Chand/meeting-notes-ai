@@ -380,6 +380,7 @@ def test_develop_names_the_places_it_could_not_find_in_a_script(repo, monkeypatc
     status, detail, files = agent.develop(task, "fake", stats)
     assert status == "done" and stats["attempts"] == 2 and files["app.py"].endswith("value = 1\nlast = 2\n"), (detail, stats["log"])
     assert "not in app.py exactly once" in prompts[1] and "last = one" in prompts[1]
+    assert "send only the places that still have to change" in prompts[1]
 
 
 def test_develop_says_where_a_written_file_is_not_valid_python(repo, monkeypatch):
@@ -719,12 +720,27 @@ def test_merge_combines_changes_of_one_place_that_are_all_based_on_the_original(
         f"<<<<<<< SEARCH\n{find}\n=======\n{put}\n>>>>>>> REPLACE\n" for find, put in edits))
     whole, start = old[:old.index("\n\n\n")], "def one(x):\n    try:\n        a = ask(x, old())"
     both = (old.replace("old()", "new()"), "")
+    wrong_end = f"<<<<<<< SEARCH\n{whole}\n=======\n{whole.replace('old', 'new')}\n>>>>>>> SEARCH\n"
+    assert agent.merge("meeting_notes/a.py", old, wrong_end) == both  # the word after the end marker does not matter
     assert change((start, start.replace("old", "new")), (whole, whole.replace("old", "new"))) == both  # the wider change counts
     assert change((whole, whole.replace("old", "new")), (start, start.replace("old", "new"))) == both  # already there
     three = ("def two():", "def three():\n    pass\n\n\ndef two():")
     assert change(three, (three[0], three[1].replace("three", "four")))[0].count("def ") == 4  # two new functions at one place
     text, note = change((start, start.replace("old", "new")), ("        a = ask(x, old())\n    except E:", "        a = 1\n    except F:"))
     assert text == old.replace("old()", "new()", 1) and "not in meeting_notes/a.py exactly once" in note  # they only overlap
+
+
+def test_a_change_in_another_function_than_the_task_names_is_reported():
+    old = "def clean_notes(n):\n    return n\n\n\ndef generate_notes(n):\n    return n\n"
+    task = {"behaviour": "clean_notes sorts the notes.", "hint": "Use sort_notes from meeting_notes.order."}
+    wrong, right = (old.replace(f"def {name}(n):\n    return n", f"def {name}(n):\n    return sort_notes(n)")
+                    for name in ("generate_notes", "clean_notes"))
+    note = agent.elsewhere(task, "meeting_notes/a.py", old, wrong)
+    assert "your change is in generate_notes, but the task is about clean_notes" in note
+    assert agent.elsewhere(task, "meeting_notes/a.py", old, right) == ""
+    assert agent.elsewhere(task, "meeting_notes/a.py", old, old + "\n\ndef more():\n    pass\n") == ""  # only something new
+    assert agent.elsewhere({"behaviour": "The page shows the notes."}, "meeting_notes/a.py", old, wrong) == ""  # names none
+    assert agent.elsewhere(task, "meeting_notes/a.py", old, "def broken(") == ""
 
 
 def test_a_whole_function_given_for_its_first_line_does_not_stay_twice():
