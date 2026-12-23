@@ -86,7 +86,7 @@ title = "Summarise what was read from a transcript"
 complexity = "S"
 objective = "A line such as '14 words, 3 lines, 2 speakers' confirms the right text was read before a slow model run starts."
 behaviour = "transcript_stats(text) in meeting_notes/inputs.py returns {'words', 'lines', 'speakers'} counting words in turn texts only (not speaker labels), non-empty lines and distinct speakers; describe_transcript(text) returns 'Transcript ready: W words, L lines, S speakers.'."
-hint = "Import the existing function: from meeting_notes.speakers import split_turns. turns = split_turns(text); words = sum(len(t.split()) for _, t in turns); lines = number of non-empty lines; speakers = len({s for s, _ in turns}). Create the file if it does not exist; keep any existing functions in it."
+hint = "Import the existing function: from meeting_notes.speakers import split_turns. turns = split_turns(text); words = sum(len(t.split()) for _, t in turns); lines = sum(1 for line in text.splitlines() if line.strip()), so it counts lines of the text and not turns; speakers = len({s for s, _ in turns}). Create the file if it does not exist; keep any existing functions in it."
 files = ["meeting_notes/inputs.py", "tests/test_inputs_stats.py"]
 test = "tests/test_inputs_stats.py"
 context = ["meeting_notes/speakers.py"]
@@ -97,6 +97,8 @@ t = "Alex: Maybe we should redesign the website.\nPriya: I'll check the pricing 
 assert transcript_stats(t) == {"words": 14, "lines": 3, "speakers": 2}, transcript_stats(t)
 assert describe_transcript(t) == "Transcript ready: 14 words, 3 lines, 2 speakers."
 assert transcript_stats("") == {"words": 0, "lines": 0, "speakers": 0}
+wrapped = transcript_stats("Alex: We ship on Monday,\nif the tests pass.\n\nPriya: OK.")
+assert (wrapped["lines"], wrapped["speakers"]) == (3, 2), f"three lines are not empty, two people speak: {wrapped}"
 '''
 
 [[tasks]]
@@ -170,7 +172,7 @@ title = "Use a fictional sample as the transcript"
 complexity = "M"
 objective = "Trying a sample should feed the same pipeline as a pasted meeting, so people can test the whole flow without real data."
 behaviour = "Directly below the existing 'Sample transcript' select box, a 'Use this sample' button stores the chosen sample (stripped) in st.session_state['transcript'] and shows the 'Transcript ready:' success message; the 'Show example results' button keeps working."
-hint = "In meeting_notes/ui_input.py add use_sample_button(name): if st.button('Use this sample'): text = validate_transcript(SAMPLES[name]); st.session_state['transcript'] = text; st.success(describe_transcript(text)) (import SAMPLES there). Then, in the file that has the one existing 'Sample transcript' select box, call use_sample_button(name) on the line right after it, with the name the select box returned. Change nothing else in that file except the import. Do not add another select box."
+hint = "Three small steps. (1) In meeting_notes/ui_input.py import SAMPLES from meeting_notes.samples and add, below render_input, the function use_sample_button(name): if st.button('Use this sample'): text = validate_transcript(SAMPLES[name]); st.session_state['transcript'] = text; st.success(describe_transcript(text)). Leave render_input itself as it is and write nothing for 'Try a sample' there. (2) In app.py import use_sample_button next to render_input. (3) In app.py add one line, directly below the existing line that starts with name = st.selectbox('Sample transcript': use_sample_button(name). The page already has its only select box, so never write st.selectbox again."
 files = ["meeting_notes/ui_input.py", "app.py", "tests/test_app_sample_input.py"]
 test = "tests/test_app_sample_input.py"
 context = ["meeting_notes/samples.py", "meeting_notes/inputs.py"]
@@ -259,7 +261,7 @@ title = "Count the words of a transcript without speaker names"
 complexity = "S"
 objective = "Dictated notes and minutes often name no speakers. Showing '0 words' for them looks like a failed upload; the app should read them and say what is missing."
 behaviour = "transcript_stats(text) in meeting_notes/inputs.py counts all words of a text in which split_turns finds no speaker. describe_transcript(text) then ends with the extra sentence 'No speaker names were found, so tasks may stay unassigned.'"
-hint = "transcript_stats: turns = split_turns(text); with turns count the words of their texts as now, without turns use len(text.split()). describe_transcript: when the text has words but 0 speakers, add ' No speaker names were found, so tasks may stay unassigned.' at the end of the message. The message for a text with speakers and for an empty text stays exactly as it is."
+hint = "transcript_stats: turns = split_turns(text); with turns count the words of their texts as now, without turns use len(text.split()). lines is always sum(1 for line in text.splitlines() if line.strip()), with and without turns; correct it if it counts turns. describe_transcript: when the text has words but 0 speakers, add ' No speaker names were found, so tasks may stay unassigned.' at the end of the message. The message for a text with speakers and for an empty text stays exactly as it is."
 files = ["meeting_notes/inputs.py", "tests/test_inputs_no_speakers.py"]
 test = "tests/test_inputs_no_speakers.py"
 needs = ["T0121-05"]
