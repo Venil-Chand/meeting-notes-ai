@@ -72,5 +72,10 @@ if st.button('Generate notes'):
                 st.error(str(e))
 
 if st.session_state.get('notes'):
-    render_editor(st.session_state['notes'])
-    render_results(st.session_state['notes'])
+    notes_tab, edit_tab = st.tabs(['Notes', 'Edit and download'])
+
+    with edit_tab:
+        render_editor(st.session_state['notes'])
+
+    with notes_tab:
+        render_results(st.session_state['notes'], st.session_state.get('transcript') or '')
