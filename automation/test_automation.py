@@ -573,6 +573,32 @@ def test_backlog_index_lists_every_task():
             assert f"| {t['id']}" in index and t["title"] in index, t["id"]
 
 
+def test_develop_says_by_evidence_that_only_an_older_test_is_out_of_date(repo, monkeypatch):
+    make_commit(repo, "meeting_notes/calc.py", "def double(x):\n    return x\n", "old", author=("O", "o@x"), committer=("O", "o@x"))
+    make_commit(repo, "tests/test_calc_old.py", "from meeting_notes.calc import double\n\ndef test_old():\n    assert double(1) == 1\n\n"
+                "def test_zero():\n    assert double(0) == 0\n", "old test", author=("O", "o@x"), committer=("O", "o@x"))
+    owner = {"id": "R-90", "title": "Zero", "check": "from meeting_notes.calc import double\nassert double(0) == 0\n"}
+    monkeypatch.setitem(agent.TEST_OWNERS, "tests/test_calc_old.py", owner)
+    less = "FILE: tests/test_calc_old.py\n```python\nfrom meeting_notes.calc import double\n\ndef test_two():\n    assert double(1) == 2\n```\n"
+    fixed = less.replace("== 2\n", "== 2\n\ndef test_zero():\n    assert double(0) == 0\n")
+    prompts, stats = fake_model(monkeypatch, GOOD, GOOD, GOOD.replace("2 * x", "3 * x") + less, fixed)
+    status, detail, files = agent.develop(TASK, "fake", stats)
+    assert status == "done" and stats["attempts"] == 4, (detail, stats["log"])
+    assert "Otherwise fix your code" in prompts[1] and "Otherwise fix your code" not in prompts[2]  # first its own judgement
+    assert "original checks of R-90 still pass, too. Only an older test is out of date" in prompts[2]
+    for prompt in prompts[2:]:  # the finished code is locked
+        assert prompt.endswith("Files you may write: tests/test_calc_old.py (complete file)"), prompt[-200:]
+    assert "lost these tests: test_old, test_zero" in prompts[3] and "assert double(1) == 1" in prompts[3]  # the original again
+    assert "return 2 * x" in files["meeting_notes/calc.py"] and "def test_two" in files["tests/test_calc_old.py"]
+    assert stats["updated_tests"] == ["tests/test_calc_old.py"] and stats["original_checks"] == ["R-90"]
+    # When the original check of the older task fails, too, the code is wrong and nothing is said about the test.
+    git(repo, "checkout", "-q", "--", ".")
+    git(repo, "clean", "-fdq")
+    monkeypatch.setitem(agent.TEST_OWNERS, "tests/test_calc_old.py", {**owner, "check": "from meeting_notes.calc import double\nassert double(1) == 1\n"})
+    prompts, stats = fake_model(monkeypatch, GOOD, GOOD, GOOD)
+    assert agent.develop(TASK, "fake", stats)[0] == "blocked" and stats["attempts"] == 2, stats["log"]
+
+
 def test_summarize_keeps_only_the_failing_lines():
     out = "The acceptance check failed:\n=== FAILURES ===\n    def test_x():\n>       assert f(1) == 2\nE       assert 3 == 2\n\nsome/path.py:9: AssertionError\nFAILED x.py::test_x"
     assert agent.summarize(out) == ("The acceptance check failed:\n>       assert f(1) == 2\nE       assert 3 == 2\nFAILED x.py::test_x")

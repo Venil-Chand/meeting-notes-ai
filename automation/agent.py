@@ -745,6 +745,16 @@ def slipped(out, test):
                for f in failures[1:])
 
 
+def lost_tests(task, files, before, outdated):
+    """(older test file, message) when an answer dropped a test from it. An outdated test may get a new name; none may go."""
+    for p in files:
+        if p.startswith("tests/") and p not in task["files"]:
+            had, have = (re.findall(r"^\s*def (test_\w+)", c, re.M) for c in (before[p], files[p]))
+            gone = [n for n in had if n not in have]
+            if len(have) < len(had) or any((p, n) not in outdated for n in gone):
+                return p, f"Your version of {p} lost these tests: {', '.join(gone)}. Every test of an older file must stay; change only the outdated ones."
+
+
 def broken_by(task, files, before, stats):
     """The first finished task whose own check this change broke, with the output, or None. Its test may be too weak to notice."""
     changed = {p for p, c in files.items() if c.strip() != (before[p] or "").strip()}
@@ -782,7 +792,8 @@ def develop(task, model, stats):
     before = {p: read(p) for p in writable}
     failure, last_error, previous, partial = "", "", {}, {p for p in writable if in_parts(p, before[p])}
     files, own, placed = {}, task.get("test"), set()  # placed: files where the model itself named what goes out
-    test_only = False  # the code already meets the specification: the next answer may only change its test
+    test_only = []  # the code already meets the specification: the next answer may only change these tests
+    failed, outdated = [], set()  # the test files and functions that failed in the last run of all tests
     as_test = lambda code: (f"def test_{re.sub(r'[^0-9a-z]', '_', task['id'].lower())}():\n"  # noqa: E731
                             + textwrap.indent(textwrap.dedent(code).strip(), "    ") + "\n")
     ready = as_test(task["check"])  # the acceptance check as a test file
@@ -791,8 +802,8 @@ def develop(task, model, stats):
         write_all(before)
         stats["attempts"] = attempt
         t0 = time.time()
-        locked, test_only = test_only, False
-        may = [own] if locked else writable
+        locked, test_only = test_only, []
+        may = locked or writable
         try:
             text, meta = chat(stats["model"], build_prompt(task, may, previous, failure, partial), attempt)
         except Exception as e:  # noqa: BLE001 - any model failure is retried and reported
@@ -825,7 +836,11 @@ def develop(task, model, stats):
         elif own and own not in files:
             problem = f"You must write the test file {own}."
         elif broken := syntax_error(files) or twin_function(files, before):
-            problem = broken
+            problem, test_only = broken, locked
+        elif lost := lost_tests(task, files, before, outdated):
+            problem, test_only = lost[1], locked
+            files.pop(lost[0])
+            previous.pop(lost[0], None)  # the next prompt shows the original again
         else:
             write_all(files)
             if fixed := {p: c for p in files if p.endswith(".py") and (c := without_needless_imports(p, with_missing_imports(files[p]))) != files[p]}:
@@ -841,7 +856,7 @@ def develop(task, model, stats):
                     rc, out = pytest(task["test"])
                     write_all({p: files[p] for p in impl})
                     if rc in (0, 5):
-                        test_only = True
+                        test_only = [own]
                         problem = (f"Your test {task['test']} still passes without your implementation, so it does not "
                                    "detect the missing behaviour. Test the behaviour the task asks for.")
                     else:
@@ -870,12 +885,24 @@ def develop(task, model, stats):
                                        "working: " + "; ".join(f"{o['id']} {o['title']} ({behaviour(o)})" for o in broken)
                                        + "\n" + out)  # one line: summarize() keeps the first line
                         if set(FAILED_TEST.findall(out)) == {own}:
-                            test_only = True
+                            test_only = [own]
                             problem = (f"The acceptance check passes, but your own new test file {own} fails, "
                                        "so the test itself is probably wrong. Keep the implementation. Fix or delete the "
                                        "failing test functions listed below; one test that checks the same things as the "
                                        f"acceptance check is enough:\n{out}\nIf unsure, write {own} as exactly:\n"
                                        f"```python\n{ready}```")
+                        again, failed = failed, sorted(set(FAILED_TEST.findall(out)))
+                        outdated |= set(re.findall(r"^FAILED (tests/\S+?\.py)::(\w+)", out, re.M))
+                        if (failed and failed == again and all(f in TEST_OWNERS and f in writable and f not in task["files"] for f in failed)
+                                and all("OLLAMA_MODEL" not in o["check"] and acceptance(o)[0] == 0 for o in broken)):
+                            # The model had its chance to repair the code. The specifications of both tasks hold, so
+                            # only the older test is out of date (stated in the commit).
+                            test_only = failed
+                            problem = ("The acceptance check passes, and the original checks of "
+                                       f"{', '.join(o['id'] for o in broken)} still pass, too. Only an older test is out of date, "
+                                       "because it expects what your task changes on purpose. Keep the implementation. In "
+                                       f"{', '.join(failed)} change only the failing test functions listed below, so that they "
+                                       f"expect the new behaviour, and keep all other tests as they are:\n{out}")
                         room = MAX_EXTRA_TESTS - (len(writable) - len(task["files"]))
                         newly_writable = [f for f in dict.fromkeys(FAILED_TEST.findall(out)) if f not in writable
                                           and (ROOT / f).exists() and not slipped(out, f)][:max(room, 0)]
