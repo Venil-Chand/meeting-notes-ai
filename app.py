@@ -52,7 +52,8 @@ if source == 'Try a sample':
             st.session_state.pop(key, None)
         st.rerun()
 
-if st.button('Generate notes'):
+ready = bool(st.session_state.get('transcript'))
+if st.button('Generate notes', disabled=not ready):
     if not replace:
         st.warning("Your edits would be lost. Tick 'Replace my edits' to generate again.")
     else:
@@ -71,6 +72,9 @@ if st.button('Generate notes'):
                 st.session_state['edited'] = False
             except (GenerationError, OllamaError) as e:
                 st.error(str(e))
+
+if not ready:
+    st.caption('Choose a transcript first.')
 
 if st.session_state.get('notes'):
     notes_tab, edit_tab = st.tabs(['Notes', 'Edit and download'])
