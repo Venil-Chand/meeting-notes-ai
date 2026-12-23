@@ -160,7 +160,7 @@ title = "Test every sample with a real local model"
 complexity = "M"
 objective = "Before release every sample should go through the real pipeline with a real model and produce valid notes, and the pricing example must keep its core result."
 behaviour = "tests/test_integration_samples.py marked @pytest.mark.ollama generates notes for every sample with OllamaClient(timeout=900) and the OLLAMA_MODEL model, asserting valid MeetingNotes and, for the pricing sample, Priya, Friday and no decisions."
-hint = "Skip when OLLAMA_MODEL is unset. The cleaning steps make the pricing assertions hold even when the model is imperfect."
+hint = "pytestmark = pytest.mark.ollama below the imports, then one test function:\n1. model = os.environ.get('OLLAMA_MODEL'); if not model: pytest.skip('OLLAMA_MODEL is not set').\n2. client = OllamaClient(timeout=900) from meeting_notes.ollama_client.\n3. for name in sample_names(): notes = generate_notes(SAMPLES[name], client, model); assert isinstance(notes, MeetingNotes), name. SAMPLES and sample_names come from meeting_notes.samples, generate_notes from meeting_notes.pipeline, MeetingNotes from meeting_notes.models.\n4. Inside the loop, only when name == 'Pricing check-in': assert ('Priya', 'Friday') in [(a.owner, a.deadline) for a in notes.action_items], and assert not notes.decisions. Assert nothing about the words of the other samples, because real answers vary."
 files = ["tests/test_integration_samples.py"]
 test = "tests/test_integration_samples.py"
 context = ["meeting_notes/pipeline.py", "meeting_notes/samples.py", "meeting_notes/ollama_client.py"]
