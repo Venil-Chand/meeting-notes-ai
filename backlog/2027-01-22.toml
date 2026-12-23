@@ -191,28 +191,6 @@ assert parse_notes('{"action_items": null, "decisions": null}').action_items == 
 '''
 
 [[tasks]]
-id = "T0122-R2"
-reserve = true
-title = "Describe the expected answer as a JSON schema"
-complexity = "S"
-objective = "Ollama can constrain output to a JSON schema. Generating it from MeetingNotes keeps the model's instructions and the validator in step."
-behaviour = "notes_json_schema() in meeting_notes/parsing.py returns MeetingNotes.model_json_schema()."
-hint = "One line. The schema's properties include summary, decisions, action_items and open_questions."
-files = ["meeting_notes/parsing.py", "tests/test_parsing_schema.py"]
-test = "tests/test_parsing_schema.py"
-context = ["meeting_notes/models.py"]
-needs = ["T0122-06"]
-check = '''
-import json
-from meeting_notes.parsing import notes_json_schema
-s = notes_json_schema()
-assert s["type"] == "object" and {"summary", "decisions", "action_items", "open_questions"} <= set(s["properties"])
-text = json.dumps(s)
-for field in ("task", "owner", "deadline", "quote", "text"):
-    assert f'"{field}"' in text, field
-'''
-
-[[tasks]]
 id = "T0122-R3"
 reserve = true
 title = "Give each action item a comparison key"

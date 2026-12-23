@@ -281,29 +281,6 @@ assert format_duration(3600) == "60 min 0 s"
 '''
 
 [[tasks]]
-id = "T0124-R3"
-reserve = true
-title = "Constrain the model's answer with the MeetingNotes schema"
-complexity = "S"
-objective = "Ollama can force answers to match a JSON schema. Sending the schema reduces unreadable answers from small models."
-behaviour = "generate_notes passes schema=MeetingNotes.model_json_schema() to client.chat_json."
-hint = "client.chat_json(model, system, user, schema=MeetingNotes.model_json_schema()). The fake client already accepts schema."
-files = ["meeting_notes/pipeline.py", "tests/test_pipeline_schema.py"]
-test = "tests/test_pipeline_schema.py"
-needs = ["T0124-03"]
-check = '''
-from meeting_notes.pipeline import generate_notes
-from meeting_notes.fake_client import FakeOllamaClient, FAKE_NOTES_JSON
-class Recording(FakeOllamaClient):
-    def chat_json(self, model, system, user, schema=None):
-        self.schema = schema
-        return FAKE_NOTES_JSON
-c = Recording()
-generate_notes("Priya: I'll check the pricing page by Friday.", c, "fake-model")
-assert c.schema["type"] == "object" and "action_items" in c.schema["properties"]
-'''
-
-[[tasks]]
 id = "T0124-R4"
 title = "Clear old results when a different transcript is chosen"
 complexity = "M"
@@ -348,4 +325,41 @@ nothing_old(at)
 at.session_state["notes"] = old["notes"]
 at.run(timeout=60)
 assert at.session_state["notes"] == old["notes"], "the same transcript on the next run of the page must keep the notes"
+'''
+
+[[tasks]]
+id = "T0124-10"
+title = "Make the model fill in every field, also the quotes"
+complexity = "S"
+objective = "A local model leaves out every field that is optional. Without quotes nothing in the notes can be checked against the meeting."
+behaviour = "answer_schema() in meeting_notes/parsing.py returns MeetingNotes.model_json_schema() with every field marked as required, for the whole answer and for each kind of item in it. The fields id, warnings and not_decided are never offered to the model, because the app fills them itself. generate_notes sends schema=answer_schema() with its request."
+hint = "1. In meeting_notes/parsing.py add answer_schema(). Start with schema = MeetingNotes.model_json_schema(). Remove 'warnings' and 'not_decided' from schema['properties'], and 'id' from the 'properties' of every part in schema['$defs'].values(), always with pop(name, None), because these fields come only with later tasks. Then set part['required'] = list(part['properties']) for every part in [schema, *schema['$defs'].values()]. The first of these parts is schema itself: without it the whole answer has no 'required'. Return schema.\n2. In meeting_notes/pipeline.py import answer_schema from meeting_notes.parsing and send it: client.chat_json(model, system, user, schema=answer_schema()). The fake client already accepts schema. Every other line of both files stays word for word."
+files = ["meeting_notes/parsing.py", "meeting_notes/pipeline.py", "tests/test_answer_fields.py"]
+test = "tests/test_answer_fields.py"
+needs = ["T0122-06", "T0122-08", "T0124-03"]
+context = ["meeting_notes/models.py"]
+check = '''
+from meeting_notes import parsing
+from meeting_notes.pipeline import generate_notes
+from meeting_notes.fake_client import FakeOllamaClient, FAKE_NOTES_JSON
+s = parsing.answer_schema()
+assert {"summary", "decisions", "action_items", "open_questions"} <= set(s["properties"]), sorted(s["properties"])
+for name, part in {"the whole answer": s, **s["$defs"]}.items():
+    assert set(part.get("required", [])) == set(part["properties"]), f"{name}: every field must be required, also the quote: {part.get('required')}"
+class Later(parsing.MeetingNotes):
+    warnings: list[str] = []
+    not_decided: list[str] = []
+real, parsing.MeetingNotes = parsing.MeetingNotes, Later
+try:
+    later = parsing.answer_schema()
+finally:
+    parsing.MeetingNotes = real
+assert not {"warnings", "not_decided"} & set(later["properties"]), "the app fills warnings and not_decided itself; the model must not see them"
+class Recording(FakeOllamaClient):
+    def chat_json(self, model, system, user, schema=None):
+        self.schema = schema
+        return FAKE_NOTES_JSON
+c = Recording()
+generate_notes("Priya: I'll check the pricing page by Friday.", c, "fake-model")
+assert c.schema == s, "generate_notes must send answer_schema() with the request"
 '''

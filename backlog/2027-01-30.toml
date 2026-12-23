@@ -113,7 +113,7 @@ behaviour = "verify_evidence(notes, transcript) in meeting_notes/quotes.py retur
 hint = "notes = notes.model_copy(deep=True); build the kept decisions list; append warnings in the order decisions first, then action items."
 files = ["meeting_notes/quotes.py", "tests/test_quotes_verify.py"]
 test = "tests/test_quotes_verify.py"
-needs = ["T0130-02", "T0130-06"]
+needs = ["T0130-02", "T0130-06", "T0124-10"]
 check = '''
 from meeting_notes.quotes import verify_evidence
 from meeting_notes.models import MeetingNotes
