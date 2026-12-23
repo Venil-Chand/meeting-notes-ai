@@ -625,6 +625,16 @@ def test_summarize_names_the_lines_that_draw_an_element_twice(repo):
     assert "twice" not in agent.summarize("The acceptance check failed:\nE   assert 1 == 2")
 
 
+def test_needless_imports_go():
+    code = ('"""Page."""\nfrom __future__ import annotations\nimport os\nimport re\nimport re\nfrom streamlit.testing.v1 import AppTest\n'
+            "from typing import (\n    Any,\n    Union,\n)\nimport streamlit as st; import json\nfrom meeting_notes.quotes import normalize\n\n"
+            "st.write(re.sub('a', 'b', 'c'))  # Any text\n")
+    module = agent.without_needless_imports("meeting_notes/ui_x.py", code)
+    assert module == code.replace("import os\n", "").replace("import re\nimport re\n", "import re\n").replace("from streamlit.testing.v1 import AppTest\n", "")
+    assert agent.without_needless_imports("app.py", code) == module.replace("from meeting_notes.quotes import normalize\n", "")
+    assert agent.without_needless_imports("app.py", "import os\nif:\n") == "import os\nif:\n"
+
+
 def test_a_forgotten_import_is_added_if_only_one_line_can_be_meant(repo, monkeypatch):
     make_commit(repo, "meeting_notes/speakers.py", "def split_turns(text):\n    return []\n\n\ndef clean(text):\n    return text\n", "a")
     make_commit(repo, "meeting_notes/inputs.py", "def clean(text):\n    return text\n", "b")

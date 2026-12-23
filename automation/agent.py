@@ -456,6 +456,29 @@ def with_missing_imports(text):
     return splice(text, "\n".join(lines)) if lines else text
 
 
+def without_needless_imports(path, text):
+    """Small models copy the imports of the check into the code. An import goes if the file never mentions its name or has it
+    already; one from the app itself stays, because other modules may take it from here (nothing takes names from app.py)."""
+    try:
+        imports = [n for n in ast.parse(text).body if isinstance(n, (ast.Import, ast.ImportFrom))]
+    except (SyntaxError, ValueError):
+        return text
+    lines, seen = text.splitlines(keepends=True), set()
+    rest = lines.copy()
+    for n in imports:
+        rest[n.lineno - 1:n.end_lineno] = [""] * (n.end_lineno - n.lineno + 1)
+    rest = "".join(rest)
+    for n in imports:
+        source, whole = getattr(n, "module", None) or "", "".join(lines[n.lineno - 1:n.end_lineno]).strip()
+        keys = {(source, a.name, a.asname) for a in n.names}
+        kept = source == "__future__" or source.startswith("meeting_notes") and path != "app.py"
+        used = any(re.search(rf"\b{(a.asname or a.name).split('.')[0]}\b", rest) for a in n.names)
+        if (keys <= seen or not kept and not used) and whole == ast.get_source_segment(text, n):
+            lines[n.lineno - 1:n.end_lineno] = [""] * (n.end_lineno - n.lineno + 1)
+        seen |= keys
+    return "".join(lines)
+
+
 def summarize(problem, limit=25):
     """The lines a small model needs: pytest's failing statement (>) and explanation (E), not the whole log."""
     problem, sep, ready_made = problem.partition("\nIf unsure, write ")  # a suggested test file is kept whole
@@ -786,7 +809,7 @@ def develop(task, model, stats):
             problem = broken
         else:
             write_all(files)
-            if fixed := {p: c for p in files if p.endswith(".py") and (c := with_missing_imports(files[p])) != files[p]}:
+            if fixed := {p: c for p in files if p.endswith(".py") and (c := without_needless_imports(p, with_missing_imports(files[p]))) != files[p]}:
                 files |= fixed
                 write_all(fixed)
             rc, out = acceptance(task)
