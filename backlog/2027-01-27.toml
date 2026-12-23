@@ -201,15 +201,19 @@ reserve = true
 title = "Recognise requests that put the name at the end"
 complexity = "S"
 objective = "'Can you update the FAQ, Sam?' is the same request as 'Sam, can you update the FAQ?'."
-behaviour = "find_accepted_requests also matches '(can|could|would) you <task>, <Name>?' when the next turn is by Name and accepts."
-hint = "Add a second regex r'(?:Can|Could|Would) you (.+?), ([A-Z][a-z]+)\\?' and reuse the acceptance check."
+behaviour = "find_accepted_requests also matches a request that names the person at the end, '(can|could|would) you <task>, <Name>?', when the next turn is by Name and accepts. Requests that start with the name are found as before."
+hint = "Change only find_accepted_requests; every other function stays word for word. The search with the first pattern stays. Directly below it, above the line that skips a turn without a match, search the same text with the second pattern when the first one found nothing: r'(?:[Cc]an|[Cc]ould|[Ww]ould) you (.+?), ([A-Z][a-z]+)\\?'. Skip the turn only when both patterns found nothing. The groups are swapped: in the first pattern group 1 is the name and group 2 the task, in the second pattern group 1 is the task and group 2 the name. Set name and task accordingly; all lines after that (acceptance check, large first letter, the appended dict) stay and serve both patterns."
 files = ["meeting_notes/commitments.py", "tests/test_commitments_requests_name_last.py"]
 test = "tests/test_commitments_requests_name_last.py"
 needs = ["T0127-03"]
 check = '''
 from meeting_notes.commitments import find_accepted_requests
 t = "Alex: Can you update the FAQ, Sam?\nSam: Of course."
-assert find_accepted_requests(t) == [{"task": "Update the FAQ", "owner": "Sam", "quote": "Can you update the FAQ, Sam?"}]
+got = find_accepted_requests(t)
+assert got == [{"task": "Update the FAQ", "owner": "Sam", "quote": "Can you update the FAQ, Sam?"}], got
+first = find_accepted_requests("Alex: Sam, can you call the bank?\nSam: Sure.")
+assert [(c["owner"], c["task"]) for c in first] == [("Sam", "Call the bank")], ("a request that starts with the name is still found", first)
+assert find_accepted_requests("Alex: Could you call the bank, Sam?\nPriya: Sure.") == [], "somebody else answered"
 '''
 
 [[tasks]]

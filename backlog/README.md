@@ -169,7 +169,7 @@ Extract commitments, accepted requests, and directly assigned tasks.
 | T0127-09 | List each commitment only once | M | T0127-07 | add_missing_commitments in meeting_notes/commitments.py skips a commitment found by the rules when an existing action item has the same quote (one contains the other, ignoring case, spaces and final punctuation), or when an item of another owner contains all of its key words. The rule for items of the same owner stays: more than half of the key words. |
 | T0127-R1 (reserve) | Give the model a hint list of likely commitments | S | T0127-01 | commitment_hints(transcript) in meeting_notes/commitments.py returns lines '- <owner>: <quote>' for find_commitments results joined by newlines, or ''. |
 | T0127-R2 (reserve) | Split two commitments made in one sentence | S | T0127-01 | find_commitments splits a task on ' and ' followed by a verb from a small list (book, send, draft, check, update, write, call, email, share, prepare) into separate items with the same owner and quote. |
-| T0127-R3 (reserve) | Recognise requests that put the name at the end | S | T0127-03 | find_accepted_requests also matches '(can/could/would) you <task>, <Name>?' when the next turn is by Name and accepts. |
+| T0127-R3 (reserve) | Recognise requests that put the name at the end | S | T0127-03 | find_accepted_requests also matches a request that names the person at the end, '(can/could/would) you <task>, <Name>?', when the next turn is by Name and accepts. Requests that start with the name are found as before. |
 
 ## Thu 28 Jan 2027 — [2027-01-28.toml](2027-01-28.toml)
 
