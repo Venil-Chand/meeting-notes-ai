@@ -551,6 +551,9 @@ def summarize(problem, limit=25):
                   "says; if only your own test does, use the exact label from the app code."
                   for kind, label in dict.fromkeys(re.findall(
                       r"^>.*at\.(\w+) if \w+\.label == [\"']([^\"']+)[\"']\]\[0\]", problem, flags=re.M))]
+    if "AppTest script run timed out" in problem:
+        hints.append("Hint: the page never finishes. Either it calls st.rerun() in every run: compare first, and store and rerun only "
+                     "if the new value differs from the stored one. Or a test waits for a real model: set MEETING_NOTES_FAKE_MODEL there.")
     if re.search(r"There are multiple .{0,20}elements with the same", problem):  # Streamlit does not say where
         drawn = {}
         for path in ["app.py", *sorted(f"meeting_notes/{f.name}" for f in (ROOT / "meeting_notes").glob("*.py"))]:

@@ -646,6 +646,10 @@ def test_summarize_names_the_lines_that_draw_an_element_twice(repo):
     assert "twice" not in agent.summarize("The acceptance check failed:\nE   assert 1 == 2")
 
 
+def test_summarize_explains_a_page_that_never_finishes(repo):
+    text = agent.summarize("The acceptance check failed:\nE   RuntimeError: AppTest script run timed out after 20(s)")
+    assert "every run" in text and "st.rerun()" in text
+
 def test_needless_imports_go():
     code = ('"""Page."""\nfrom __future__ import annotations\nimport os\nimport re\nimport re\nfrom streamlit.testing.v1 import AppTest\n'
             "from typing import (\n    Any,\n    Union,\n)\nimport streamlit as st; import json\nfrom meeting_notes.quotes import normalize\n\n"
