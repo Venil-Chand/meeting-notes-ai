@@ -382,6 +382,14 @@ def test_develop_names_the_places_it_could_not_find_in_a_script(repo, monkeypatc
     assert "not in app.py exactly once" in prompts[1] and "last = one" in prompts[1]
 
 
+def test_develop_says_where_a_written_file_is_not_valid_python(repo, monkeypatch):
+    broken = GOOD.replace("    return 2 * x\n", "    if x:\n\n    return 2 * x\n")
+    prompts, stats = fake_model(monkeypatch, broken, GOOD)
+    assert agent.develop(TASK, "fake", stats)[0] == "done" and stats["attempts"] == 2, stats["log"]
+    assert ("meeting_notes/calc.py is not valid Python: expected an indented block after 'if' statement on line 2. The mistake is in "
+            "or just above these lines:\ndef double(x):\n    if x:\n\n    return 2 * x\n") in prompts[1]
+
+
 def test_develop_names_the_earlier_feature_a_change_broke(repo, monkeypatch):
     make_commit(repo, "tests/test_old_double.py", "from meeting_notes.calc import double\n\ndef test_old():\n    assert double(1) == 2\n",
                 "old test", author=("O", "o@x"), committer=("O", "o@x"))
@@ -703,6 +711,20 @@ def test_chat_stops_an_answer_that_keeps_writing_tests(repo, monkeypatch):
                 agent.chat("m", "p")
     finally:
         server.shutdown()
+
+
+def test_merge_combines_changes_of_one_place_that_are_all_based_on_the_original():
+    old = "def one(x):\n    try:\n        a = ask(x, old())\n    except E:\n        a = ask(x, old())\n    return a\n\n\ndef two():\n    pass\n"
+    change = lambda *edits: agent.merge("meeting_notes/a.py", old, "".join(  # noqa: E731
+        f"<<<<<<< SEARCH\n{find}\n=======\n{put}\n>>>>>>> REPLACE\n" for find, put in edits))
+    whole, start = old[:old.index("\n\n\n")], "def one(x):\n    try:\n        a = ask(x, old())"
+    both = (old.replace("old()", "new()"), "")
+    assert change((start, start.replace("old", "new")), (whole, whole.replace("old", "new"))) == both  # the wider change counts
+    assert change((whole, whole.replace("old", "new")), (start, start.replace("old", "new"))) == both  # already there
+    three = ("def two():", "def three():\n    pass\n\n\ndef two():")
+    assert change(three, (three[0], three[1].replace("three", "four")))[0].count("def ") == 4  # two new functions at one place
+    text, note = change((start, start.replace("old", "new")), ("        a = ask(x, old())\n    except E:", "        a = 1\n    except F:"))
+    assert text == old.replace("old()", "new()", 1) and "not in meeting_notes/a.py exactly once" in note  # they only overlap
 
 
 def test_a_whole_function_given_for_its_first_line_does_not_stay_twice():

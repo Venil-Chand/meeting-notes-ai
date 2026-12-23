@@ -62,8 +62,8 @@ id = "T0207-04"
 title = "Turn every failure into a plain message with a next step"
 complexity = "S"
 objective = "People need to know what to do: start Ollama, pull the model, wait longer, or try another model."
-behaviour = "friendly_error(exc) in meeting_notes/errors.py: OllamaUnavailable -> text with 'Start Ollama'; ModelNotFound -> its own message (contains 'ollama pull'); OllamaTimeout -> text with 'longer timeout' and 'smaller model'; GenerationError -> text with 'Try again'; anything else -> 'Something went wrong: ...'."
-hint = "isinstance checks in that order, ModelNotFound before the general OllamaError."
+behaviour = "friendly_error(exc) in meeting_notes/errors.py says in full sentences what happened and what to do next: OllamaUnavailable -> contains 'Start Ollama'; ModelNotFound -> its own message (contains 'ollama pull'); OllamaTimeout -> contains 'longer timeout' and 'smaller model'; GenerationError -> its own message, then 'Try again or choose another model.'; anything else -> 'Something went wrong: <error>.' and a next step."
+hint = "isinstance checks in that order, ModelNotFound before the general OllamaError. Never only two or three words, for example: 'The app cannot reach Ollama. Start Ollama on this computer and then generate the notes again.', 'The model did not answer in time. Set a longer timeout in the sidebar or choose a smaller model.', f'{exc} Try again or choose another model.', f'Something went wrong: {exc}. Try again, or restart the app if it happens again.'"
 files = ["meeting_notes/errors.py", "tests/test_errors_friendly.py"]
 test = "tests/test_errors_friendly.py"
 context = ["meeting_notes/ollama_client.py", "meeting_notes/pipeline.py"]
@@ -72,11 +72,14 @@ check = '''
 from meeting_notes.errors import friendly_error
 from meeting_notes.ollama_client import OllamaUnavailable, ModelNotFound, OllamaTimeout
 from meeting_notes.pipeline import GenerationError
-assert "Start Ollama" in friendly_error(OllamaUnavailable("down"))
+unclear = GenerationError("The answer could not be read.")
+for exc, words in [(OllamaUnavailable("down"), "Start Ollama"), (OllamaTimeout("slow"), "longer timeout"), (OllamaTimeout("slow"), "smaller model"),
+                   (unclear, "The answer could not be read."), (unclear, "Try again"), (RuntimeError("boom"), "boom")]:
+    text = friendly_error(exc)
+    assert words in text, (words, text)
+    assert len(text.split()) >= 8, f"say what happened and what to do next, not only: {text}"
 assert "ollama pull tiny" in friendly_error(ModelNotFound("Run: ollama pull tiny"))
-m = friendly_error(OllamaTimeout("slow"))
-assert "longer timeout" in m and "smaller model" in m
-assert "Try again" in friendly_error(GenerationError("bad json")) and friendly_error(RuntimeError("boom")).startswith("Something went wrong")
+assert friendly_error(RuntimeError("boom")).startswith("Something went wrong")
 '''
 
 [[tasks]]

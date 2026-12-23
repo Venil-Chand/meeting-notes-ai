@@ -239,6 +239,38 @@ def repeated(rest, text):
     return size
 
 
+def place(lines, find, text):
+    """Where the SEARCH lines stand: (index of the first, of the last, new lines for them), or None if not exactly once."""
+    indent = lambda line: len(line) - len(line.lstrip())  # noqa: E731
+    code = [i for i, line in enumerate(lines) if line.strip()]  # empty lines do not have to match
+    runs = [code[k:k + len(find)] for k in range(len(code) - len(find) + 1) if find]
+    exact = [r for r in runs if [lines[i].rstrip() for i in r] == find]
+    places = exact or [r for r in runs if [lines[i].strip() for i in r] == [line.strip() for line in find]]
+    if len(places) != 1:
+        return None
+    if not exact:
+        # A small model often gets the indentation of the copied lines wrong. Unchanged lines keep their own, and
+        # new lines move with them until one stands further left, where that block ends.
+        own, given = {line: lines[i] for i, line in zip(places[0], find)}, text
+        base, shift, text = indent(find[0]), indent(lines[places[0][0]]) - indent(find[0]), []
+        for line in given:
+            if line in own:
+                text.append(own[line])
+                base, shift = indent(line), indent(own[line]) - indent(line)
+                continue
+            if line and indent(line) < base:
+                base = shift = 0
+            text.append((" " * max(indent(line) + shift, 0) + line.strip()).rstrip())
+    plain, given = [[line.strip() for line in part if line.strip()] for part in (find, text)]
+    kept = [m for m in difflib.SequenceMatcher(None, plain, given, False).get_matching_blocks() if m.size]
+    head, tail = (kept[0].b, kept[-1].b + kept[-1].size) if kept else (len(given), 0)
+    first, last = code.index(places[0][0]), code.index(places[0][-1])
+    around = [lines[i].strip() for i in code]
+    first -= repeated(around[:first][::-1], given[:head][::-1])
+    last += repeated(around[last + 1:], given[tail:])
+    return code[first], code[last], text
+
+
 def merge(path, old, new):
     """(old with the changed parts of new put in, a note for the model about parts that could not be used)."""
     if not EDIT.search(new):
@@ -250,39 +282,24 @@ def merge(path, old, new):
             return old, (f"\nThe block for {path} is not complete Python code ({e.msg}, line {e.lineno} of the block), so it was "
                          "not used. Send every changed function whole, from its def line to its last line.")
         return splice(old, new), ""
-    lines, missed = old.splitlines(), []
-    indent = lambda line: len(line) - len(line.lstrip())  # noqa: E731
+    original, missed = old.splitlines(), []
+    lines, spans = list(original), [(i, i) for i in range(len(original))]  # spans: the original lines each line stands for
     for find, put in EDIT.findall(new):
         find, text = ([line.rstrip() for line in part.rstrip().splitlines()] for part in (find, put))
         find = [line for line in find if line]
-        code = [i for i, line in enumerate(lines) if line.strip()]  # empty lines do not have to match
-        runs = [code[k:k + len(find)] for k in range(len(code) - len(find) + 1) if find]
-        exact = [r for r in runs if [lines[i].rstrip() for i in r] == find]
-        places = exact or [r for r in runs if [lines[i].strip() for i in r] == [line.strip() for line in find]]
-        if len(places) != 1:
-            missed.append("\n".join(find))
+        found = place(lines, find, text)
+        if not found and (found := place(original, find, text)):
+            # Two changes of one place, both based on the original: the later one counts if it covers the earlier one.
+            a, b, new_lines = found
+            at = [i for i, (x, y) in enumerate(spans) if x <= b and a <= y]
+            found = (at[0], at[-1], new_lines) if at and all(a <= spans[i][0] and spans[i][1] <= b for i in at) else None
+        if not found:
+            if not place(lines, [line for line in text if line], []):  # otherwise the change is already there
+                missed.append("\n".join(find))
             continue
-        if not exact:
-            # A small model often gets the indentation of the copied lines wrong. Unchanged lines keep their own, and
-            # new lines move with them until one stands further left, where that block ends.
-            own, given = {line: lines[i] for i, line in zip(places[0], find)}, text
-            base, shift, text = indent(find[0]), indent(lines[places[0][0]]) - indent(find[0]), []
-            for line in given:
-                if line in own:
-                    text.append(own[line])
-                    base, shift = indent(line), indent(own[line]) - indent(line)
-                    continue
-                if line and indent(line) < base:
-                    base = shift = 0
-                text.append((" " * max(indent(line) + shift, 0) + line.strip()).rstrip())
-        plain, given = [[line.strip() for line in part if line.strip()] for part in (find, text)]
-        kept = [m for m in difflib.SequenceMatcher(None, plain, given, False).get_matching_blocks() if m.size]
-        head, tail = (kept[0].b, kept[-1].b + kept[-1].size) if kept else (len(given), 0)
-        first, last = code.index(places[0][0]), code.index(places[0][-1])
-        around = [lines[i].strip() for i in code]
-        first -= repeated(around[:first][::-1], given[:head][::-1])
-        last += repeated(around[last + 1:], given[tail:])
-        lines[code[first]:code[last] + 1] = text
+        first, last, text = found
+        span = (min(x for x, _ in spans[first:last + 1]), max(y for _, y in spans[first:last + 1]))
+        lines[first:last + 1], spans[first:last + 1] = text, [span] * len(text)
     note = (f"\nThese SEARCH lines are not in {path} exactly once, so that change was not made. Copy them exactly from the "
             "file above, with a neighbouring line if they occur twice:\n" + "\n---\n".join(missed)) if missed else ""
     return "\n".join(lines).rstrip() + "\n", note
@@ -502,9 +519,10 @@ def build_prompt(task, writable, previous=None, failure="", partial=()):
     # Small models lose the task behind long file listings; repeat it last, right before they answer.
     parts.append(f"Reminder of the change to make: {behaviour(task)}"
                  + (f"\nHow: {task['hint']}" if task.get("hint") else ""))
-    parts.append("Files you may write: " + ", ".join(
-        p + (" (only its changed parts)" if p in partial else " (complete file)") for p in writable))
     parts += [PLACES.format(p) for p in writable if p in partial]
+    parts.append("Files you may write: " + ", ".join(
+        p + (" (only its changed places)" if p in partial else " (complete file)") for p in writable)
+        + (f". Your first answer must contain {task['test']}." if task.get("test") and not previous else ""))
     return "\n\n".join(parts)
 
 
@@ -539,6 +557,19 @@ MAX_EXTRA_TESTS = 2
 # better use of the time, and a later run tries this one again with other seeds.
 STUCK = ("The acceptance check failed", "The full test suite failed. Your change broke", "Your change breaks")
 FAILED_TEST = re.compile(r"^(?:FAILED|ERROR) (tests/[\w/.-]+\.py)", re.M)
+
+
+def syntax_error(files):
+    """Which written file is not valid Python, and where, or ''. The page of a broken app.py only seems to lack its buttons."""
+    for path, text in files.items():
+        if path.endswith(".py"):
+            try:
+                ast.parse(text)
+            except (SyntaxError, ValueError) as e:
+                line = getattr(e, "lineno", None) or 1
+                near = "\n".join(text.splitlines()[max(line - 4, 0):line + 1])
+                return f"{path} is not valid Python: {getattr(e, 'msg', e)}. The mistake is in or just above these lines:\n{near}"
+    return ""
 
 
 def slipped(out, test):
@@ -618,6 +649,8 @@ def develop(task, model, stats):
             problem = f"You must write the test file {own}."
         elif own and "def test_" not in files[own]:
             problem = f"{own} contains no test function, so no test runs. Put its checks inside def test_...():"
+        elif broken := syntax_error(files):
+            problem = broken
         else:
             write_all(files)
             rc, out = acceptance(task)
