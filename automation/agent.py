@@ -302,10 +302,20 @@ def with_needed_imports(old, text):
         return text  # the acceptance check reports it
     imports = (ast.Import, ast.ImportFrom)
     names = lambda n: {(a.asname or a.name).split(".")[0] for a in n.names}  # noqa: E731
-    have = {name for n in ast.walk(after) if isinstance(n, imports) for name in names(n)}
+    have = {name for n in ast.walk(after) for name in (names(n) if isinstance(n, imports) else [getattr(n, "name", "")])}
     used = {n.id for n in ast.walk(after) if isinstance(n, ast.Name)} - have
-    lost = [ast.unparse(n) for n in before if isinstance(n, imports) and names(n) & used]
-    return splice(text, "\n".join(lost)) if lost else text
+    lost = next((n for n in before if isinstance(n, imports) and names(n) & used), None)
+    if not lost:
+        return text
+    same = next((n for n in after.body if isinstance(n, ast.ImportFrom) and n.module == getattr(lost, "module", "")), None)
+    if same:  # its names go back into the changed line; a second import of the same module would be untidy
+        lost.names = same.names + [a for a in lost.names if (a.asname or a.name) in used]
+        lines = text.splitlines()
+        lines[same.lineno - 1:same.end_lineno] = [ast.unparse(lost)]
+        fixed = "\n".join(lines) + "\n"
+    else:
+        fixed = splice(text, ast.unparse(lost))
+    return with_needed_imports(old, fixed) if fixed != text else text
 
 
 def merge(path, old, new):
@@ -375,8 +385,9 @@ def next_function(order):
 
 
 def in_parts(path, text):
-    """Long existing code: rewriting it whole is slow on a CPU, and small models lose or double lines."""
-    return bool(text) and text.count("\n") >= 60 and bool(re.match(r"(app|(meeting_notes|evaluation)/\w+)\.py$", path))
+    """Long existing code: rewriting it whole is slow on a CPU, and small models lose or double lines. Below 100 lines
+    they do better with the whole file: tried side by side, that needed fewer attempts and mostly fewer tokens."""
+    return bool(text) and text.count("\n") >= 100 and bool(re.match(r"(app|(meeting_notes|evaluation)/\w+)\.py$", path))
 
 
 def read(path):
@@ -425,6 +436,9 @@ def summarize(problem, limit=25):
     if sep:
         return summarize(problem, limit) + sep + ready_made
     lines = problem.splitlines()
+    if any(re.match(r"E {9}[E>] ", line) for line in lines):  # the check runs pytest itself: that inner output counts
+        lines = [lines[0], *(line[10:] for line in lines if line.startswith("E" + " " * 9))]
+        problem = "\n".join(lines)
     # Streamlit AppTest dumps can hide the app's own error deep inside a huge repr; surface it first.
     found = re.findall(r'Exception\(message="([^"]{1,300})"', problem)
     # A crash during the app run is logged as "Uncaught app execution" + traceback; its last line is the error.
@@ -471,8 +485,9 @@ def summarize(problem, limit=25):
         hints.append("Hint: AppTest.from_function runs only the function's own text. Move the imports and data it "
                      "uses inside that function" + "".join(f": {line}" for n in missing[:1] if (line := import_line(n))) + ".")
     if "IndexError" in problem:  # an AppTest lookup such as [b for b in at.button if b.label == "X"][0] found nothing
-        hints += [f"Hint: the app shows no {kind} labelled '{label}' at that point. If the app raised an error, fix that "
-                  f"first; otherwise add st.{kind}('{label}', ...) to the app code where the task says. A test alone is not enough."
+        hints += [f"Hint: the app shows no {kind} labelled '{label}' at that point. If the app raised an error, fix that first. "
+                  f"If the acceptance check asks for this label, add st.{kind}('{label}', ...) to the app code where the task "
+                  "says; if only your own test does, use the exact label from the app code."
                   for kind, label in dict.fromkeys(re.findall(
                       r"^>.*at\.(\w+) if \w+\.label == [\"']([^\"']+)[\"']\]\[0\]", problem, flags=re.M))]
     return "\n".join([lines[0], *app_errors, *(key or lines[1:])[:limit], *hints])
@@ -709,9 +724,11 @@ def develop(task, model, stats):
         files = parse_files(text, partial)
         stray = sorted(set(files) - set(writable))
         files, notes = {p: c for p, c in files.items() if p in writable}, ""
-        placed = placed - set(files) | {p for p in partial & set(files) if EDIT.search(files[p])}
-        for p in sorted(partial & set(files)):
-            files[p], note = merge(p, previous.get(p, before[p]), files[p])
+        bases = {p: previous.get(p, before[p]) for p in files}
+        places = {p for p, c in files.items() if EDIT.search(c) and bases[p]}  # also in a file asked for as a whole
+        placed = placed - set(files) | places
+        for p in sorted(partial & set(files) | places):
+            files[p], note = merge(p, bases[p], files[p])
             notes += note
         problem, newly_writable = None, []
         if files:  # a retry often sends only the corrected file; the others stay as the model last wrote them

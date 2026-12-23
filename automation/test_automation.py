@@ -272,6 +272,16 @@ def test_develop_keeps_files_a_retry_does_not_send_again_and_says_which_lines_we
     assert "LIMIT_FOR_ALL" in files["meeting_notes/calc.py"] and "assert double(3) == 6" in files["tests/test_calc.py"]
 
 
+def test_develop_puts_changed_places_of_any_file_into_its_last_version(repo, monkeypatch):
+    wrong_test = GOOD.replace("assert double(3) == 6", "assert double(3) == 7")
+    patch = ("FILE: tests/test_calc.py\n```python\n<<<<<<< SEARCH\n    assert double(3) == 7\n=======\n"
+             "    assert double(3) == 6\n>>>>>>> REPLACE\n```\n")
+    _, stats = fake_model(monkeypatch, wrong_test, patch)  # a whole test file was asked for, the model sent one place
+    status, detail, files = agent.develop(TASK, "fake", stats)
+    assert status == "done" and stats["attempts"] == 2, stats["log"]
+    assert "assert double(3) == 6" in files["tests/test_calc.py"] and "SEARCH" not in files["tests/test_calc.py"]
+
+
 def test_develop_replaces_a_wrong_own_test_even_while_an_older_test_fails_too(repo, monkeypatch):
     make_commit(repo, "meeting_notes/calc.py", "def double(x):\n    return x\n", "old", author=("O", "o@x"), committer=("O", "o@x"))
     make_commit(repo, "tests/test_calc_old.py", "from meeting_notes.calc import double\n\ndef test_old():\n    assert double(1) == 1\n",
@@ -349,7 +359,7 @@ def test_develop_asks_for_the_changed_functions_after_an_unchanged_copy(repo, mo
 
 
 def test_develop_asks_only_for_the_changed_parts_of_a_long_file(repo, monkeypatch):
-    rest = "".join(f"VALUE_{i} = {i}\n" for i in range(60))
+    rest = "".join(f"VALUE_{i} = {i}\n" for i in range(100))
     make_commit(repo, "meeting_notes/calc.py", rest + "\n\ndef double(x):\n    return x\n", "old", author=("O", "o@x"), committer=("O", "o@x"))
     prompts, stats = fake_model(monkeypatch, GOOD)
     status, detail, files = agent.develop(TASK, "fake", stats)
@@ -359,20 +369,20 @@ def test_develop_asks_only_for_the_changed_parts_of_a_long_file(repo, monkeypatc
 
 
 def test_develop_does_not_ask_for_lines_the_model_replaced_on_purpose(repo, monkeypatch):
-    rest = "".join(f"VALUE_{i} = {i}\n" for i in range(60))
+    rest = "".join(f"VALUE_{i} = {i}\n" for i in range(100))
     make_commit(repo, "meeting_notes/calc.py", rest + "\n\ndef double(x):\n    return x\n", "old", author=("O", "o@x"), committer=("O", "o@x"))
-    place = ("FILE: meeting_notes/calc.py\n```python\n<<<<<<< SEARCH\nVALUE_59 = 59\n\n\ndef double(x):\n    return x\n=======\n"
+    place = ("FILE: meeting_notes/calc.py\n```python\n<<<<<<< SEARCH\nVALUE_99 = 99\n\n\ndef double(x):\n    return x\n=======\n"
              "def double(x):\n    return 3 * x\n>>>>>>> REPLACE\n```\n")
     test = GOOD[GOOD.index("FILE: tests"):]
     prompts, stats = fake_model(monkeypatch, place + test, test.replace("def test_double():\n    assert", "assert"), GOOD)
     status, detail, files = agent.develop(TASK, "fake", stats)
-    assert status == "done" and stats["attempts"] == 3 and "VALUE_59" not in files["meeting_notes/calc.py"], (detail, stats["log"])
+    assert status == "done" and stats["attempts"] == 3 and "VALUE_99" not in files["meeting_notes/calc.py"], (detail, stats["log"])
     assert "The acceptance check failed" in prompts[1] and "contains no test function" in prompts[2]
     assert "no longer has" not in prompts[1] + prompts[2]
 
 
 def test_develop_names_the_places_it_could_not_find_in_a_script(repo, monkeypatch):
-    make_commit(repo, "app.py", "value = 1\n" * 60 + "last = 1\n", "old", author=("O", "o@x"), committer=("O", "o@x"))
+    make_commit(repo, "app.py", "value = 1\n" * 100 + "last = 1\n", "old", author=("O", "o@x"), committer=("O", "o@x"))
     task = {**TASK, "files": ["app.py", "tests/test_calc.py"], "check": "assert 'last = 2' in open('app.py').read()\n"}
     test = "FILE: tests/test_calc.py\n```python\ndef test_last():\n    assert 'last = 2' in open('app.py').read()\n```\n"
     place = "FILE: app.py\n```python\n<<<<<<< SEARCH\n{}\n=======\nlast = 2\n>>>>>>> REPLACE\n```\n"
@@ -560,6 +570,16 @@ def test_summarize_surfaces_streamlit_app_errors():
     missing = ('x\n>       [b for b in at.button if b.label == "Use this sample"][0].click().run()\n'
                'E       IndexError: list index out of range')
     assert "no button labelled 'Use this sample'" in agent.summarize(missing)
+
+
+def test_summarize_reads_the_output_of_a_check_that_runs_pytest_itself():
+    inner = ("F    [100%]\n=== FAILURES ===\n    def test_a():\n>       [b for b in at.button if b.label == 'Create'][0]\n"
+             "E       IndexError: list index out of range\n\n--- Captured stderr call ---\n" + "WARNING missing ScriptRunContext!\n" * 30
+             + "    def test_b():\n>       assert rows == 2\nE       assert 1 == 2\n")
+    outer = "The acceptance check failed:\n>       assert p.returncode == 0, p.stdout\nE       AssertionError: " + inner.replace("\n", "\nE         ")
+    text = agent.summarize(outer)
+    assert "IndexError: list index out of range" in text and "assert 1 == 2" in text and "ScriptRunContext" not in text
+    assert "the app shows no button labelled 'Create'" in text
 
 
 def test_summarize_names_the_missing_import_and_its_file(repo):
@@ -796,6 +816,10 @@ def test_an_import_the_file_still_needs_comes_back():
     text = edit(old[:old.index("    a: int")].rstrip(), new_class)  # the imports were named, but not written again
     assert text.startswith("import json\nfrom pydantic import BaseModel\n") and new_class in text
     assert edit("import json\nimport os", "import json") == old.replace("import os\n", "")  # what nothing uses may go
+    page = "import os\nfrom shop.basket import add, pay\n\nadd()\npay()\n"  # the lost name goes back into its line, no second import
+    assert agent.with_needed_imports(page, page.replace("add, pay", "add")) == page
+    moved = "from shop.basket import add\n\ndef pay():\n    add()\n\npay()\n"  # the file has its own pay() now
+    assert agent.with_needed_imports(page, moved) == moved
 
 
 def test_the_code_list_names_every_module_but_details_only_the_ones_a_task_mentions(repo):
