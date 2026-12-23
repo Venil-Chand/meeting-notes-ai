@@ -282,20 +282,29 @@ assert progress_message("gemma4:e4b") == "Generating notes with gemma4:e4b. This
 assert progress_message("gemma4:e4b", 2, 3) == "Generating notes with gemma4:e4b: part 2 of 3."
 assert "progress_message(" in open("app.py", encoding="utf-8").read(), "use progress_message in app.py"
 os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
+import meeting_notes.render as render
+said, real = [], render.progress_message
+render.progress_message = lambda *args, **kwargs: said.append(real(*args, **kwargs)) or said[-1]
 at = AppTest.from_file(os.path.abspath("app.py"))
-def progress_after(transcript):
+def texts_for(transcript):
+    said.clear()
     at.session_state["transcript"] = transcript
     at.run(timeout=60)
     [b for b in at.button if b.label == "Generate notes"][0].click().run(timeout=60)
     assert not (errors := [e.message for e in at.exception]), errors
     assert at.session_state["notes"].action_items
-    return [p.proto.text for p in at.get("progress")]
+    return set(said)
 promise = "Priya: I'll check the pricing page by Friday."
-assert progress_after(promise) == [], "a short meeting leaves no progress bar"
-shown = progress_after("Alex: We looked at the numbers of the last month together.\n" * 300 + promise)
+start = "Generating notes with fake-model. This can take a minute on a laptop."
 import re
-part = re.fullmatch(r"Generating notes with fake-model: part (\d+) of (\d+)\.", "".join(shown))
-assert part and part[1] == part[2] != "1", f"after the last part a long meeting shows 'part N of N': {shown}"
+try:
+    assert texts_for(promise) == {start} and not at.get("progress"), f"a short meeting shows only the spinner text and no bar: {said}"
+    texts_for("Alex: We looked at the numbers of the last month together.\n" * 300 + promise)
+    part = re.fullmatch(r"Generating notes with fake-model: part (\d+) of (\d+)\.", said[-1])
+    assert start in said and part and part[1] == part[2] != "1", f"a long meeting ends with 'part N of N': {said}"
+    assert at.get("progress") or "@st.dialog(" in open("app.py", encoding="utf-8").read(), "a long meeting shows a progress bar: area.progress(...)"
+finally:
+    render.progress_message = real
 '''
 
 [[tasks]]
@@ -319,6 +328,43 @@ generate = [b for b in at.button if b.label == "Generate notes"]
 assert len(generate) == 1 and generate[0].proto.shortcut.lower() == "alt+g", [b.proto.shortcut for b in generate]
 generate[0].click().run(timeout=60)
 assert at.session_state["notes"].action_items
+'''
+
+[[tasks]]
+id = "T0211-26"
+title = "Keep the page still while notes are generated"
+complexity = "M"
+objective = "With a local model this takes minutes. One click on any field in that time draws the page again, and Streamlit throws the unfinished notes away without a word."
+behaviour = "app.py generates the notes in a window that covers the page: a function with the decorator @st.dialog('Generating notes', dismissible=False) shows the progress text and calls generate_notes. As soon as the notes or the message of a failure are stored, the window closes and the page shows them."
+hint = "Two places in app.py; every other line stays.\n1. A new function run_generation(model, timeout) without indentation, directly above the first line that belongs to the 'Generate notes' button, with the decorator @st.dialog('Generating notes', dismissible=False). Move into it, complete and in the same order, everything the button's block does to generate: area, on_progress, with st.spinner(...), try and except with all their lines. In the moved lines the chosen model is now called model and the chosen timeout is called timeout. The very last line of the function, below the except block and outside of with st.spinner, is st.rerun(): it closes the window and draws the page with the new notes.\n2. In the button's block one line takes the place of what was moved: run_generation(MODEL, TIMEOUT). MODEL and TIMEOUT stand for the chosen model and timeout, written as they were written in the moved lines. The question about 'Replace my edits' stays in the block.\nThe test presses 'Generate notes' with the stand-in model, asserts that st.session_state['notes'] is there, and asserts that '@st.dialog(' stands in the text of app.py."
+files = ["app.py", "tests/test_app_generation_window.py"]
+test = "tests/test_app_generation_window.py"
+needs = ["T0207-10", "T0211-03", "T0211-04"]
+check = '''
+import ast, os
+from streamlit.testing.v1 import AppTest
+source = open("app.py", encoding="utf-8").read()
+windows = [f for f in ast.walk(ast.parse(source)) if isinstance(f, ast.FunctionDef) and any("dialog" in ast.unparse(d) for d in f.decorator_list)]
+assert len(windows) == 1, "one function has the decorator @st.dialog('Generating notes', dismissible=False)"
+assert "dismissible=False" in ast.unparse(windows[0].decorator_list[0]), "a click beside the window must not close it: dismissible=False"
+assert "generate_notes(" in ast.unparse(windows[0]), "generate_notes must be called inside the window's function"
+def generate(at, model):
+    os.environ["MEETING_NOTES_FAKE_MODEL"] = model
+    [b for b in at.button if b.label == "Generate notes"][0].click().run(timeout=60)
+    assert not (errors := [e.message for e in at.exception]), errors
+    assert not at.get("dialog"), "the window must close when the work is done: st.rerun() as the last line of its function"
+at = AppTest.from_file(os.path.abspath("app.py"))
+at.session_state["transcript"] = "Priya: I'll check the pricing page by Friday."
+at.run(timeout=60)
+assert not at.get("dialog"), "without a click there is no window"
+generate(at, "broken")
+assert "last_error" in at.session_state and [e.value for e in at.error] == [at.session_state["last_error"]], "after a failure the page shows the stored message"
+generate(at, "1")
+assert at.session_state["notes"].action_items and not at.error, "the notes are stored"
+assert [t for t in at.text_area if t.label == "Summary"], "the page shows the new notes"
+[t for t in at.text_area if t.label == "Summary"][0].input("My careful edit.").run(timeout=60)
+generate(at, "1")
+assert at.session_state["notes"].summary == "My careful edit.", "the question about 'Replace my edits' must stay in the button's block"
 '''
 
 [[tasks]]
