@@ -305,26 +305,47 @@ assert c.schema["type"] == "object" and "action_items" in c.schema["properties"]
 
 [[tasks]]
 id = "T0124-R4"
-reserve = true
 title = "Clear old results when a different transcript is chosen"
 complexity = "M"
 objective = "Results from one meeting must never appear next to another meeting's transcript."
-behaviour = "When ui_input stores a transcript different from the current one, it removes st.session_state['notes'] (sets it to None)."
-hint = "Write a helper set_transcript(text) in meeting_notes/ui_input.py: if st.session_state.get('transcript') != text: st.session_state['notes'] = None; then store the text. Use it in every input option."
+behaviour = "As soon as a transcript is stored that differs from the current one, whether it was pasted, uploaded or a sample, everything of the old meeting is removed from st.session_state: notes, generated_notes, edited, last_deleted and last_error. Storing the same transcript again keeps all of it."
+hint = "1. In meeting_notes/ui_input.py write a helper set_transcript(text). If st.session_state.get('transcript') differs from text, it removes each of the keys 'notes', 'generated_notes', 'edited', 'last_deleted' and 'last_error' with st.session_state.pop(key, None). After that, outside the if, it stores the text. Later features use the other four keys.\n2. Every other line of this file that stores something in st.session_state['transcript'] calls set_transcript(...) with the same value instead. Keep everything else.\n3. The test is one function: at = AppTest.from_file('app.py'); at.session_state['transcript'] = 'Old: meeting'; at.session_state['notes'] = MeetingNotes(summary='Old meeting notes.'); at.run(timeout=60); then [r for r in at.radio if r.label == 'Transcript source'][0].set_value('Try a sample').run(timeout=60); then [b for b in at.button if b.label == 'Use this sample'][0].click().run(timeout=60); then assert 'notes' not in at.session_state."
 files = ["meeting_notes/ui_input.py", "tests/test_app_clear_on_new_transcript.py"]
 test = "tests/test_app_clear_on_new_transcript.py"
-needs = ["T0124-08"]
+needs = ["T0124-08", "T0121-08", "T0121-07"]
 check = '''
 import os
 from streamlit.testing.v1 import AppTest
 from meeting_notes.models import MeetingNotes
 os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
-at = AppTest.from_file(os.path.abspath("app.py"))
-at.session_state["transcript"] = "Old: meeting"
-at.session_state["notes"] = MeetingNotes(summary="Old meeting notes.")
+old = {"notes": MeetingNotes(summary="Old meeting notes."), "generated_notes": MeetingNotes(summary="Old."), "edited": True, "last_deleted": (0, "old item"), "last_error": "old error"}
+def page(source):
+    at = AppTest.from_file(os.path.abspath("app.py"))
+    at.session_state["transcript"] = "Old: meeting"
+    for key, value in old.items():
+        at.session_state[key] = value
+    at.run(timeout=60)
+    [r for r in at.radio if r.label == "Transcript source"][0].set_value(source).run(timeout=60)
+    assert at.session_state["notes"] == old["notes"], "choosing another way of input must not remove the notes yet"
+    return at
+def nothing_old(at):
+    assert not (errors := [e.message for e in at.exception]), errors
+    left = [key for key in old if key in at.session_state and at.session_state[key]]
+    assert not left, f"a new transcript, but this is left of the old meeting: {left}"
+press = lambda at, label: [b for b in at.button if b.label == label][0].click().run(timeout=60)
+at = page("Try a sample")
+press(at, "Use this sample")
+nothing_old(at)
+at = page("Paste")
+[t for t in at.text_area if t.label == "Meeting transcript"][0].input("Priya: new meeting")
+press(at, "Use this transcript")
+assert at.session_state["transcript"] == "Priya: new meeting"
+nothing_old(at)
+at = page("Upload a file")
+at.file_uploader[0].set_value(("new.txt", b"Priya: new meeting", "text/plain")).run(timeout=60)
+assert at.session_state["transcript"] == "Priya: new meeting"
+nothing_old(at)
+at.session_state["notes"] = old["notes"]
 at.run(timeout=60)
-[r for r in at.radio if r.label == "Transcript source"][0].set_value("Try a sample").run()
-[b for b in at.button if b.label == "Use this sample"][0].click().run()
-assert not (errors := [e.message for e in at.exception]), errors
-assert at.session_state["notes"] is None
+assert at.session_state["notes"] == old["notes"], "the same transcript on the next run of the page must keep the notes"
 '''
