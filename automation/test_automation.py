@@ -188,6 +188,13 @@ def test_develop_keeps_the_check_as_the_test_when_the_models_test_contradicts_it
     assert "acceptance check is kept as its regression test" in body and "kept as the test, fails on the old code" in body
 
 
+def test_develop_keeps_the_check_as_the_test_when_the_models_test_proves_nothing(repo, monkeypatch):
+    _, stats = fake_model(monkeypatch, WEAK, WEAK)
+    status, detail, files = agent.develop(TASK, "fake", stats)
+    assert status == "done" and stats["attempts"] == 2 and stats["test_from_check"], (detail, stats["log"])
+    assert files["tests/test_calc.py"].startswith("def test_r_99():") and stats["red_green"].startswith("the acceptance check, kept as the test")
+
+
 def test_develop_never_loses_finished_code_to_a_wrong_test(repo, monkeypatch):
     contradicting, code_only = GOOD.replace("assert double(3) == 6", "assert double(3) == 7"), GOOD.split("FILE: tests")[0]
     _, stats = fake_model(monkeypatch, contradicting, code_only)  # the retry repeats the code and leaves out the test
@@ -273,6 +280,18 @@ def test_summarize_says_when_a_line_only_comes_too_late(repo):
     first, second = agent.summarize(problem).splitlines()[-2:]
     assert first.endswith("Move this line up, above the place that uses it: replace = checkbox()")
     assert "`other` is used but never defined" in second
+    (repo / "app.py").write_text("if go:\n    run_it(1)\n\n\ndef run_it(x):\n    return x\n", encoding="utf-8")
+    text = agent.summarize("The acceptance check failed:\nE   AssertionError: the page shows an error: [\"name 'run_it' is not defined\"]")
+    assert "the function run_it stands too far down in app.py" in text and "never defined" not in text
+
+
+def test_summarize_names_the_fields_of_an_object(repo):
+    (repo / "meeting_notes").mkdir(exist_ok=True)
+    (repo / "meeting_notes/models.py").write_text("class Item(Base):\n    task: str\n    owner: str = ''\n\n    def key(self):\n"
+                                                  "        x: int = 1\n\n\nclass Other(Base):\n    text: str\n", encoding="utf-8")
+    text = agent.summarize("The acceptance check failed:\nE   AttributeError: 'Item' object has no attribute 'text'")
+    assert "Item has no 'text'. It is an object with the fields task, owner; read them with a dot, as in x.task." in text
+    assert "Hint" not in agent.summarize("The acceptance check failed:\nE   AttributeError: 'list' object has no attribute 'text'")
 
 
 def test_slips_names_lost_and_doubled_lines_with_their_place():
@@ -534,6 +553,31 @@ def test_develop_may_update_an_old_test_that_checks_changed_behaviour(repo, monk
     assert "Original acceptance checks still pass: R-97" in msg
     changed = subprocess.run(["git", "show", "--name-only", "--format=", sha], cwd=repo, capture_output=True, text=True).stdout.split()
     assert sorted(changed) == ["meeting_notes/greet.py", "tests/test_greet_new.py", "tests/test_greet_old.py"]
+
+
+def test_develop_replaces_a_proven_outdated_test_the_model_cannot_correct(repo, monkeypatch):
+    old = ("from meeting_notes.greet import greet\n\n\ndef test_kept():\n    assert greet('Sam')\n\n\n"
+           "def test_old():\n    assert greet('Priya') == 'Hello'\n")
+    make_commit(repo, "meeting_notes/greet.py", 'def greet(name):\n    return "Hello"\n', "old", author=("O", "o@x"), committer=("O", "o@x"))
+    make_commit(repo, "tests/test_greet_old.py", old, "old test", author=("O", "o@x"), committer=("O", "o@x"))
+    task = {"id": "R-98", "title": "Greet by name", "why": "w", "deliverable": "d", "context": [], "needs": [],
+            "files": ["meeting_notes/greet.py", "tests/test_greet_new.py"], "test": "tests/test_greet_new.py",
+            "check": "from meeting_notes.greet import greet\nassert greet('Priya') == 'Hello, Priya!'\n"}
+    owner = {"id": "R-97", "title": "Greet people", "check": "from meeting_notes.greet import greet\nassert greet('Priya').startswith('Hello')\n"}
+    monkeypatch.setitem(agent.TEST_OWNERS, "tests/test_greet_old.py", owner)
+    right = ("FILE: meeting_notes/greet.py\n```python\ndef greet(name):\n    return f'Hello, {name}!'\n```\n"
+             "FILE: tests/test_greet_new.py\n```python\nfrom meeting_notes.greet import greet\n\ndef test_new():\n    assert greet('Sam') == 'Hello, Sam!'\n```\n")
+    prompts, stats = fake_model(monkeypatch, right, right, f"FILE: tests/test_greet_old.py\n```python\n{old}```\n")
+    status, detail, files = agent.develop(task, "fake", stats)
+    assert status == "done" and stats["attempts"] == 3 and stats["replaced_tests"] == ["tests/test_greet_old.py"], (detail, stats["log"])
+    assert "Only an older test is out of date" in prompts[2]
+    text = files["tests/test_greet_old.py"]
+    assert "def test_kept():" in text and "def test_old():" not in text and text.endswith(agent.as_test(owner, owner["check"]))
+    sha = agent.commit(task, files, stats, "fake", "local run")
+    msg = subprocess.run(["git", "log", "-1", "--format=%B", sha], cwd=repo, capture_output=True, text=True).stdout
+    assert "what tests/test_greet_old.py expected is out of date" in msg and "Original acceptance checks still pass: R-97" in msg
+    # Code without a test function: the whole file gives way.
+    assert agent.with_check("x = 1\nassert x == 2\n", set(), owner) == agent.as_test(owner, owner["check"])
 
 
 def test_backlog_is_consistent():

@@ -530,8 +530,12 @@ def summarize(problem, limit=25):
     where = re.search(r"((?:meeting_notes|evaluation|tests)[/\\]\w+\.py|app\.py):\d+: NameError", problem)
     where = where[1].replace("\\", "/") if where else ""
     for n in missing:
-        late = re.search(rf"^{n} = .+", read("app.py") or "", re.M)  # a script runs from top to bottom
-        if late:
+        page = read("app.py") or ""  # a script runs from top to bottom
+        late = re.search(rf"^{n} = .+", page, re.M)
+        if re.search(rf"^def {n}\(", page, re.M) and "app.py" in (where or "app.py"):
+            hints.append(f"Hint: the function {n} stands too far down in app.py, below the line that calls it. Move the whole "
+                         "function up, directly below the imports, and delete it at its old place.")
+        elif late:
             hints.append(f"Hint: app.py uses `{n}` before the line that sets it. Move this line up, above the place that uses it: {late[0]}")
         elif where or not scripted:
             hints.append(f"Hint: `{n}` is used but never defined or imported in {where or 'the file that uses it'}. "
@@ -542,6 +546,12 @@ def summarize(problem, limit=25):
     for name in dict.fromkeys(re.findall(r"cannot import name '(\w+)' from", problem)):  # say where it really lives
         if homes(name):
             hints.append(f"Hint: import {name} from {homes(name)[0]}.")
+    for kind, field in dict.fromkeys(re.findall(r"'(\w+)' object has no attribute '(\w+)'", problem)):
+        text = next((read(home.replace(".", "/") + ".py") for home in homes(kind)), "")
+        body = re.search(rf"^class {kind}\b.*\n((?:[ \t].*\n|\n)*)", text, re.M)
+        if fields := re.findall(r"^    (\w+): ", body[1], re.M) if body else []:
+            hints.append(f"Hint: {kind} has no '{field}'. It is an object with the fields {', '.join(fields)}; read them with a "
+                         f"dot, as in x.{fields[0]}.")
     if scripted:
         hints.append("Hint: AppTest.from_function runs only the function's own text. Move the imports and data it "
                      "uses inside that function" + "".join(f": {line}" for n in missing[:1] if (line := import_line(n))) + ".")
@@ -757,6 +767,22 @@ def lost_tests(task, files, before, outdated):
                 return p, f"Your version of {p} lost these tests: {', '.join(gone)}. Every test of an older file must stay; change only the outdated ones."
 
 
+def as_test(task, code):
+    """Checks without a test function, as one test of this task."""
+    return f"def test_{re.sub(r'[^0-9a-z]', '_', task['id'].lower())}():\n" + textwrap.indent(textwrap.dedent(code).strip(), "    ") + "\n"
+
+
+def with_check(text, outdated, owner):
+    """A test file whose outdated functions give way to the acceptance check of the task it belongs to; all others stay."""
+    tests = [n for n in ast.parse(text).body if isinstance(n, ast.FunctionDef) and n.name.startswith("test_")]
+    if all(n.name in outdated for n in tests):  # nothing else in it, or checks without any function
+        return as_test(owner, owner["check"])
+    lines = text.splitlines()
+    for n in reversed([n for n in tests if n.name in outdated]):
+        del lines[min([n.lineno, *(d.lineno for d in n.decorator_list)]) - 1:n.end_lineno]
+    return "\n".join(lines).rstrip() + "\n\n\n" + as_test(owner, owner["check"])
+
+
 def broken_by(task, files, before, stats):
     """The first finished task whose own check this change broke, with the output, or None. Its test may be too weak to notice."""
     changed = {p for p, c in files.items() if c.strip() != (before[p] or "").strip()}
@@ -796,9 +822,7 @@ def develop(task, model, stats):
     files, own, placed = {}, task.get("test"), set()  # placed: files where the model itself named what goes out
     test_only = []  # the code already meets the specification: the next answer may only change these tests
     failed, outdated = [], set()  # the test files and functions that failed in the last run of all tests
-    as_test = lambda code: (f"def test_{re.sub(r'[^0-9a-z]', '_', task['id'].lower())}():\n"  # noqa: E731
-                            + textwrap.indent(textwrap.dedent(code).strip(), "    ") + "\n")
-    ready = as_test(task["check"])  # the acceptance check as a test file
+    ready = as_test(task, task["check"])  # the acceptance check as a test file
     tries = REAL_MODEL_ATTEMPTS if "OLLAMA_MODEL" in task["check"] else MAX_ATTEMPTS
     for attempt in range(1, tries + 1):
         write_all(before)
@@ -830,7 +854,7 @@ def develop(task, model, stats):
             if syntax_error({p: files[p]}) and not syntax_error({p: previous[p]}):
                 del files[p]  # a slip while repeating a test must not spoil the whole answer: its last version stays
         if own in files and "def test_" not in files[own]:
-            files[own] = as_test(files[own])  # pytest runs only functions, so checks without one go into one
+            files[own] = as_test(task, files[own])  # pytest runs only functions, so checks without one go into one
         if files or locked:  # a retry often sends only the corrected file; the others stay as the model last wrote them
             files = {**previous, **files}
         if not files:
@@ -853,31 +877,36 @@ def develop(task, model, stats):
                 problem = "The acceptance check failed:\n" + out
             else:
                 impl = {p: before[p] for p in files if not p.startswith("tests/")}
+
+                def check_as_test():
+                    """The code meets the specification, but the model's test keeps contradicting or missing it: keep the
+                    acceptance check itself as the regression test (stated in the commit)."""
+                    stats["own_test_failures"] = stats.get("own_test_failures", 0) + 1
+                    if not impl or stats["own_test_failures"] < 2 and attempt < tries:
+                        return False
+                    write_all({**impl, own: ready})  # old implementation, check-as-test
+                    rc_old, _ = pytest(own)
+                    write_all({p: files[p] for p in impl})
+                    if rc_old in (0, 5):
+                        return False
+                    files[own] = ready
+                    stats["red_green"] = "the acceptance check, kept as the test, fails on the old code and passes on the new code"
+                    return True
+
                 if task.get("test") and impl:
                     write_all(impl)  # put the old implementation back and run only the new test
                     rc, out = pytest(task["test"])
                     write_all({p: files[p] for p in impl})
-                    if rc in (0, 5):
+                    if rc not in (0, 5):
+                        stats["red_green"] = "new test fails on the old code and passes on the new code"
+                    elif not check_as_test():
                         test_only = [own]
                         problem = (f"Your test {task['test']} still passes without your implementation, so it does not "
                                    "detect the missing behaviour. Test the behaviour the task asks for.")
-                    else:
-                        stats["red_green"] = "new test fails on the old code and passes on the new code"
                 if not problem:
                     rc, out = pytest()
-                    if rc not in (0, 5) and own in FAILED_TEST.findall(out):
-                        stats["own_test_failures"] = stats.get("own_test_failures", 0) + 1
-                        if (stats["own_test_failures"] >= 2 or attempt == tries) and impl:
-                            # The implementation meets the specification but the model's test keeps contradicting
-                            # it: keep the acceptance check itself as the regression test (stated in the commit).
-                            write_all({**impl, own: ready})  # old implementation, check-as-test
-                            rc_old, _ = pytest(own)
-                            write_all({p: files[p] for p in impl})
-                            if rc_old not in (0, 5):
-                                files[own] = ready
-                                stats["red_green"] = ("the acceptance check, kept as the test, fails on the old code "
-                                                      "and passes on the new code")
-                                rc, out = pytest()
+                    if rc not in (0, 5) and own in FAILED_TEST.findall(out) and check_as_test():
+                        rc, out = pytest()
                     if rc not in (0, 5):
                         problem = "The full test suite failed:\n" + out
                         broken = [TEST_OWNERS[f] for f in dict.fromkeys(FAILED_TEST.findall(out))
@@ -899,12 +928,21 @@ def develop(task, model, stats):
                                 and all("OLLAMA_MODEL" not in o["check"] and acceptance(o)[0] == 0 for o in broken)):
                             # The model had its chance to repair the code. The specifications of both tasks hold, so
                             # only the older test is out of date (stated in the commit).
-                            test_only = failed
-                            problem = ("The acceptance check passes, and the original checks of "
-                                       f"{', '.join(o['id'] for o in broken)} still pass, too. Only an older test is out of date, "
-                                       "because it expects what your task changes on purpose. Keep the implementation. In "
-                                       f"{', '.join(failed)} change only the failing test functions listed below, so that they "
-                                       f"expect the new behaviour, and keep all other tests as they are:\n{out}")
+                            test_only, swapped, rc = failed, {}, 1
+                            if locked == failed or attempt == tries:  # nor could it correct that test
+                                swapped = {f: with_check(files.get(f) or before[f], {n for p, n in outdated if p == f}, TEST_OWNERS[f])
+                                           for f in failed}
+                                write_all(swapped)
+                                rc, passed = pytest()
+                            if rc in (0, 5):
+                                files |= swapped
+                                stats["tests"], stats["replaced_tests"], problem = passed.splitlines()[-1], failed, None
+                            else:
+                                problem = ("The acceptance check passes, and the original checks of "
+                                           f"{', '.join(o['id'] for o in broken)} still pass, too. Only an older test is out of date, "
+                                           "because it expects what your task changes on purpose. Keep the implementation. In "
+                                           f"{', '.join(failed)} change only the failing test functions listed below, so that they "
+                                           f"expect the new behaviour, and keep all other tests as they are:\n{out}")
                         room = MAX_EXTRA_TESTS - (len(writable) - len(task["files"]))
                         newly_writable = [f for f in dict.fromkeys(FAILED_TEST.findall(out)) if f not in writable
                                           and (ROOT / f).exists() and not slipped(out, f)][:max(room, 0)]
@@ -968,6 +1006,8 @@ def commit(task, files, stats, model, run_url):
            + ("Test note: the model's own test kept contradicting the specification, so the task's acceptance "
               "check is kept as its regression test.\n" if stats.get("test_from_check") else "")
            + (f"Updated existing tests for the changed behaviour: {', '.join(updated)}\n" if updated else "")
+           + (f"Test note: what {', '.join(stats['replaced_tests'])} expected is out of date, so the acceptance check of its own "
+              "task takes the place of the outdated test.\n" if stats.get("replaced_tests") else "")
            + (f"Original acceptance checks still pass: {', '.join(stats['original_checks'])}\n"
               if stats.get("original_checks") else "")
            + (f"Checks of earlier tasks that share these files: {stats['rechecked']} still pass.\n"
