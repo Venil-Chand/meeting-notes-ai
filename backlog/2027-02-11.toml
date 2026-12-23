@@ -289,7 +289,9 @@ def progress_after(transcript):
 promise = "Priya: I'll check the pricing page by Friday."
 assert progress_after(promise) == [], "a short meeting leaves no progress bar"
 shown = progress_after("Alex: We looked at the numbers of the last month together.\n" * 300 + promise)
-assert len(shown) == 1 and shown[0].startswith("Generating notes with fake-model: part "), f"a long meeting shows which part is being processed: {shown}"
+import re
+part = re.fullmatch(r"Generating notes with fake-model: part (\d+) of (\d+)\.", "".join(shown))
+assert part and part[1] == part[2] != "1", f"after the last part a long meeting shows 'part N of N': {shown}"
 '''
 
 [[tasks]]

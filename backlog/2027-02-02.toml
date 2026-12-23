@@ -169,7 +169,14 @@ field("Owner 1").input("Sam").run(); field("Deadline 1").input("Monday").run()
 assert not (errors := [e.message for e in at.exception]), errors
 item = at.session_state["notes"].action_items[0]
 assert (item.owner, item.deadline, item.quote) == ("Sam", "Monday", "I'll check the pricing page by Friday.")
-assert any("I'll check the pricing page by Friday." in c.value for c in at.caption)
+def editor():
+    import streamlit as st
+    from meeting_notes.ui_edit import render_editor
+    render_editor(st.session_state["notes"])
+alone = AppTest.from_function(editor)
+alone.session_state["notes"] = at.session_state["notes"]
+alone.run(timeout=60)
+assert any("I'll check the pricing page by Friday." in c.value for c in alone.caption), "the editor itself shows the quote below the fields of its action item"
 same = {"text": "Redesign the website", "quote": "Maybe we should redesign the website."}
 twice = AppTest.from_file(os.path.abspath("app.py"))
 twice.session_state["transcript"] = "Alex: Maybe we should redesign the website."
