@@ -200,6 +200,41 @@ def test_splice_keeps_the_rest_of_the_file():
     assert agent.splice(old, old) == old and agent.splice(old, "def b(:\n") == "def b(:\n"
 
 
+def test_merge_puts_the_changed_places_of_a_script_in():
+    old = "client = a()\nif st.button('Go'):\n    run()\nst.divider()\nst.divider()\n"
+    place = "<<<<<<< SEARCH\n{}\n=======\n{}\n>>>>>>> REPLACE\n"
+    go = place.format("if st.button('Go'):  ", "ready = 1\nif st.button('Go', disabled=not ready):")
+    assert agent.merge("app.py", old, go) == (old.replace("if st.button('Go'):", "ready = 1\nif st.button('Go', disabled=not ready):"), "")
+    # a text that is missing or occurs twice is reported and changes nothing
+    text, note = agent.merge("app.py", old, place.format("st.title('x')", "") + place.format("st.divider()", ""))
+    assert text == old and note.endswith("st.title('x')\n---\nst.divider()")
+    assert agent.merge("app.py", old, "whole = 1\n") == ("whole = 1\n", "")  # a script that came whole
+    indented = place.format("client = a()", "if go:\n    client = a()")  # an exact copy may get another indentation on purpose
+    assert agent.merge("app.py", old, indented)[0] == old.replace("client = a()", "if go:\n    client = a()")
+    # wrong indentation of the copied lines, as small models write it: known lines keep their own, new lines follow
+    old = "if a:\n    try:\n        go()\n    except E as e:\n        st.error(str(e))  \n"
+    assert agent.merge("app.py", old, place.format("st.error(str(e))", "st.error(friendly(e))\nif b:\n    log(e)"))[0] == (
+        old.replace("        st.error(str(e))  \n", "        st.error(friendly(e))\n        if b:\n            log(e)\n"))
+    assert agent.merge("app.py", old, place.format("    st.error(str(e))", "    st.error(str(e))\n\nif not a:\n    stop()"))[0] == (
+        old + "\nif not a:\n    stop()\n")
+    module = "def a():\n    return 1\n"
+    assert agent.merge("meeting_notes/a.py", module, "def a():\n    return 2\n") == ("def a():\n    return 2\n", "")
+    text, note = agent.merge("meeting_notes/a.py", module, "    x = 1\n    return x\n")  # a piece of a function is not used
+    assert text == module and "Send every changed function whole" in note
+
+
+def test_parse_files_joins_the_changed_parts_of_one_file():
+    block = "FILE: app.py\n```python\n{}\n```\n"
+    places = [f"<<<<<<< SEARCH\n{x} = 1\n=======\n{x} = 2\n>>>>>>> REPLACE" for x in "ab"]
+    text = "".join(block.format(b) for b in places)[:-len("```\n")]  # the last fence may be missing
+    assert agent.merge("app.py", "a = 1\nb = 1\n", agent.parse_files(text, {"app.py"})["app.py"]) == ("a = 2\nb = 2\n", "")
+    assert agent.parse_files("FILE: app.py\n```python\na = 1\n") == {}  # a whole file without its end is not used
+    assert agent.parse_files(block.format("a = 1") + block.format("a = 2"), {"app.py"}) == {"app.py": "a = 2\n"}  # whole file twice
+    twice = block.replace("app.py", "meeting_notes/x.py")
+    new = agent.parse_files(twice.format("def a():\n    return 2") + twice.format("def a():\n    return 3"), {"meeting_notes/x.py"})
+    assert agent.splice("def a():\n    return 1\n", new["meeting_notes/x.py"]) == "def a():\n    return 3\n"
+
+
 def fake_model(monkeypatch, *answers):
     prompts, left = [], iter(answers)
     monkeypatch.setattr(agent, "chat", lambda model, prompt, attempt=1: (prompts.append(prompt), (next(left), {}))[1])
@@ -218,8 +253,9 @@ def test_slips_names_lost_and_doubled_lines_with_their_place():
     old = "# note\nimport os\nconfig = load()\n\nif button('Example'):\n    show(config)\nreplace = checkbox()\n\nif button('Go'):\n    go()\n"
     new = "import os\nconfig = load()\n\nready = True\nif button('Go', ready):\n    go()\n"
     assert agent.slips("app.py", old, new).endswith("at the same place:\n(after the line `config = load()`)\n"
-                                                    "if button('Example'):\n    show(config)\nreplace = checkbox()\nif button('Go'):")
+                                                    "if button('Example'):\n    show(config)\nreplace = checkbox()")
     assert agent.slips("app.py", old, old + "extra = 1\n") == ""
+    assert agent.slips("app.py", "def a() -> None:\n    render()\n", "def a() -> str:\n    x = render()\n    return x\n") == ""  # changed, not lost
     block = "".join(f"value_number_{i} = compute({i})\n" for i in range(5))
     assert "contains a block twice" in agent.slips("app.py", block, block + block)
     assert agent.slips("app.py", block, block + "value_number_1 = compute(1)\n") == ""
@@ -268,13 +304,22 @@ def test_develop_reruns_the_checks_of_finished_tasks_that_share_a_changed_file(r
     assert "Checks of earlier tasks that share these files: 1 still pass." in msg
 
 
+def test_develop_asks_for_lost_lines_only_while_the_code_is_wrong(repo, monkeypatch):
+    make_commit(repo, "meeting_notes/calc.py", "UNUSED_LIMIT = 10\n\n\ndef double(x):\n    return x\n", "old", author=("O", "o@x"), committer=("O", "o@x"))
+    wrong_code, wrong_test = GOOD.replace("return 2 * x", "return 3 * x"), GOOD.replace("== 6", "== 7")
+    prompts, stats = fake_model(monkeypatch, wrong_code, wrong_test, GOOD)
+    assert agent.develop(TASK, "fake", stats)[0] == "done" and stats["attempts"] == 3, stats["log"]
+    assert "no longer has" in prompts[1] and "UNUSED_LIMIT = 10" in prompts[1]
+    assert "Keep the implementation" in prompts[2] and "no longer has" not in prompts[2]
+
+
 def test_develop_does_not_treat_an_unchanged_old_test_as_an_edit(repo, monkeypatch):
     old_test = "from meeting_notes.calc import LIMIT\n\ndef test_limit():\n    assert LIMIT == 10\n"
     make_commit(repo, "meeting_notes/calc.py", "LIMIT = 10\n\n\ndef double(x):\n    return x\n", "old", author=("O", "o@x"), committer=("O", "o@x"))
     make_commit(repo, "tests/test_limit.py", old_test, "old test", author=("O", "o@x"), committer=("O", "o@x"))
     monkeypatch.setitem(agent.TEST_OWNERS, "tests/test_limit.py", {"id": "R-95", "title": "Limit", "check": "assert False, 'failed long ago'\n"})
     same = f"FILE: tests/test_limit.py\n```python\n{old_test}```\n"
-    prompts, stats = fake_model(monkeypatch, GOOD, GOOD + same, LIMIT + same)
+    prompts, stats = fake_model(monkeypatch, GOOD, GOOD.replace("return 2 * x", "return 3 * x") + same, LIMIT + same)
     status, detail, files = agent.develop(TASK, "fake", stats)
     assert status == "done" and stats["attempts"] == 3 and stats["updated_tests"] == [], (detail, stats["log"])
     assert "you may now write them" in prompts[1] and "without any change" not in prompts[2]
@@ -298,8 +343,43 @@ def test_develop_asks_for_the_changed_functions_after_an_unchanged_copy(repo, mo
     stats = {"model": "fake", "attempts": 0, "model_seconds": 0.0, "eval_seconds": 0.0, "prompt_tokens": 0, "output_tokens": 0, "log": []}
     assert agent.develop(TASK, "fake", stats)[0] == "done" and stats["attempts"] == 2, stats["log"]
     assert "You returned meeting_notes/calc.py without any change" in prompts[1] and "without any change" not in prompts[0]
-    assert "meeting_notes/calc.py (this time only the functions you change or add" in prompts[1]
+    assert "meeting_notes/calc.py (complete file)" in prompts[0]
+    assert "How to answer for meeting_notes/calc.py: it is a long file" in prompts[1]
     assert (repo / "meeting_notes/calc.py").read_text() == old.replace("return x\n", "return 2 * x\n")  # half() is kept
+
+
+def test_develop_asks_only_for_the_changed_parts_of_a_long_file(repo, monkeypatch):
+    rest = "".join(f"VALUE_{i} = {i}\n" for i in range(60))
+    make_commit(repo, "meeting_notes/calc.py", rest + "\n\ndef double(x):\n    return x\n", "old", author=("O", "o@x"), committer=("O", "o@x"))
+    prompts, stats = fake_model(monkeypatch, GOOD)
+    status, detail, files = agent.develop(TASK, "fake", stats)
+    assert status == "done" and stats["attempts"] == 1, (detail, stats["log"])
+    assert "How to answer for meeting_notes/calc.py: it is a long file" in prompts[0] and "tests/test_calc.py (complete file)" in prompts[0]
+    assert files["meeting_notes/calc.py"] == rest + "\n\ndef double(x):\n    return 2 * x\n"
+
+
+def test_develop_does_not_ask_for_lines_the_model_replaced_on_purpose(repo, monkeypatch):
+    rest = "".join(f"VALUE_{i} = {i}\n" for i in range(60))
+    make_commit(repo, "meeting_notes/calc.py", rest + "\n\ndef double(x):\n    return x\n", "old", author=("O", "o@x"), committer=("O", "o@x"))
+    place = ("FILE: meeting_notes/calc.py\n```python\n<<<<<<< SEARCH\nVALUE_59 = 59\n\n\ndef double(x):\n    return x\n=======\n"
+             "def double(x):\n    return 3 * x\n>>>>>>> REPLACE\n```\n")
+    test = GOOD[GOOD.index("FILE: tests"):]
+    prompts, stats = fake_model(monkeypatch, place + test, test.replace("def test_double():\n    assert", "assert"), GOOD)
+    status, detail, files = agent.develop(TASK, "fake", stats)
+    assert status == "done" and stats["attempts"] == 3 and "VALUE_59" not in files["meeting_notes/calc.py"], (detail, stats["log"])
+    assert "The acceptance check failed" in prompts[1] and "contains no test function" in prompts[2]
+    assert "no longer has" not in prompts[1] + prompts[2]
+
+
+def test_develop_names_the_places_it_could_not_find_in_a_script(repo, monkeypatch):
+    make_commit(repo, "app.py", "value = 1\n" * 60 + "last = 1\n", "old", author=("O", "o@x"), committer=("O", "o@x"))
+    task = {**TASK, "files": ["app.py", "tests/test_calc.py"], "check": "assert 'last = 2' in open('app.py').read()\n"}
+    test = "FILE: tests/test_calc.py\n```python\ndef test_last():\n    assert 'last = 2' in open('app.py').read()\n```\n"
+    place = "FILE: app.py\n```python\n<<<<<<< SEARCH\n{}\n=======\nlast = 2\n>>>>>>> REPLACE\n```\n"
+    prompts, stats = fake_model(monkeypatch, place.format("last = one") + test, place.format("last = 1"))
+    status, detail, files = agent.develop(task, "fake", stats)
+    assert status == "done" and stats["attempts"] == 2 and files["app.py"].endswith("value = 1\nlast = 2\n"), (detail, stats["log"])
+    assert "not in app.py exactly once" in prompts[1] and "last = one" in prompts[1]
 
 
 def test_develop_names_the_earlier_feature_a_change_broke(repo, monkeypatch):
@@ -322,6 +402,25 @@ def test_develop_blocks_when_check_already_passes(repo, monkeypatch):
     assert status == "blocked" and "already passes" in detail
 
 
+def test_develop_stops_when_the_same_error_comes_back(repo, monkeypatch):
+    make_commit(repo, "meeting_notes/greet.py", "def greet():\n    return 'Hello'\n", "old")
+    task = {"id": "R-96", "title": "Greet", "why": "w", "deliverable": "d", "context": [], "needs": [], "test": "tests/test_greet.py",
+            "files": ["meeting_notes/greet.py", "tests/test_greet.py"], "check": "from meeting_notes.greet import greet\nassert greet() == 'Hi'\n"}
+    answer = lambda word: (f"FILE: meeting_notes/greet.py\n```python\ndef greet():\n    return '{word}'\n```\n"  # noqa: E731
+                           "FILE: tests/test_greet.py\n```python\ndef test_x():\n    assert True\n```\n")
+
+    def attempts(*words):
+        answers = iter(map(answer, words))
+        monkeypatch.setattr(agent, "chat", lambda model, prompt, attempt=1: (next(answers), {}))
+        stats = {"model": "fake", "attempts": 0, "model_seconds": 0.0, "eval_seconds": 0.0, "prompt_tokens": 0, "output_tokens": 0, "log": []}
+        status, detail, _ = agent.develop(task, "fake", stats)
+        return status, stats["attempts"], detail[:30]
+
+    assert attempts("Hey", "Hey", "Hi", "Hi") == ("blocked", 2, "still failing after 2 attempts")
+    assert attempts("Hey", "Yo", "Yo", "Hi") == ("blocked", 3, "still failing after 3 attempts")
+    assert attempts("Hey", "Yo", "Hey", "Yo") == ("blocked", 4, "still failing after 4 attempts")  # new errors: keep trying
+
+
 def test_develop_may_update_an_old_test_that_checks_changed_behaviour(repo, monkeypatch):
     make_commit(repo, "meeting_notes/greet.py", 'def greet(name):\n    return "Hello"\n', "old", author=("O", "o@x"), committer=("O", "o@x"))
     make_commit(repo, "tests/test_greet_old.py", "from meeting_notes.greet import greet\n\ndef test_old():\n    assert greet('Priya') == 'Hello'\n",
@@ -334,12 +433,26 @@ def test_develop_may_update_an_old_test_that_checks_changed_behaviour(repo, monk
     old_fixed = "FILE: tests/test_greet_old.py\n```python\nfrom meeting_notes.greet import greet\n\ndef test_old():\n    assert greet('Priya').startswith('Hello')\n```\n"
     owner = {"id": "R-97", "title": "Greet people", "check": "from meeting_notes.greet import greet\nassert greet('Priya').startswith('Hello')\n"}
     monkeypatch.setitem(agent.TEST_OWNERS, "tests/test_greet_old.py", owner)
-    prompts, answers = [], iter([impl + new_test, impl + new_test + old_fixed])
-    monkeypatch.setattr(agent, "chat", lambda model, prompt, attempt=1: (prompts.append(prompt), (next(answers), {}))[1])
-    stats = {"model": "fake", "attempts": 0, "model_seconds": 0.0, "eval_seconds": 0.0, "prompt_tokens": 0, "output_tokens": 0, "log": []}
+    new_stats = lambda: {"model": "fake", "attempts": 0, "model_seconds": 0.0, "eval_seconds": 0.0, "prompt_tokens": 0,  # noqa: E731
+                         "output_tokens": 0, "log": []}
+    prompts = []
+
+    def chat(model, prompt, attempt=1):
+        prompts.append(prompt)
+        return next(answers), {}
+
+    monkeypatch.setattr(agent, "chat", chat)
+    # A slip in the app breaks the old test too, but is no reason to change it.
+    tolerant = {**task, "check": "from meeting_notes.greet import greet\ntry:\n    assert greet('Priya') == 'Hello, Priya!'\nexcept NameError:\n    pass\n"}
+    answers = iter([impl.replace("{name}", "{nam}") + new_test])
+    assert agent.develop(tolerant, "fake", new_stats())[0] == "blocked"
+    assert "The full test suite failed" in prompts[1] and "These existing tests now fail" not in prompts[1]
+    # A slip in the model's own test does not hide that the old test has to change.
+    prompts.clear()
+    answers, stats = iter([impl + new_test.replace("'Sam'", "sam"), impl + new_test + old_fixed]), new_stats()
     status, detail, files = agent.develop(task, "fake", stats)
     assert status == "done" and stats["attempts"] == 2, (detail, stats["log"])
-    assert "These existing tests now fail: tests/test_greet_old.py" in prompts[1]
+    assert "name 'sam' is not defined" in prompts[1] and "These existing tests now fail: tests/test_greet_old.py" in prompts[1]
     assert stats["updated_tests"] == ["tests/test_greet_old.py"]
     sha = agent.commit(task, files, stats, "fake", "local run")
     msg = subprocess.run(["git", "log", "-1", "--format=%B", sha], cwd=repo, capture_output=True, text=True).stdout
@@ -437,6 +550,17 @@ def test_summarize_surfaces_streamlit_app_errors():
     missing = ('x\n>       [b for b in at.button if b.label == "Use this sample"][0].click().run()\n'
                'E       IndexError: list index out of range')
     assert "no button labelled 'Use this sample'" in agent.summarize(missing)
+
+
+def test_summarize_names_the_missing_import_and_its_file(repo):
+    make_commit(repo, "meeting_notes/speakers.py", "def split_turns(text):\n    return []\n", "a")
+    out = agent.summarize("x\nE       NameError: name 'split_turns' is not defined\nmeeting_notes\\reconcile.py:55: NameError")
+    assert out.splitlines()[-1] == ("Hint: `split_turns` is used but never defined or imported in meeting_notes/reconcile.py. "
+                                    "Add this line at the top of that file: from meeting_notes.speakers import split_turns")
+    assert [agent.import_line(n) for n in ("re", "Any", "AppTest", "nowhere")] == [
+        "import re", "from typing import Any", "from streamlit.testing.v1 import AppTest", ""]
+    out = agent.summarize("x\n>   at = AppTest.from_function(page).run()\nE   AssertionError: [\"name 'split_turns' is not defined\"]")
+    assert out.count("Hint:") == 1 and out.endswith("inside that function: from meeting_notes.speakers import split_turns.")
 
 
 def test_candidates_put_todays_tasks_and_what_they_need_first():
@@ -579,3 +703,33 @@ def test_chat_stops_an_answer_that_keeps_writing_tests(repo, monkeypatch):
                 agent.chat("m", "p")
     finally:
         server.shutdown()
+
+
+def test_a_whole_function_given_for_its_first_line_does_not_stay_twice():
+    old = ("import st\n\n\ndef show(notes):\n    \"\"\"Show.\"\"\"\n    st.title('Notes')\n    for n in notes:\n        st.write(n)\n"
+           "    st.divider()\n\n\ndef label(n):\n    if n == 1:\n        return 'one'\n    return str(n)\n")
+    edit = lambda find, put: agent.merge("meeting_notes/a.py", old, f"<<<<<<< SEARCH\n{find}\n=======\n{put}\n>>>>>>> REPLACE")  # noqa: E731
+    body = "    \"\"\"Show.\"\"\"\n    st.title('Notes')\n    st.caption(label(len(notes)))\n    for n in notes:\n        st.write(n)\n    st.divider()"
+    want = old.replace("    for n in notes", "    st.caption(label(len(notes)))\n    for n in notes")
+    assert edit("def show(notes):", "def show(notes):\n" + body) == (want, "")  # its first line named, all of it written
+    whole = want.rstrip()
+    assert edit("import st\n\n\ndef show(notes):", whole) == (want, "")  # the top of the file named, all of it written
+    assert edit("    st.title('Notes')", "def show(notes):\n" + body) == (want, "")  # a line in the middle
+    # A new function that looks like its neighbour takes nothing away.
+    twin = "def label2(n):\n    if n == 1:\n        return 'one'\n    return str(n)"
+    assert edit("    st.divider()", "    st.divider()\n\n\n" + twin) == (old.replace("    st.divider()\n", f"    st.divider()\n\n\n{twin}\n"), "")
+    assert edit("def label(n):", twin + "\n\n\ndef label(n):") == (old.replace("def label(n):", twin + "\n\n\ndef label(n):"), "")
+
+
+def test_the_code_list_names_every_module_but_details_only_the_ones_a_task_mentions(repo):
+    make_commit(repo, "meeting_notes/render.py", "SIZE = 3\n\n\ndef count_label(n: int) -> str:\n    return str(n)\n", "a")
+    make_commit(repo, "meeting_notes/zones.py", "class Zone:\n    name: str\n\n\ndef find_zone(name):\n    return Zone()\n", "b")
+    make_commit(repo, "tests/test_zones.py", "def test_x():\n    pass\n", "c")
+    make_commit(repo, "app.py", "def page():\n    pass\n", "d")
+    task = {"id": "T1", "files": ["meeting_notes/ui_results.py"], "context": [], "hint": "Use count_label from meeting_notes.render."}
+    assert agent.api_map(task) == ("meeting_notes/render.py\n  SIZE = 3\n  def count_label(n: int) -> str\n"
+                                   "meeting_notes/zones.py: Zone, find_zone\napp.py: page")
+    task["context"] = ["app.py"]  # a file the model reads counts too
+    make_commit(repo, "app.py", "from meeting_notes.zones import find_zone\n\n\ndef page():\n    pass\n", "e")
+    assert "  def find_zone(name)" in agent.api_map(task) and "app.py\n  def page()" in agent.api_map(task)
+    assert agent.project_listing().splitlines() == ["app.py", "meeting_notes/render.py", "meeting_notes/zones.py"]

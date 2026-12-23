@@ -7,6 +7,7 @@ minimal environment, so nothing secret can reach model-written code.
 import argparse
 import ast
 import datetime as dt
+import difflib
 import json
 import os
 import platform
@@ -16,6 +17,7 @@ import sys
 import tempfile
 import textwrap
 import time
+import typing
 import urllib.request
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -43,7 +45,8 @@ pydantic (v2), requests, pytest. Nothing else.
 Rules:
 - The acceptance check is the specification and cannot change. Make every assertion in it pass
   exactly as written: same function names, arguments, return values, spelling and letter case.
-- Write only the files listed under "Files you may write". Always write each file in full.
+- Write only the files listed under "Files you may write". Write new and short files in full. Never
+  repeat a long file: send only its changed parts, in the form described at the end of the task.
 - Keep existing behaviour and existing public functions unless the task says otherwise.
 - Every file imports everything it uses at the top; a file that calls st.something starts with
   `import streamlit as st`.
@@ -65,7 +68,7 @@ Rules:
 
 FILE: path/to/file.py
 ```python
-<entire file content>
+<entire file content, or only the changed parts of a long file>
 ```
 """
 
@@ -168,15 +171,20 @@ def chat(model, prompt, attempt=1, timeout=3600):  # the longest wait for one pi
     raise RuntimeError("the model's answer broke off")
 
 
-def parse_files(text):
-    """FILE: path headers, each followed by a fenced block; the last fence closes it (allows nested fences)."""
+def parse_files(text, partial=()):
+    """FILE: path headers, each followed by a fenced block; the last fence closes it (allows nested fences).
+    Several blocks with changed parts of one file belong together; of a complete file the last block counts."""
     files = {}
     parts = re.split(r"^[#*>\s]*FILE:\s*[`*]*([\w./-]+?)[`*]*\s*$", text, flags=re.M)
     for path, chunk in zip(parts[1::2], parts[2::2]):
         lines = chunk.splitlines()
         fences = [i for i, line in enumerate(lines) if line.strip().startswith("```")]
+        if len(fences) == 1 and EDIT.search(chunk):  # changed places are complete without the last fence
+            fences.append(len(lines))
         if len(fences) >= 2:
-            files[path] = "\n".join(lines[fences[0] + 1:fences[-1]]).rstrip() + "\n"
+            body = "\n".join(lines[fences[0] + 1:fences[-1]]).rstrip() + "\n"
+            more = path in files and path in partial and (path != "app.py" or EDIT.search(body))
+            files[path] = files[path] + "\n\n" + body if more else body
     return files
 
 
@@ -200,7 +208,7 @@ def splice(old, new):
                before[0].end_lineno if ast.get_docstring(ast.parse(old)) else 0)
     main = next((n.lineno for n in before if isinstance(n, ast.If) and "__name__" in ast.unparse(n.test)), None)
     edits, imports, added = [], [], []
-    for n in after:
+    for n in {name(n) or i: n for i, n in enumerate(after)}.values():  # of two versions the last one counts
         text = source[start(n) - 1:n.end_lineno]
         if isinstance(n, (ast.Import, ast.ImportFrom)):
             imports += [] if text[0] in lines else text
@@ -212,6 +220,109 @@ def splice(old, new):
     for first, last, text in sorted([*edits, (top + 1, top, imports), (end, end - 1, added)], reverse=True):
         lines[first - 1:last] = text
     return "\n".join(lines).rstrip() + "\n"
+
+
+EDIT = re.compile(r"^<{5,9} ?SEARCH.*\n((?:.*\n)*?)={5,9} *\n((?:.*\n)*?)>{5,9} ?REPLACE", re.M)
+
+
+def repeated(rest, text):
+    """How many of the lines next to a SEARCH place its new text holds too. A small model often names only the first
+    line of a function and then writes all of it: without this, the old body would stay as a second copy."""
+    same = {i for m in difflib.SequenceMatcher(None, rest, text, False).get_matching_blocks() for i in range(m.a, m.a + m.size)}
+    size = found = 0
+    for i, line in enumerate(rest):
+        found += i in same
+        if i not in same and re.match(r"(def|class) ", line):
+            break  # never drop a function that the answer does not contain
+        if i in same and found >= max(2, 0.7 * (i + 1)):
+            size = i + 1
+    return size
+
+
+def merge(path, old, new):
+    """(old with the changed parts of new put in, a note for the model about parts that could not be used)."""
+    if not EDIT.search(new):
+        if path == "app.py":  # a script has no functions to replace: without marked places it came whole
+            return new, ""
+        try:
+            ast.parse(new)
+        except SyntaxError as e:
+            return old, (f"\nThe block for {path} is not complete Python code ({e.msg}, line {e.lineno} of the block), so it was "
+                         "not used. Send every changed function whole, from its def line to its last line.")
+        return splice(old, new), ""
+    lines, missed = old.splitlines(), []
+    indent = lambda line: len(line) - len(line.lstrip())  # noqa: E731
+    for find, put in EDIT.findall(new):
+        find, text = ([line.rstrip() for line in part.rstrip().splitlines()] for part in (find, put))
+        find = [line for line in find if line]
+        code = [i for i, line in enumerate(lines) if line.strip()]  # empty lines do not have to match
+        runs = [code[k:k + len(find)] for k in range(len(code) - len(find) + 1) if find]
+        exact = [r for r in runs if [lines[i].rstrip() for i in r] == find]
+        places = exact or [r for r in runs if [lines[i].strip() for i in r] == [line.strip() for line in find]]
+        if len(places) != 1:
+            missed.append("\n".join(find))
+            continue
+        if not exact:
+            # A small model often gets the indentation of the copied lines wrong. Unchanged lines keep their own, and
+            # new lines move with them until one stands further left, where that block ends.
+            own, given = {line: lines[i] for i, line in zip(places[0], find)}, text
+            base, shift, text = indent(find[0]), indent(lines[places[0][0]]) - indent(find[0]), []
+            for line in given:
+                if line in own:
+                    text.append(own[line])
+                    base, shift = indent(line), indent(own[line]) - indent(line)
+                    continue
+                if line and indent(line) < base:
+                    base = shift = 0
+                text.append((" " * max(indent(line) + shift, 0) + line.strip()).rstrip())
+        plain, given = [[line.strip() for line in part if line.strip()] for part in (find, text)]
+        kept = [m for m in difflib.SequenceMatcher(None, plain, given, False).get_matching_blocks() if m.size]
+        head, tail = (kept[0].b, kept[-1].b + kept[-1].size) if kept else (len(given), 0)
+        first, last = code.index(places[0][0]), code.index(places[0][-1])
+        around = [lines[i].strip() for i in code]
+        first -= repeated(around[:first][::-1], given[:head][::-1])
+        last += repeated(around[last + 1:], given[tail:])
+        lines[code[first]:code[last] + 1] = text
+    note = (f"\nThese SEARCH lines are not in {path} exactly once, so that change was not made. Copy them exactly from the "
+            "file above, with a neighbouring line if they occur twice:\n" + "\n---\n".join(missed)) if missed else ""
+    return "\n".join(lines).rstrip() + "\n", note
+
+
+PLACES = """How to answer for {0}: it is a long file, so never repeat it. Its block holds only the changed places in this form.
+The lines under SEARCH are copied exactly from the file above, only the ones you change and one next to a new line; the
+lines under ======= take their place. Everything else stays as it is, so do not repeat it. Example with a new import, one changed
+line and one new function:
+
+FILE: {0}
+```python
+<<<<<<< SEARCH
+from shop.prices import price_of
+=======
+from shop.prices import price_of
+from shop.shipping import shipping_for
+>>>>>>> REPLACE
+
+<<<<<<< SEARCH
+    total = price
+=======
+    total = price + shipping_for(order)
+>>>>>>> REPLACE
+
+<<<<<<< SEARCH
+def next_function(order):
+=======
+def new_function(order):
+    return order.name
+
+
+def next_function(order):
+>>>>>>> REPLACE
+```"""
+
+
+def in_parts(path, text):
+    """Long existing code: rewriting it whole is slow on a CPU, and small models lose or double lines."""
+    return bool(text) and text.count("\n") >= 60 and bool(re.match(r"(app|(meeting_notes|evaluation)/\w+)\.py$", path))
 
 
 def read(path):
@@ -231,7 +342,27 @@ def write_all(files):
 
 def project_listing():
     names = ops.git("ls-files", "meeting_notes", "tests", "docs", "evaluation", "app.py").splitlines()
-    return "\n".join(names) or "(no project files yet)"
+    # over 200 test names would take a slow runner a minute to read and tell the model nothing
+    return "\n".join(n for n in names if not n.startswith("tests/test_")) or "(no project files yet)"
+
+
+IMPORTS = {"st": "import streamlit as st", "pytest": "import pytest", "AppTest": "from streamlit.testing.v1 import AppTest",
+           "Path": "from pathlib import Path", "BaseModel": "from pydantic import BaseModel"}
+
+
+def homes(name):
+    """The project's modules that define a name."""
+    return [f"meeting_notes.{p.stem}" for p in sorted((ROOT / "meeting_notes").glob("*.py"))
+            if re.search(rf"^(?:def|class) {name}\b|^{name}\s*[:=]", p.read_text(encoding="utf-8"), re.M)]
+
+
+def import_line(name):
+    """The line that imports a name from the project, the libraries it uses or the standard library, or ''."""
+    if name in IMPORTS:
+        return IMPORTS[name]
+    if found := homes(name):
+        return f"from {found[0]} import {name}"
+    return f"import {name}" if name in sys.stdlib_module_names else f"from typing import {name}" if name in typing.__all__ else ""
 
 
 def summarize(problem, limit=25):
@@ -264,22 +395,27 @@ def summarize(problem, limit=25):
     key += [l.strip()[:300] for l in lines if "SyntaxWarning" in l]  # e.g. "\u" in a bytes literal
     # Small models keep missing the same import or variable; name it outright.
     hints = []
-    for n in dict.fromkeys(re.findall(r"name '(\w+)' is not defined", problem)):
+    # from_function scripts run from a temporary file named by a 32-digit hash
+    scripted = "is not defined" in problem and ("from_function" in problem or re.search(r"[/\\][0-9a-f]{32}\b", problem))
+    missing = list(dict.fromkeys(re.findall(r"name '(\w+)' is not defined", problem)))
+    where = re.search(r"((?:meeting_notes|evaluation|tests)[/\\]\w+\.py|app\.py):\d+: NameError", problem)
+    where = where[1].replace("\\", "/") if where else ""
+    for n in missing:
         late = re.search(rf"^{n} = .+", read("app.py") or "", re.M)  # a script runs from top to bottom
-        hints.append(f"Hint: app.py uses `{n}` before the line that sets it. Move this line up, above the place that uses it: {late[0]}"
-                     if late else f"Hint: `{n}` is used but never defined or imported in the file that uses it. Define it there, "
-                     f"or import it at the top{' (import streamlit as st)' if n == 'st' else ''}.")
+        if late:
+            hints.append(f"Hint: app.py uses `{n}` before the line that sets it. Move this line up, above the place that uses it: {late[0]}")
+        elif where or not scripted:
+            hints.append(f"Hint: `{n}` is used but never defined or imported in {where or 'the file that uses it'}. "
+                         + (f"Add this line at the top of that file: {line}" if (line := import_line(n))
+                            else "Define it there, or import it at the top."))
     hints += [f"Hint: the exact text '{t}' must appear, with the same letter case and spacing."
               for t in dict.fromkeys(re.findall(r"^E\s+(?:AssertionError: )?assert \(?'([^'\n]{1,80})' in ", problem, flags=re.M))]
     for name in dict.fromkeys(re.findall(r"cannot import name '(\w+)' from", problem)):  # say where it really lives
-        homes = [f"meeting_notes.{p.stem}" for p in sorted((ROOT / "meeting_notes").glob("*.py"))
-                 if re.search(rf"^(?:def|class) {name}\b|^{name}\s*[:=]", p.read_text(encoding="utf-8"), re.M)]
-        if homes:
-            hints.append(f"Hint: import {name} from {homes[0]}.")
-    # from_function scripts run from a temporary file named by a 32-digit hash
-    if "is not defined" in problem and ("from_function" in problem or re.search(r"[/\\][0-9a-f]{32}\b", problem)):
+        if homes(name):
+            hints.append(f"Hint: import {name} from {homes(name)[0]}.")
+    if scripted:
         hints.append("Hint: AppTest.from_function runs only the function's own text. Move the imports and data it "
-                     "uses inside that function.")
+                     "uses inside that function" + "".join(f": {line}" for n in missing[:1] if (line := import_line(n))) + ".")
     if "IndexError" in problem:  # an AppTest lookup such as [b for b in at.button if b.label == "X"][0] found nothing
         hints += [f"Hint: the app shows no {kind} labelled '{label}' at that point. If the app raised an error, fix that "
                   f"first; otherwise add st.{kind}('{label}', ...) to the app code where the task says. A test alone is not enough."
@@ -299,8 +435,11 @@ def behaviour(task):
     return task.get("behaviour") or task.get("deliverable", "")
 
 
-def api_map(limit=180):
-    """Signatures of the project's existing code, so the model reuses real names instead of guessing them."""
+def api_map(task):
+    """What the project's code offers, so the model reuses real names instead of guessing them: signatures of the
+    modules this task or its files mention, only the names of all others."""
+    near = json.dumps([task] + [TASKS[n] for n in task.get("needs", []) if n in TASKS])
+    near += "".join(read(p) or "" for p in task["files"] + task["context"])
     out = []
     paths = sorted((ROOT / "meeting_notes").glob("*.py")) + sorted((ROOT / "evaluation").glob("*.py")) + [ROOT / "app.py"]
     for path in paths:
@@ -323,9 +462,12 @@ def api_map(limit=180):
             elif isinstance(node, ast.Assign) and any(isinstance(t, ast.Name) and t.id.isupper() for t in node.targets):
                 value = ast.unparse(node.value)
                 lines.append(f"  {ast.unparse(node.targets[0])} = {value if len(value) <= 60 else '...'}")
-        if lines:
-            out += [path.relative_to(ROOT).as_posix()] + lines
-    return "\n".join(out[:limit]) or "(no code yet)"
+        name = path.relative_to(ROOT).as_posix()
+        if lines and re.search(rf"\b{path.stem}\b", near):
+            out += [name] + lines
+        elif lines:
+            out.append(f"{name}: " + ", ".join(re.findall(r"^  (?:def |class )?(\w+)", "\n".join(lines), re.M)))
+    return "\n".join(out) or "(no code yet)"
 
 
 def build_prompt(task, writable, previous=None, failure="", partial=()):
@@ -343,7 +485,7 @@ def build_prompt(task, writable, previous=None, failure="", partial=()):
         parts.append(f"Write tests in {task['test']}. They must fail without your implementation and pass with it.")
     parts.append("Acceptance check. It fails now and must pass after your change:\n```python\n"
                  + textwrap.dedent(task["check"]).strip() + "\n```")
-    parts.append("Existing project code (signatures only):\n" + api_map())
+    parts.append("Existing project code (signatures; of files this task does not mention only the names):\n" + api_map(task))
     parts.append("Project files (names only):\n" + project_listing())
     for path in task["context"]:
         parts.append(f"Read-only file {path}:\n```\n{read(path) or '(missing)'}\n```")
@@ -361,19 +503,19 @@ def build_prompt(task, writable, previous=None, failure="", partial=()):
     parts.append(f"Reminder of the change to make: {behaviour(task)}"
                  + (f"\nHow: {task['hint']}" if task.get("hint") else ""))
     parts.append("Files you may write: " + ", ".join(
-        p + (" (this time only the functions you change or add, each complete, and new imports)" if p in partial else "")
-        for p in writable))
+        p + (" (only its changed parts)" if p in partial else " (complete file)") for p in writable))
+    parts += [PLACES.format(p) for p in writable if p in partial]
     return "\n\n".join(parts)
 
 
 def slips(path, old, new, limit=25):
     """What a rewritten file lost or holds twice: small models skip or repeat blocks of a long file without noticing."""
     had, have = (Counter(line.strip() for line in text.splitlines()) for text in (old, new))
-    lost, kept, note = [], "", ""
+    lost, kept, note, added = [], "", "", [code for code in have if code not in had]
     for line in old.splitlines():
         code = line.strip()
-        if not code or code.startswith("#"):
-            continue
+        if not code or code.startswith("#") or code not in have and difflib.get_close_matches(code, added, 1, 0.7):
+            continue  # empty, a comment, or only changed a little
         if code in have:
             kept, run = code, False
         else:
@@ -393,7 +535,17 @@ def slips(path, old, new, limit=25):
 TEST_OWNERS = {}  # test file -> backlog task that created it; filled in main()
 FINISHED = set()  # ids of the tasks done so far; filled in main()
 MAX_EXTRA_TESTS = 2
+# When one of these came back unchanged, only 5 of 223 recorded further attempts solved the task: the next task is a
+# better use of the time, and a later run tries this one again with other seeds.
+STUCK = ("The acceptance check failed", "The full test suite failed. Your change broke", "Your change breaks")
 FAILED_TEST = re.compile(r"^(?:FAILED|ERROR) (tests/[\w/.-]+\.py)", re.M)
+
+
+def slipped(out, test):
+    """A failure of this test file comes from a slip in the new code, which is never a deliberate change of behaviour."""
+    failures = re.split(r"^_{3,} .+ _{3,}$", out.split(" short test summary ")[0], flags=re.M)
+    return any(Path(test).name in f and re.search(r"\b(NameError|UnboundLocalError|SyntaxError|IndentationError): ", f)
+               for f in failures[1:])
 
 
 def broken_by(task, files, before, stats):
@@ -431,8 +583,8 @@ def develop(task, model, stats):
         return "blocked", ALREADY_PASSES + ", so there is nothing meaningful to commit", {}
     writable = list(task["files"])
     before = {p: read(p) for p in writable}
-    failure, previous, partial = "", {}, set()
-    files, own = {}, task.get("test")
+    failure, last_error, previous, partial = "", "", {}, {p for p in writable if in_parts(p, before[p])}
+    files, own, placed = {}, task.get("test"), set()  # placed: files where the model itself named what goes out
     ready = (f"def test_{re.sub(r'[^0-9a-z]', '_', task['id'].lower())}():\n"  # the acceptance check as a test file
              + textwrap.indent(textwrap.dedent(task["check"]).strip(), "    ") + "\n")
     tries = REAL_MODEL_ATTEMPTS if "OLLAMA_MODEL" in task["check"] else MAX_ATTEMPTS
@@ -450,9 +602,13 @@ def develop(task, model, stats):
         stats["prompt_tokens"] += meta.get("prompt_eval_count", 0)
         stats["output_tokens"] += meta.get("eval_count", 0)
         stats["eval_seconds"] += meta.get("eval_duration", 0) / 1e9
-        files = parse_files(text)
+        files = parse_files(text, partial)
         stray = sorted(set(files) - set(writable))
-        files = {p: splice(previous.get(p, before[p]), c) if p in partial else c for p, c in files.items() if p in writable}
+        files, notes = {p: c for p, c in files.items() if p in writable}, ""
+        placed = placed - set(files) | {p for p in partial & set(files) if EDIT.search(files[p])}
+        for p in sorted(partial & set(files)):
+            files[p], note = merge(p, previous.get(p, before[p]), files[p])
+            notes += note
         problem, newly_writable = None, []
         if files:  # a retry often sends only the corrected file; the others stay as the model last wrote them
             files = {**previous, **files}
@@ -508,10 +664,8 @@ def develop(task, model, stats):
                                        f"acceptance check is enough:\n{out}\nIf unsure, write {own} as exactly:\n"
                                        f"```python\n{ready}```")
                         room = MAX_EXTRA_TESTS - (len(writable) - len(task["files"]))
-                        if re.search(r"\b(NameError|UnboundLocalError|SyntaxError|IndentationError): ", out):
-                            room = 0  # a slip in the new code is never a deliberate change of behaviour
-                        newly_writable = [f for f in dict.fromkeys(FAILED_TEST.findall(out))
-                                          if f not in writable and (ROOT / f).exists()][:max(room, 0)]
+                        newly_writable = [f for f in dict.fromkeys(FAILED_TEST.findall(out)) if f not in writable
+                                          and (ROOT / f).exists() and not slipped(out, f)][:max(room, 0)]
                     else:
                         stats["tests"] = out.splitlines()[-1] if out else "no tests"
         if problem is None:
@@ -523,8 +677,13 @@ def develop(task, model, stats):
                 stats["test_from_check"] = files.get(own) == ready
                 return "done", f"passed on attempt {attempt}", files
         reason = next((l.strip() for l in problem.splitlines() if l.startswith("E ")), problem.splitlines()[0])
-        stats["log"].append(f"attempt {attempt}: {problem.splitlines()[0]} {reason[:200]}")
+        error = f"{problem.splitlines()[0]} {reason[:200]}"
+        stats["log"].append(f"attempt {attempt}: {error}")
         stats["last_problem"] = problem[:2000]
+        error = re.sub(r"\b(0x)?[0-9a-f]{8,}\b", "", error)  # addresses and ids differ every time
+        if error == last_error and error.startswith(STUCK):
+            break
+        last_error = error
         if newly_writable:
             for f in newly_writable:
                 before[f] = read(f)
@@ -535,21 +694,22 @@ def develop(task, model, stats):
         if stray:
             problem += f"\n(Ignored files you may not write: {', '.join(stray)})"
         failure = summarize(problem)
-        failure += "".join(slips(p, before[p], c) for p, c in files.items()
-                           if before.get(p) and p.endswith(".py") and not p.startswith("tests/") and c != before[p])
+        if not problem.startswith("The acceptance check passes"):  # there the code is right and only its test is wrong
+            failure += "".join(slips(p, before[p], c) for p, c in files.items()
+                               if before.get(p) and p.endswith(".py") and not p.startswith("tests/")
+                               and p not in placed and c != before[p])
+        failure += notes
         copied = [p for p, c in files.items() if p in task["files"] and before.get(p) and c.strip() == before[p].strip()]
         if copied:  # small models often repeat a long file and forget the change: ask for the changed functions only
             partial |= {p for p in copied if re.match(r"(meeting_notes|evaluation)/.*\.py$", p)}
-            failure += (f"\nYou returned {', '.join(copied)} without any change, so the behaviour is still missing. "
-                        "This time write only the functions you change or add, each one complete, not the whole file: "
-                        "the rest of the file is kept as it is.")
+            failure += f"\nYou returned {', '.join(copied)} without any change, so the behaviour is still missing."
         if files and all(previous.get(p) == c for p, c in files.items()):
             failure += "\nYour last answer repeated the previous code exactly, so it failed the same way. Take a different approach."
         if newly_writable:  # keep the instruction about old tests, which summarize() would drop
             failure += "\n" + problem[problem.index("These existing tests now fail"):].split("\n(Ignored")[0]
         previous = {**previous, **files}
     write_all(before)
-    return "blocked", f"still failing after {tries} attempts: {stats['log'][-1] if stats['log'] else 'unknown'}", {}
+    return "blocked", f"still failing after {stats['attempts']} attempts: {stats['log'][-1] if stats['log'] else 'unknown'}", {}
 
 
 def commit(task, files, stats, model, run_url):

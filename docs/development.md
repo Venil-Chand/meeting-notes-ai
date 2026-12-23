@@ -84,12 +84,13 @@ Version 1.0.0 is released only when `meeting_notes/__init__.py` says so; otherwi
 ## How a task becomes a commit
 
 1. The acceptance check must fail before any change; a task whose check already passes gets no commit, and tasks that depend on it can go ahead.
-2. The model receives the task, the signatures of the existing code, the files it may write and their dependencies' behaviour, and replies with complete files.
+2. The model receives the task, the files it may write, what the tasks it builds on provide, and a list of the existing code: signatures of the modules the task mentions, names of all others. It replies with complete files; of a long existing file it sends only the changed places, and the runner puts them into the file.
 3. The acceptance check must pass, the new test must fail on the old code and pass on the new code, and the full suite must pass. A check or test also fails whenever the app page shows an error, and only tests marked `ollama` can reach a real model server.
-4. On failure the model gets a short summary of the problem (the failing line, the app's own error and where it happened, and targeted hints) and tries again, up to four times; two times for checks that call a real model.
-5. A retry may update at most two older tests when the task deliberately changes behaviour they checked. The original acceptance checks of the tasks that wrote those tests are rerun and must still pass, and the commit message names the updated tests.
-6. If the implementation passes its acceptance check but the model's own test keeps contradicting the specification, the acceptance check itself is kept as the regression test. It must still fail on the old code, and the commit message says so.
-7. Only then is one commit made, recording the task, the reason for the change and the test results.
+4. On failure the model gets a short summary of the problem (the failing line, the app's own error and where it happened, and targeted hints) and tries again, up to four times; two times for checks that call a real model. When the same error comes back, another attempt rarely helps, so the runner moves on to the next task and a later run tries this one again.
+5. A retry may update at most two older tests when the task deliberately changes behaviour they checked; the commit message names them.
+6. The original acceptance checks of the finished tasks that share a changed file are rerun. A check that passed before the change and fails after it sends the change back, even when no test noticed the problem.
+7. If the implementation passes its acceptance check but the model's own test keeps contradicting the specification, the acceptance check itself is kept as the regression test. It must still fail on the old code, and the commit message says so.
+8. Only then is one commit made, recording the task, the reason for the change and the test results.
 
 ## Recovery and merging
 
