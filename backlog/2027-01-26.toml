@@ -265,3 +265,25 @@ for t in ("Let's decide about the redesign after that.", "We agreed to decide ab
     assert classify_statement(t) == "deferred", (t, classify_statement(t))
 assert classify_statement("We decided against moving the launch to next week.") == "rejected"
 '''
+
+[[tasks]]
+id = "T0126-12"
+title = "Do not question what the team confirmed"
+complexity = "S"
+objective = "An idea first, the agreement later: most decisions are made this way. The warning 'more certain than the meeting' must not appear for them."
+behaviour = "overstated(summary, transcript) in meeting_notes/summary_checks.py ignores a key word of an uncertain sentence when a confirmed sentence of the transcript contains the same word. A sentence is confirmed when classify_statement(sentence) from meeting_notes/decisions.py gives 'decision'. Everything else about overstated stays."
+hint = "Change only overstated in meeting_notes/summary_checks.py and add one import at the top: from meeting_notes.decisions import classify_statement. Every other function stays word for word. In overstated, first bring together the key words of all hedged sentences in one set. Directly after that, remove words from this set: for every (speaker, text) of split_turns(transcript) and every sentence of split_sentences(text), when classify_statement(sentence) == 'decision', remove all lower-case words of this sentence, re.findall(r'[a-z]+', sentence.lower()), from the set. The loop over the summary sentences then uses what is left. Example: 'We could rent a second table' and later 'We agreed to take one table' leave no 'table' in the set."
+files = ["meeting_notes/summary_checks.py", "tests/test_summary_confirmed.py"]
+test = "tests/test_summary_confirmed.py"
+needs = ["T0125-05", "T0126-05"]
+context = ["meeting_notes/decisions.py"]
+check = '''
+from meeting_notes.summary_checks import overstated
+t = "Mia: We could also rent a second table, but it costs 80 dollars.\nAlex: Let's keep it simple. We agreed to take one table only."
+s = "They decided to take one table for the event."
+assert overstated(s, t) == [], ("the team confirmed one table, so this sentence is right", overstated(s, t))
+s = "The team agreed to redesign the website."
+u = "Alex: Maybe we should redesign the website.\nPriya: We agreed to check the pricing page."
+assert overstated(s, u) == [s], ("only the pricing page was confirmed, not the website", overstated(s, u))
+assert overstated(s, "Alex: Maybe we should redesign the website.") == [s], "nothing was confirmed"
+'''
