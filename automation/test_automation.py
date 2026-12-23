@@ -944,6 +944,9 @@ def test_a_function_that_another_module_has_is_imported_not_copied(repo):
     assert agent.twin_function({"meeting_notes/quotes.py": copy}, {"meeting_notes/quotes.py": copy}) == ""  # it was there before
     moved = {"meeting_notes/quotes.py": copy, "meeting_notes/speakers.py": "from meeting_notes.quotes import split_turns\n"}
     assert agent.twin_function(moved, before) == "" and agent.twin_function({"tests/test_a.py": copy}, before) == ""
+    main = "def main():\n    pass\n"  # each command has its own
+    agent.write_all({"meeting_notes/__main__.py": main})
+    assert agent.twin_function({"meeting_notes/selfcheck.py": main}, {"meeting_notes/selfcheck.py": None}) == ""
 
 
 def test_a_whole_function_given_for_its_first_line_does_not_stay_twice():

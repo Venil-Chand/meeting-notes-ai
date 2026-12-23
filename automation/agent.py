@@ -741,7 +741,7 @@ def twin_function(files, before):
         return re.search(rf"^def {name}\b", text or "", re.M)
     for path, text in files.items():
         if re.match(r"meeting_notes/\w+\.py$", path):
-            for name in re.findall(r"^def ([a-z]\w*)", text, re.M):
+            for name in re.findall(r"^def (?!main\b)([a-z]\w*)", text, re.M):  # each command has its own main()
                 for home in homes(name):
                     other = home.replace(".", "/") + ".py"
                     if other != path and not defines(before.get(path), name) and (other not in files or defines(files[other], name)):
