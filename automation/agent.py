@@ -551,6 +551,8 @@ def summarize(problem, limit=25):
                   "says; if only your own test does, use the exact label from the app code."
                   for kind, label in dict.fromkeys(re.findall(
                       r"^>.*at\.(\w+) if \w+\.label == [\"']([^\"']+)[\"']\]\[0\]", problem, flags=re.M))]
+    if m := re.search(r"""^(?:E {9})?>.*\bat\.session_state\[['"](\w+)""", problem, re.M) if "has no key" in problem else None:
+        hints.append(f"Hint: the page never stored '{m[1]}'. A test presses a button with .click() before .run(): button.click().run(timeout=60)")
     if "ElementList() is None" in problem:
         hints.append("Hint: at.exception, at.error and the like are lists and never None. Write: assert not at.exception")
     if "AppTest script run timed out" in problem:
