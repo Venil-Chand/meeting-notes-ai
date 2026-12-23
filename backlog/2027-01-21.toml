@@ -398,3 +398,53 @@ except ValueError as e:
 else:
     raise AssertionError("blank text must still raise ValueError")
 '''
+
+[[tasks]]
+id = "T0121-14"
+title = "Read the speaker marks of Teams and Zoom"
+complexity = "S"
+objective = "Teams marks a speaker as '<v Priya Shah>', Zoom writes '[Priya Shah] 10:05:12' and notes copied from other tools have bold names. Without the names every task would stay unassigned."
+behaviour = "clean_line(line) in meeting_notes/labels.py also understands three marks around a speaker name: '<v Priya Shah>Hi</v>' gives 'Priya Shah: Hi', '[Priya Shah] 10:05:12' gives 'Priya Shah:', and '**Priya:** Hi' as well as '**Priya**: Hi' give 'Priya: Hi'. The identifier line that Teams writes above each time gives ''. Every other line stays as before."
+hint = "Change only clean_line in meeting_notes/labels.py; its existing steps stay word for word and do the rest of the work. Add these new steps directly after text = line.strip():\n1. An identifier line, re.fullmatch(r'[0-9a-f-]{36}/\\S+', text), gives ''.\n2. Teams: with re.sub replace r'^<v ([^>]+)>\\s*' by r'\\1: ', and remove every '</v>'.\n3. Bold name, only together with a colon: replace r'^\\*\\*([^*:]+)(?::\\*\\*|\\*\\*:)\\s*' by r'\\1: '.\n4. Zoom, only when nothing but a time follows: replace rf'^\\[([^\\]]+)\\](?=\\s+{TIME}$)' by r'\\1'. TIME exists in this file.\n5. text = text.strip() again."
+files = ["meeting_notes/labels.py", "tests/test_speakers_marks.py"]
+test = "tests/test_speakers_marks.py"
+needs = ["T0121-11"]
+context = ["meeting_notes/speakers.py"]
+check = '''
+from meeting_notes.labels import clean_line
+from meeting_notes.speakers import split_turns
+want = [("Priya Shah", "I'll check the pricing page by Friday."), ("Alex", "Thanks.")]
+teams = ("WEBVTT\n\n2a5dc8b4-0a36-4bbc-b5ff-fb5bb64dcd1f/13-0\n00:00:03.850 --> 00:00:05.060\n<v Priya Shah>I'll check the\npricing page by Friday.</v>\n\n"
+         "2a5dc8b4-0a36-4bbc-b5ff-fb5bb64dcd1f/14-0\n00:00:05.500 --> 00:00:07.000\n<v Alex>Thanks.</v>")
+assert split_turns(teams) == want, ("Teams", split_turns(teams))
+zoom = "[Priya Shah] 10:05:12\nI'll check the pricing page by Friday.\n\n[Alex] 10:05:20\nThanks."
+assert split_turns(zoom) == want, ("Zoom", split_turns(zoom))
+bold = "**Priya Shah:** I'll check the pricing page by Friday.\n**Alex**: Thanks."
+assert split_turns(bold) == want, ("bold names", split_turns(bold))
+for line in ("**Important** point", "Priya: a **bold** word", "[later] we meet"):
+    assert clean_line(line) == line, ("this line has no speaker mark", clean_line(line))
+assert clean_line("[10:02] Alex: Hi") == "Alex: Hi" and clean_line("Alex 10:02") == "Alex:"
+'''
+
+[[tasks]]
+id = "T0121-15"
+title = "Turn subtitle files into plain speaker lines"
+complexity = "S"
+objective = "Subtitle files from Teams and Zoom cut one sentence into several parts. A correct quote is then not found in the text, and a real decision is lost."
+behaviour = "validate_transcript(text) in meeting_notes/inputs.py turns a subtitle file, a text with '-->' in it, into plain lines: one line 'Name: words' per turn, without times and numbers. Neighbouring turns of the same speaker become one line, joined with one space. Any other text, and a subtitle file without speaker names, stays as it is."
+hint = "Two changes in meeting_notes/inputs.py; every other line stays word for word. 1. Add the function plain_lines(text). Start with an empty list. For every (name, words) of split_turns(text) from meeting_notes.speakers: when the list is not empty and its last entry has the same name, replace the last entry by (name, its words + ' ' + words); otherwise append (name, words). Return the entries as f'{name}: {words}', joined with '\\n'. 2. In validate_transcript replace only the last line, return text: when '-->' in text, return plain_lines(text) or text; otherwise return text."
+files = ["meeting_notes/inputs.py", "tests/test_inputs_subtitles.py"]
+test = "tests/test_inputs_subtitles.py"
+needs = ["T0121-02", "T0121-11"]
+context = ["meeting_notes/speakers.py"]
+check = '''
+from meeting_notes.inputs import validate_transcript
+t = ("WEBVTT\n\n1\n00:00:01.000 --> 00:00:04.000\nPriya Shah: I'll check the pricing page\n\n2\n00:00:04.000 --> 00:00:06.000\nPriya Shah: by Friday.\n\n"
+     "3\n00:00:06.000 --> 00:00:08.000\nAlex: Thanks.\n\n4\n00:00:08.000 --> 00:00:09.000\nPriya Shah: Bye.")
+got = validate_transcript(t)
+assert got == "Priya Shah: I'll check the pricing page by Friday.\nAlex: Thanks.\nPriya Shah: Bye.", ascii(got)
+plain = "Alex: Hi.\nAlex: We start.\n\nPriya: OK."
+assert validate_transcript(plain) == plain, ("a normal transcript stays as it is", validate_transcript(plain))
+nobody = "1\n00:00:01,000 --> 00:00:04,000\nHello there."
+assert validate_transcript(nobody) == nobody, ("no names, so the text stays", validate_transcript(nobody))
+'''
