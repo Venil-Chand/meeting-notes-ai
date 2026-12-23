@@ -555,6 +555,8 @@ def summarize(problem, limit=25):
         hints.append(f"Hint: the page never stored '{m[1]}'. A test presses a button with .click() before .run(): button.click().run(timeout=60)")
     if "ElementList() is None" in problem:
         hints.append("Hint: at.exception, at.error and the like are lists and never None. Write: assert not at.exception")
+    if re.search(r"attribute 'MonkeyPatch'|name 'monkeypatch' is not defined", problem):
+        hints.append("Hint: monkeypatch comes from pytest by itself. Name it in the brackets of the test and create nothing: def test_journey(monkeypatch):")
     if "AppTest script run timed out" in problem:
         hints.append("Hint: the page never finishes. Either it calls st.rerun() in every run: compare first, and store and rerun only "
                      "if the new value differs from the stored one. Or a test waits for a real model: set MEETING_NOTES_FAKE_MODEL there.")

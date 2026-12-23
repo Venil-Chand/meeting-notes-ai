@@ -678,6 +678,7 @@ def test_summarize_explains_a_page_that_never_finishes(repo):
     missing = """>       assert at.session_state['notes'].summary\nE       KeyError: 'st.session_state has no key "notes". Did you forget to initialize it?'"""
     assert ".click().run(" in agent.summarize("The acceptance check failed:\n" + missing)
     assert "assert not at.exception" in agent.summarize("The acceptance check failed:\nE   AssertionError: assert ElementList() is None")
+    assert "def test_journey(monkeypatch):" in agent.summarize("The acceptance check failed:\nE   AttributeError: module 'streamlit.testing.v1' has no attribute 'MonkeyPatch'")
 
 
 def test_needless_imports_go():
