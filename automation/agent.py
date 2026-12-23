@@ -520,7 +520,7 @@ def summarize(problem, limit=25):
         drawn = {}
         for path in ["app.py", *sorted(f"meeting_notes/{f.name}" for f in (ROOT / "meeting_notes").glob("*.py"))]:
             for n, line in enumerate((read(path) or "").splitlines(), 1):
-                for call in re.findall(r"""st\.(?:sidebar\.)?(\w+)\(\s*(f?(?:'[^']*'|"[^"]*"))""", line):
+                for call in re.findall(r"""st\.(?:sidebar\.)?(\w+)\(\s*(f?(?:'[^']*'|"[^"]*"))\s*[,)]""", line):
                     drawn.setdefault(call, []).append(f"{path}, line {n}: {line.strip()}")
         hints += ["Hint: these lines draw the same element twice. Keep one of them, and delete the other one together with the "
                   "lines that belong to it:\n" + "\n".join(places) for places in drawn.values() if len(places) > 1][:3]
@@ -598,6 +598,8 @@ def build_prompt(task, writable, previous=None, failure="", partial=frozenset())
         else:
             current = read(path)
             parts.append(f"File you may write: {path}\n" + ("(new file)" if current is None else f"```\n{current}\n```"))
+    parts += [f"Your finished {path} (it meets the specification and stays as it is):\n```\n{code}\n```"
+              for path, code in previous.items() if path not in writable]
     if failure:
         parts.append("## Your previous attempt failed\n" + failure
                      + "\nFix exactly this problem in your previous version above. Keep everything that already works. "
@@ -738,6 +740,7 @@ def develop(task, model, stats):
     before = {p: read(p) for p in writable}
     failure, last_error, previous, partial = "", "", {}, {p for p in writable if in_parts(p, before[p])}
     files, own, placed = {}, task.get("test"), set()  # placed: files where the model itself named what goes out
+    test_only = False  # the code already meets the specification: the next answer may only change its test
     as_test = lambda code: (f"def test_{re.sub(r'[^0-9a-z]', '_', task['id'].lower())}():\n"  # noqa: E731
                             + textwrap.indent(textwrap.dedent(code).strip(), "    ") + "\n")
     ready = as_test(task["check"])  # the acceptance check as a test file
@@ -746,8 +749,10 @@ def develop(task, model, stats):
         write_all(before)
         stats["attempts"] = attempt
         t0 = time.time()
+        locked, test_only = test_only, False
+        may = [own] if locked else writable
         try:
-            text, meta = chat(stats["model"], build_prompt(task, writable, previous, failure, partial), attempt)
+            text, meta = chat(stats["model"], build_prompt(task, may, previous, failure, partial), attempt)
         except Exception as e:  # noqa: BLE001 - any model failure is retried and reported
             failure = f"(model call failed: {e})"
             stats["log"].append(f"attempt {attempt}: model call failed: {e}")
@@ -757,8 +762,8 @@ def develop(task, model, stats):
         stats["output_tokens"] += meta.get("eval_count", 0)
         stats["eval_seconds"] += meta.get("eval_duration", 0) / 1e9
         files = parse_files(text, partial)
-        stray = sorted(set(files) - set(writable))
-        files, notes = {p: c for p, c in files.items() if p in writable}, ""
+        stray = sorted(set(files) - set(may))
+        files, notes = {p: c for p, c in files.items() if p in may}, ""
         bases = {p: previous.get(p, before[p]) for p in files}
         places = {p for p, c in files.items() if EDIT.search(c) and bases[p]}  # also in a file asked for as a whole
         placed = placed - set(files) | places
@@ -771,7 +776,7 @@ def develop(task, model, stats):
                 del files[p]  # a slip while repeating a test must not spoil the whole answer: its last version stays
         if own in files and "def test_" not in files[own]:
             files[own] = as_test(files[own])  # pytest runs only functions, so checks without one go into one
-        if files:  # a retry often sends only the corrected file; the others stay as the model last wrote them
+        if files or locked:  # a retry often sends only the corrected file; the others stay as the model last wrote them
             files = {**previous, **files}
         if not files:
             problem = "No usable FILE blocks were found. Use the exact reply format."
@@ -794,6 +799,7 @@ def develop(task, model, stats):
                     rc, out = pytest(task["test"])
                     write_all({p: files[p] for p in impl})
                     if rc in (0, 5):
+                        test_only = True
                         problem = (f"Your test {task['test']} still passes without your implementation, so it does not "
                                    "detect the missing behaviour. Test the behaviour the task asks for.")
                     else:
@@ -802,7 +808,7 @@ def develop(task, model, stats):
                     rc, out = pytest()
                     if rc not in (0, 5) and own in FAILED_TEST.findall(out):
                         stats["own_test_failures"] = stats.get("own_test_failures", 0) + 1
-                        if stats["own_test_failures"] >= 2 and impl:
+                        if (stats["own_test_failures"] >= 2 or attempt == tries) and impl:
                             # The implementation meets the specification but the model's test keeps contradicting
                             # it: keep the acceptance check itself as the regression test (stated in the commit).
                             write_all({**impl, own: ready})  # old implementation, check-as-test
@@ -822,6 +828,7 @@ def develop(task, model, stats):
                                        "working: " + "; ".join(f"{o['id']} {o['title']} ({behaviour(o)})" for o in broken)
                                        + "\n" + out)  # one line: summarize() keeps the first line
                         if set(FAILED_TEST.findall(out)) == {own}:
+                            test_only = True
                             problem = (f"The acceptance check passes, but your own new test file {own} fails, "
                                        "so the test itself is probably wrong. Keep the implementation. Fix or delete the "
                                        "failing test functions listed below; one test that checks the same things as the "

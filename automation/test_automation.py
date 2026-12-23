@@ -164,12 +164,12 @@ def test_develop_commits_only_after_red_green(repo, monkeypatch):
 
 def test_develop_says_when_only_the_new_test_is_wrong(repo, monkeypatch):
     wrong_test = GOOD.replace("assert double(3) == 6", "assert double(3) == 7")
-    answers = iter([wrong_test, GOOD])
-    monkeypatch.setattr(agent, "chat", lambda model, prompt, attempt=1: (next(answers), {"eval_count": 10}))
-    stats = {"model": "fake", "attempts": 0, "model_seconds": 0.0, "eval_seconds": 0.0,
-             "prompt_tokens": 0, "output_tokens": 0, "log": []}
-    status, detail, _ = agent.develop(TASK, "fake", stats)
+    prompts, stats = fake_model(monkeypatch, wrong_test, GOOD.replace("return 2 * x", "return x"))
+    status, detail, files = agent.develop(TASK, "fake", stats)
     assert status == "done" and stats["attempts"] == 2, (detail, stats["log"])
+    assert "return 2 * x" in files["meeting_notes/calc.py"], "code that meets the specification stays while its test is corrected"
+    assert "meeting_notes/calc.py (complete file)" in prompts[0] and "meeting_notes/calc.py (complete file)" not in prompts[1]
+    assert "Your finished meeting_notes/calc.py" in prompts[1]
     assert "your own new test file tests/test_calc.py fails" in stats["log"][0], stats["log"]
     suggestion = agent.summarize("x\nE   assert 1\nIf unsure, write tests/t.py as exactly:\n```python\ndef test_r_99():\n    pass\n```")
     assert suggestion.endswith("If unsure, write tests/t.py as exactly:\n```python\ndef test_r_99():\n    pass\n```")
@@ -186,6 +186,19 @@ def test_develop_keeps_the_check_as_the_test_when_the_models_test_contradicts_it
     sha = agent.commit(TASK, files, stats, "fake", "local run")
     body = subprocess.run(["git", "log", "-1", "--format=%B", sha], cwd=repo, capture_output=True, text=True).stdout
     assert "acceptance check is kept as its regression test" in body and "kept as the test, fails on the old code" in body
+
+
+def test_develop_never_loses_finished_code_to_a_wrong_test(repo, monkeypatch):
+    contradicting, code_only = GOOD.replace("assert double(3) == 6", "assert double(3) == 7"), GOOD.split("FILE: tests")[0]
+    _, stats = fake_model(monkeypatch, contradicting, code_only)  # the retry repeats the code and leaves out the test
+    status, detail, _ = agent.develop(TASK, "fake", stats)
+    assert status == "done" and stats["attempts"] == 2 and stats["test_from_check"], (detail, stats["log"])
+    agent.write_all({"meeting_notes/calc.py": None, "tests/test_calc.py": None})
+    wrong = [GOOD.replace("return 2 * x", f"return {n} * x") for n in (3, 4, 5)]
+    _, stats = fake_model(monkeypatch, *wrong, contradicting)  # right for the first time in the last attempt
+    status, detail, files = agent.develop(TASK, "fake", stats)
+    assert status == "done" and stats["attempts"] == 4 and stats["test_from_check"], (detail, stats["log"])
+    assert "return 2 * x" in files["meeting_notes/calc.py"]
 
 
 def test_splice_keeps_the_rest_of_the_file():
@@ -603,12 +616,12 @@ def test_summarize_reads_the_output_of_a_check_that_runs_pytest_itself():
 
 
 def test_summarize_names_the_lines_that_draw_an_element_twice(repo):
-    agent.write_all({"app.py": "import streamlit as st\nst.button('Go')\nst.button('Stop')\n",
+    agent.write_all({"app.py": "import streamlit as st\nst.button('Go')\nst.button('Stop')\nst.markdown('- ' + a)\nst.markdown('- ' + b)\n",
                      "meeting_notes/ui_edit.py": "def page(st, i):\n    down = st.button(f'Down {i}', key=f'd{i}')\n"
                      "    if i and st.button(f'Down {i}', key=f'd{i}'):\n        pass\n"})
     text = agent.summarize("The acceptance check failed:\nE   the page shows an error: ['There are multiple elements with the same `key=...")
     assert "meeting_notes/ui_edit.py, line 2: down = st.button(f'Down {i}', key=f'd{i}')" in text
-    assert "meeting_notes/ui_edit.py, line 3: if i and" in text and "'Go'" not in text
+    assert "meeting_notes/ui_edit.py, line 3: if i and" in text and "'Go'" not in text and "markdown" not in text
     assert "twice" not in agent.summarize("The acceptance check failed:\nE   assert 1 == 2")
 
 
