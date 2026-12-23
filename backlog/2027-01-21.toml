@@ -242,6 +242,25 @@ assert split_turns("Alex: The workshop starts at\n10:30\nPriya: OK.")[0][0] == "
 '''
 
 [[tasks]]
+id = "T0121-12"
+title = "Count the words of a transcript without speaker names"
+complexity = "S"
+objective = "Dictated notes and minutes often name no speakers. Showing '0 words' for them looks like a failed upload; the app should read them and say what is missing."
+behaviour = "transcript_stats(text) in meeting_notes/inputs.py counts all words of a text in which split_turns finds no speaker. describe_transcript(text) then ends with the extra sentence 'No speaker names were found, so tasks may stay unassigned.'"
+hint = "transcript_stats: turns = split_turns(text); with turns count the words of their texts as now, without turns use len(text.split()). describe_transcript: when the text has words but 0 speakers, add ' No speaker names were found, so tasks may stay unassigned.' at the end of the message. The message for a text with speakers and for an empty text stays exactly as it is."
+files = ["meeting_notes/inputs.py", "tests/test_inputs_no_speakers.py"]
+test = "tests/test_inputs_no_speakers.py"
+needs = ["T0121-05"]
+check = '''
+from meeting_notes.inputs import transcript_stats, describe_transcript
+t = "We met about the new site.\nThe team agreed to launch on Tuesday."
+assert transcript_stats(t) == {"words": 13, "lines": 2, "speakers": 0}, transcript_stats(t)
+assert describe_transcript(t) == "Transcript ready: 13 words, 2 lines, 0 speakers. No speaker names were found, so tasks may stay unassigned.", describe_transcript(t)
+assert describe_transcript("Alex: Hi all.\nPriya: Hello.") == "Transcript ready: 3 words, 2 lines, 2 speakers.", describe_transcript("Alex: Hi all.\nPriya: Hello.")
+assert transcript_stats("") == {"words": 0, "lines": 0, "speakers": 0} and describe_transcript("") == "Transcript ready: 0 words, 0 lines, 0 speakers."
+'''
+
+[[tasks]]
 id = "T0121-R1"
 reserve = true
 title = "Limit transcripts to 200,000 characters"

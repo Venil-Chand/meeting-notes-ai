@@ -7,7 +7,7 @@ title = "Find first-person commitments"
 complexity = "M"
 objective = "'I'll check the pricing page by Friday' is the clearest kind of action item: the speaker owns it. A rule-based finder catches items a small model misses."
 behaviour = "find_commitments(transcript) in meeting_notes/commitments.py returns dicts {task, owner, quote} for sentences starting with I'll, I will, I'm going to or I can take: owner = speaker, quote = the sentence without surrounding double quotes, task = the words after the cue with the first letter capitalised and the final full stop removed (for 'I can take' the task starts with 'Take')."
-hint = "For speaker, text in split_turns(transcript): split text.strip().strip('\"') into sentences with re.split(r'(?<=[.!?])\\s+'); m = re.match(r\"(I'll|I will|I'm going to|I can(?= take))\\s+(.*)\", sentence); the part (?= take) leaves the word take in group 2; task = m.group(2).rstrip('.!'); task = task[0].upper() + task[1:]."
+hint = "For speaker, text in split_turns(transcript): split text.strip().strip('\"') into sentences with re.split(r'(?<=[.!?])\\s+'); m = re.match(r\"(I'll|I will|I'm going to|I can(?= take))\\s+(.*)\", sentence); the part (?= take) leaves the word take in group 2; task = m.group(2).rstrip('.!'); skip the sentence when the task is empty now, as in 'I will ...'; task = task[0].upper() + task[1:]."
 files = ["meeting_notes/commitments.py", "tests/test_commitments_first_person.py"]
 test = "tests/test_commitments_first_person.py"
 context = ["meeting_notes/speakers.py"]
@@ -20,6 +20,7 @@ assert find_commitments(t) == [
     {"task": "Send the slides tomorrow", "owner": "Sam", "quote": "I will send the slides tomorrow."}]
 assert find_commitments("") == []
 assert [c["task"] for c in find_commitments("Mia: I can take the notes.")] == ["Take the notes"], find_commitments("Mia: I can take the notes.")
+assert find_commitments("Sam: I will ... let me think.") == []
 '''
 
 [[tasks]]

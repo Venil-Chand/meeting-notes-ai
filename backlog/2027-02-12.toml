@@ -137,6 +137,24 @@ assert p.returncode == 0 and " passed" in p.stdout, p.stdout[-2500:]
 '''
 
 [[tasks]]
+id = "T0212-08"
+title = "Test transcripts with times and without names end to end"
+complexity = "M"
+objective = "People paste exports from many meeting tools. The whole path from the transcript to the notes should work for a transcript with times and for a text without any speaker name."
+behaviour = "tests/test_journey_transcript_forms.py runs two transcripts through describe_transcript and generate_notes with FakeOllamaClient. The first has a time in front of every name and ends with Priya's promise about the pricing page: it has the right number of speakers and exactly one action item, owned by Priya with the deadline Friday. The second names no speaker: describe_transcript says that no speaker names were found and generate_notes still returns a summary."
+hint = "No Streamlit is needed. Imports: from meeting_notes.inputs import describe_transcript; from meeting_notes.pipeline import generate_notes; from meeting_notes.fake_client import FakeOllamaClient. First transcript: '[10:02] Alex: Maybe we should redesign the website.\\n[10:03] Priya: I'll check the pricing page by Friday.' as a Python string in double quotes. notes = generate_notes(transcript, FakeOllamaClient(), 'fake-model'). Compare [(a.owner, a.deadline) for a in notes.action_items] with [('Priya', 'Friday')] and look for '2 speakers' in the description. Second transcript: two sentences without any name and colon, such as 'We met about the new site. The team agreed to launch on Tuesday.'; look for 'No speaker names were found' and check that notes.summary is not empty. Write one test function for each transcript."
+files = ["tests/test_journey_transcript_forms.py"]
+test = "tests/test_journey_transcript_forms.py"
+needs = ["T0121-10", "T0121-12", "T0124-03"]
+check = '''
+import subprocess, sys
+src = open("tests/test_journey_transcript_forms.py", encoding="utf-8").read()
+assert "describe_transcript" in src and "generate_notes" in src and "[10:0" in src and "No speaker names" in src and src.count("assert") >= 4
+p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_journey_transcript_forms.py"], capture_output=True, text=True)
+assert p.returncode == 0 and " passed" in p.stdout, p.stdout[-2500:]
+'''
+
+[[tasks]]
 id = "T0212-R1"
 reserve = true
 title = "Test a transcript with planted instructions end to end"

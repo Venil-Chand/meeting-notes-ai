@@ -109,8 +109,8 @@ id = "T0131-07"
 title = "Reconcile the model's open questions with the transcript"
 complexity = "M"
 objective = "The model may list a question that was answered later, or miss one that is still open."
-behaviour = "reconcile_questions(notes, transcript) in meeting_notes/questions.py returns a copy: questions whose quote (or text) was answered_later are removed, and open_questions_in(transcript) items not already present (same normalised text or quote) are added."
-hint = "norm = lambda s: ' '.join(s.lower().split()); keep = [q for q in notes.open_questions if not answered_later(q.quote or q.text, transcript)]; then add missing ones."
+behaviour = "reconcile_questions(notes, transcript) in meeting_notes/questions.py returns a copy: questions whose quote (or text) was answered_later are removed, and every item of open_questions_in(transcript) is added unless a listed question already covers it. A listed question covers it when its text or its quote is the same as the found question or one contains the other, ignoring case, spaces, double quotes and final punctuation."
+hint = "Two small helpers above it. norm(text): lower case, without double quotes, single spaces, without final punctuation. is_listed(found, questions): new = norm(found.quote or found.text); return any(known and (known in new or new in known) for q in questions for known in (norm(q.text), norm(q.quote))). reconcile_questions: questions = the items of notes.open_questions that are not answered_later(q.quote or q.text, transcript); for each found in open_questions_in(transcript): append found to questions when is_listed(found, questions) is False; return notes.model_copy(update={'open_questions': questions})."
 files = ["meeting_notes/questions.py", "tests/test_questions_reconcile.py"]
 test = "tests/test_questions_reconcile.py"
 context = ["meeting_notes/models.py"]
@@ -122,6 +122,10 @@ t = "Alex: Should we move the launch?\nPriya: Yes, let's move it to May.\nSam: W
 out = reconcile_questions(MeetingNotes(open_questions=[{"text": "Should we move the launch?", "quote": "Should we move the launch?"}]), t)
 assert [q.text for q in out.open_questions] == ["Who owns the budget review?"]
 assert [q.text for q in reconcile_questions(out, t).open_questions] == ["Who owns the budget review?"]
+t = "Omar: What about the old server, do we keep it?\nJon: I don't know yet.\nSam: Who owns the budget review?"
+n = MeetingNotes(open_questions=[{"text": "Do we keep the old server?", "quote": "What about the old server, do we keep it?"}])
+out = [q.text for q in reconcile_questions(n, t).open_questions]
+assert out == ["Do we keep the old server?", "Who owns the budget review?"], ("the found question is compared with the texts and the quotes of the listed ones", out)
 '''
 
 [[tasks]]
@@ -228,8 +232,8 @@ id = "T0131-10"
 title = "List each open question only once"
 complexity = "M"
 objective = "The model words a question its own way and the rules add the original sentence, so the same question appears twice."
-behaviour = "reconcile_questions in meeting_notes/questions.py adds a question found in the transcript only when no kept question has the same text or quote (one contains the other, ignoring case, spaces and final punctuation), it has at least three words, and nobody really replied to it: no turn by another person follows, or the first such turn contains not sure, don't know, no idea, good question, good point, let me check, come back to, next week or next meeting."
-hint = "Steps: (1) Helper norm(text): lower case, single spaces, without final punctuation and double quotes. (2) Helper _was_answered(question, transcript), as pseudocode: turns = split_turns(transcript); i = number of the first turn whose lower-cased text contains the lower-cased question, without such a turn return False; for every later turn (speaker, text): when the speaker is the speaker of turn i, continue; otherwise return True when none of the listed phrases (a tuple NO_ANSWER) is in text.lower(), else False. After the loop return False. So the first turn of another person gives the result. (3) In reconcile_questions, for each item found from open_questions_in(transcript): new = norm(found.quote or found.text); known = the list of norm(q.text) and norm(q.quote) of every question q kept or added so far; skip found when any(k and (k in new or new in k) for k in known), when it has fewer than three words, or when it ends with '?' and _was_answered is True. Otherwise append it. Always compare the found question (new) with the known ones. Keep the rest of the function. With the transcript of the check only 'Who owns the budget review?' is added to the two listed questions."
+behaviour = "reconcile_questions in meeting_notes/questions.py adds a question found in the transcript only when it has at least three words and nobody really replied to it: no turn by another person follows, or the first such turn contains not sure, don't know, no idea, good question, good point, let me check, come back to, next week or next meeting. Listed questions are not added twice, as now."
+hint = "(1) New function was_answered(question, transcript), as pseudocode: turns = split_turns(transcript); i = number of the first turn whose lower-cased text contains the lower-cased question, without such a turn return False; for every later turn (speaker, text): when the speaker is the speaker of turn i, continue; otherwise return True when none of the listed phrases (a tuple NO_ANSWER) is in text.lower(), else False. After the loop return False. So the first turn of another person gives the result. (2) In reconcile_questions, in the loop that adds the found questions, skip found also when len(found.text.split()) < 3, or when found.text ends with '?' and was_answered(found.quote or found.text, transcript) is True. Test the original found.text for the '?', not a normalised text. Keep every other line of the file."
 files = ["meeting_notes/questions.py", "tests/test_questions_once.py"]
 test = "tests/test_questions_once.py"
 needs = ["T0131-07", "T0131-09"]

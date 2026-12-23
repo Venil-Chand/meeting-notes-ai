@@ -162,6 +162,28 @@ assert len(c.calls) > 1 and all("Participants: Alex, Priya" in user for _, _, us
 '''
 
 [[tasks]]
+id = "T0206-10"
+title = "Process long transcripts without speaker names"
+complexity = "M"
+objective = "A long text without speaker names gives no turns, so no part of it would reach the model and the app would report a failure."
+behaviour = "generate_notes in meeting_notes/pipeline.py also handles a transcript longer than CHUNK_CHARS in which split_turns finds no speaker: every line that is not empty becomes a turn with the empty speaker ''. format_turns in meeting_notes/chunking.py writes a turn with an empty speaker as its text alone, without a colon in front."
+hint = "meeting_notes/chunking.py: in format_turns write f'{s}: {t}' when s is not empty, otherwise only t. meeting_notes/pipeline.py: where generate_notes calls chunk_turns(split_turns(transcript), 6000, overlap=1), first set turns = split_turns(transcript) or [('', line.strip()) for line in transcript.splitlines() if line.strip()] and then call chunk_turns(turns, 6000, overlap=1). Keep every other line of both files."
+files = ["meeting_notes/chunking.py", "meeting_notes/pipeline.py", "tests/test_pipeline_no_speakers.py"]
+test = "tests/test_pipeline_no_speakers.py"
+needs = ["T0206-07"]
+check = '''
+from meeting_notes.chunking import format_turns
+from meeting_notes.pipeline import generate_notes
+from meeting_notes.fake_client import FakeOllamaClient
+assert format_turns([("Alex", "Hi."), ("", "We agreed to launch.")]) == "Alex: Hi.\nWe agreed to launch.", format_turns([("Alex", "Hi."), ("", "We agreed to launch.")])
+for text in ("We talked about the roadmap and the hiring plan in detail today.\n" * 300, "We talked about the roadmap today. " * 500):
+    client = FakeOllamaClient()
+    notes = generate_notes(text, client, "fake-model")
+    assert len(client.calls) >= 3 and notes.summary, (len(client.calls), notes.summary)
+    assert ": We talked" not in str(client.calls), "a turn without a speaker has no colon in front"
+'''
+
+[[tasks]]
 id = "T0206-R1"
 reserve = true
 title = "Describe progress through a long meeting"

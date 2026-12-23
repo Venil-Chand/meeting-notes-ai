@@ -7,7 +7,7 @@ title = "Merge duplicate action items"
 complexity = "S"
 objective = "Models and rules can both find the same task. One item per task and owner keeps the list readable."
 behaviour = "dedupe_action_items(items) in meeting_notes/reconcile.py keeps the first of items with the same owner (case-insensitive) and the same task words, ignoring upper case, punctuation and the words a, an and the. Tasks that differ in one other word, such as 'Send the slides to Ben' and 'Send the slides to Kim', both stay."
-hint = "same = lambda s: [w for w in re.findall(r'\\w+', s.lower()) if w not in ('a', 'an', 'the')]; two items are duplicates when their lower-cased owners are equal and same(a.task) == same(b.task)."
+hint = "same = lambda s: [w for w in re.findall(r'\\w+', s.lower()) if w not in ('a', 'an', 'the')]; two items are duplicates when their lower-cased owners are equal and same(a.task) == same(b.task). Go through the items once, in their order: append item.model_copy() to the result list unless the result list already holds a duplicate of it."
 files = ["meeting_notes/reconcile.py", "tests/test_reconcile_dedupe.py"]
 test = "tests/test_reconcile_dedupe.py"
 context = ["meeting_notes/models.py"]
