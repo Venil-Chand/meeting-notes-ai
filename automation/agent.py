@@ -188,6 +188,11 @@ def parse_files(text, partial=()):
     return files
 
 
+def start(n):
+    """The first line of a definition, with its decorators."""
+    return min([n.lineno, *(d.lineno for d in getattr(n, "decorator_list", []))])
+
+
 def splice(old, new):
     """old with the functions, classes, constants and imports of new put in; everything else in old stays."""
     try:
@@ -198,9 +203,6 @@ def splice(old, new):
     def name(n):
         target = n.targets[0] if isinstance(n, ast.Assign) else n.target if isinstance(n, ast.AnnAssign) else n
         return getattr(target, "id", None) or getattr(target, "name", None)
-
-    def start(n):
-        return min([n.lineno, *(d.lineno for d in getattr(n, "decorator_list", []))])
 
     lines, source = old.splitlines(), new.splitlines()
     place = {name(n): n for n in before if name(n)}
@@ -271,6 +273,27 @@ def place(lines, find, text):
     return code[first], code[last], text
 
 
+def without_old_versions(old, text):
+    """A small model often writes functions again that also stand elsewhere in the file. Its version is the one that
+    counts, also when the old one stands further down, where Python would use that one."""
+    defs = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+    try:
+        before = {(n.name, ast.unparse(n)) for n in ast.parse(old).body if isinstance(n, defs)}
+        after = [n for n in ast.parse(text).body if isinstance(n, defs)]
+    except SyntaxError:
+        return text  # the acceptance check reports it
+    versions, lines = {}, text.splitlines()
+    for n in after:
+        versions.setdefault(n.name, []).append(n)
+    counts = {([n for n in same if (n.name, ast.unparse(n)) not in before] or same)[-1] for same in versions.values()}
+    for n in reversed([n for n in after if n not in counts]):
+        end = n.end_lineno
+        while end < len(lines) and not lines[end].strip():
+            end += 1
+        del lines[start(n) - 1:end]
+    return "\n".join(lines).rstrip() + "\n"
+
+
 def merge(path, old, new):
     """(old with the changed parts of new put in, a note for the model about parts that could not be used)."""
     if not EDIT.search(new):
@@ -302,7 +325,7 @@ def merge(path, old, new):
         lines[first:last + 1], spans[first:last + 1] = text, [span] * len(text)
     note = (f"\nThese SEARCH lines are not in {path} exactly once, so that change was not made. Copy them exactly from the "
             "file above, with a neighbouring line if they occur twice:\n" + "\n---\n".join(missed)) if missed else ""
-    return "\n".join(lines).rstrip() + "\n", note
+    return without_old_versions(old, "\n".join(lines).rstrip() + "\n"), note
 
 
 PLACES = """How to answer for {0}: it is a long file, so never repeat it. Its block holds only the changed places in this form.

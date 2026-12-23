@@ -773,6 +773,21 @@ def test_a_whole_function_given_for_its_first_line_does_not_stay_twice():
     assert edit("def label(n):", twin + "\n\n\ndef label(n):") == (old.replace("def label(n):", twin + "\n\n\ndef label(n):"), "")
 
 
+def test_a_function_repeated_in_another_place_replaces_its_old_version():
+    old = "import st\n\n\ndef a():\n    return 1\n\n\ndef b():\n    return 2\n\n\n@st.keep\ndef c():\n    return a()\n"
+    edit = lambda find, put, old=old: agent.merge("meeting_notes/a.py", old, f"<<<<<<< SEARCH\n{find}\n=======\n{put}\n>>>>>>> REPLACE")  # noqa: E731
+    new_c = "@st.keep\ndef c():\n    return a() + 1"
+    # The old c stands below: Python would use that one and ignore the change.
+    text, note = edit("def a():\n    return 1", "def a():\n    return 1\n\n\n" + new_c)
+    assert text == f"import st\n\n\ndef a():\n    return 1\n\n\n{new_c}\n\n\ndef b():\n    return 2\n" and note == ""
+    # An unchanged copy above or below the changed one is not the version that counts.
+    text, _ = edit("    return a()", "    return a() + 1\n\n\ndef a():\n    return 1")
+    assert text.count("def a():") == 1 and text.count("def c():") == 1 and "return a() + 1" in text
+    # What was doubled before the change stays as Python reads it: the last one counts.
+    twice = "def a():\n    return 1\n\n\ndef a():\n    return 2\n\n\ndef b():\n    return 3\n"
+    assert "return 2" in edit("    return 3", "    return 4", twice)[0]
+
+
 def test_the_code_list_names_every_module_but_details_only_the_ones_a_task_mentions(repo):
     make_commit(repo, "meeting_notes/render.py", "SIZE = 3\n\n\ndef count_label(n: int) -> str:\n    return str(n)\n", "a")
     make_commit(repo, "meeting_notes/zones.py", "class Zone:\n    name: str\n\n\ndef find_zone(name):\n    return Zone()\n", "b")
