@@ -22,6 +22,7 @@ import typing
 import urllib.request
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from itertools import takewhile
 from pathlib import Path
 
 import ops
@@ -244,9 +245,12 @@ def repeated(rest, text):
     return size
 
 
+def indent(line):
+    return len(line) - len(line.lstrip())
+
+
 def place(lines, find, text):
     """Where the SEARCH lines stand: (index of the first, of the last, new lines for them), or None if not exactly once."""
-    indent = lambda line: len(line) - len(line.lstrip())  # noqa: E731
     code = [i for i, line in enumerate(lines) if line.strip()]  # empty lines do not have to match
     runs = [code[k:k + len(find)] for k in range(len(code) - len(find) + 1) if find]
     exact = [r for r in runs if [lines[i].rstrip() for i in r] == find]
@@ -334,6 +338,7 @@ def merge(path, old, new):
         return splice(old, new), ""
     original, missed = old.splitlines(), []
     lines, spans = list(original), [(i, i) for i in range(len(original))]  # spans: the original lines each line stands for
+    starts = {find.strip().splitlines()[0].strip() for find, _ in EDIT.findall(new) if find.strip()}
     for find, put in EDIT.findall(new):
         find, text = ([line.rstrip() for line in part.rstrip().splitlines()] for part in (find, put))
         find = [line for line in find if line]
@@ -348,6 +353,13 @@ def merge(path, old, new):
                 missed.append("\n".join(find))
             continue
         first, last, text = found
+        move = indent(text[-1]) - indent(lines[last]) if text and text[-1].strip() == lines[last].strip() else 0
+        if move and text[-1].endswith(":"):  # a line that opens a block takes its block along
+            block = [i for i in range(last + 1, len(lines)) if lines[i].strip()]
+            block = list(takewhile(lambda i: indent(lines[i]) > indent(lines[last]), block))
+            if block and lines[block[0]].strip() not in starts:  # otherwise the model moves the block itself
+                for i in block:
+                    lines[i] = " " * (indent(lines[i]) + move) + lines[i].strip()
         span = (min(x for x, _ in spans[first:last + 1]), max(y for _, y in spans[first:last + 1]))
         lines[first:last + 1], spans[first:last + 1] = text, [span] * len(text)
     note = (f"\nThese SEARCH lines are not in {path} exactly once, so that change was not made. Copy them exactly from the "
@@ -870,7 +882,9 @@ def develop(task, model, stats):
             else:
                 stats["test_from_check"] = files.get(own) == ready
                 return "done", f"passed on attempt {attempt}", files
-        reason = next((l.strip() for l in problem.splitlines() if l.startswith("E ")), problem.splitlines()[0])
+        lines = problem.splitlines()  # a check that runs pytest itself: the error of that inner run counts
+        reason = next((l[10:].strip() for l in lines if re.match(r"E {9}E ", l)),
+                      next((l.strip() for l in lines if l.startswith("E ")), lines[0]))
         error = f"{problem.splitlines()[0]} {reason[:200]}"
         stats["log"].append(f"attempt {attempt}: {error}")
         stats["last_problem"] = problem[:2000]

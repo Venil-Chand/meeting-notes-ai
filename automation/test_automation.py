@@ -201,6 +201,20 @@ def test_develop_never_loses_finished_code_to_a_wrong_test(repo, monkeypatch):
     assert "return 2 * x" in files["meeting_notes/calc.py"]
 
 
+def test_merge_moves_a_block_with_its_first_line():
+    old = "source = pick()\nif source:\n    name = box()\n\n    if name:\n        show(name)\nend()\n"
+    edit = "<<<<<<< SEARCH\n{}\n=======\n{}\n>>>>>>> REPLACE\n".format
+    inside = "with fold():\n    source = pick()\n    if source:\n        name = box()\n\n        if name:\n            show(name)\nend()\n"
+    assert agent.merge("app.py", old, edit("source = pick()\nif source:", "with fold():\n    source = pick()\n    if source:")) == (inside, "")
+    assert agent.merge("app.py", inside, edit("with fold():\n    source = pick()\n    if source:", "source = pick()\nif source:")) == (old, "")
+    whole = edit(old[:-7], inside[:-7])  # the block is in the answer already: nothing moves twice
+    assert agent.merge("app.py", old, whole) == (inside, "")
+    header = edit("source = pick()\nif source:", "with fold():\n    source = pick()\n    if source:")
+    body = edit("    name = box()\n\n    if name:\n        show(name)", "        name = box()\n\n        if name:\n            show(name)")
+    assert agent.merge("app.py", old, header + "\n" + body) == (inside, "")
+    assert agent.merge("app.py", old, edit("if source:", "if source and ready:"))[0] == old.replace("if source:", "if source and ready:")
+
+
 def test_splice_keeps_the_rest_of_the_file():
     old = ('"""Doc."""\nimport re\n\nLIMIT = 1\n\n\ndef a(x):\n    return x\n\n\n@cache\ndef b():\n    return 1\n\n\n'
            'if __name__ == "__main__":\n    a(1)\n')
@@ -472,6 +486,13 @@ def test_develop_stops_when_the_same_error_comes_back(repo, monkeypatch):
     assert attempts("Hey", "Yo", "Yo", "Hi") == ("blocked", 3, "still failing after 3 attempts")
     assert attempts("it's", "it's", "Hi") == ("blocked", 2, "still failing after 2 attempts")  # not valid Python, twice
     assert attempts("Hey", "Yo", "Hey", "Yo") == ("blocked", 4, "still failing after 4 attempts")  # new errors: keep trying
+
+    task |= {"files": ["tests/test_greet.py"], "check": (
+        'import subprocess, sys\np = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_greet.py"], '
+        'capture_output=True, text=True)\nassert p.returncode == 0 and " passed" in p.stdout, p.stdout\n')}
+    answer = lambda word: f"FILE: tests/test_greet.py\n```python\ndef test_x():\n    assert '{word}' == 'Hi'\n```\n"  # noqa: E731
+    assert attempts("Hey", "Hey", "Hi") == ("blocked", 2, "still failing after 2 attempts")  # the errors of the inner run count
+    assert attempts("Hey", "Yo", "Hi")[:2] == ("done", 3)
 
 
 def test_develop_may_update_an_old_test_that_checks_changed_behaviour(repo, monkeypatch):
