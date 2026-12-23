@@ -1,0 +1,29 @@
+[
+  {
+    "name": "Project Kickoff",
+    "transcript": "Welcome everyone to the project kickoff meeting. We are excited to start the Alpha initiative. Sarah will lead the design team and John will handle backend development. The deadline is set for next Friday.",
+    "facts": [
+      ["Alpha", "initiative"],
+      ["Sarah", "design"],
+      ["John", "backend"]
+    ]
+  },
+  {
+    "name": "Budget Review",
+    "transcript": "Let's review the quarterly budget. We have spent 80% of our allocated funds on marketing and software licenses. Maria suggests we pause the new feature development until next month to save costs.",
+    "facts": [
+      ["quarterly", "budget"],
+      ["Maria", "feature"],
+      ["next", "month"]
+    ]
+  },
+  {
+    "name": "Client Feedback",
+    "transcript": "The client called today and mentioned they are unhappy with the current timeline. They want to see a prototype by the end of this week. We need to prioritize user interface improvements immediately.",
+    "facts": [
+      ["client", "unhappy"],
+      ["prototype", "week"],
+      ["user", "interface"]
+    ]
+  }
+]
