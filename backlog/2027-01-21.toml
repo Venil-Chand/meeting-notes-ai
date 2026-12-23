@@ -405,7 +405,7 @@ title = "Read the speaker marks of Teams and Zoom"
 complexity = "S"
 objective = "Teams marks a speaker as '<v Priya Shah>', Zoom writes '[Priya Shah] 10:05:12' and notes copied from other tools have bold names. Without the names every task would stay unassigned."
 behaviour = "clean_line(line) in meeting_notes/labels.py also understands three marks around a speaker name: '<v Priya Shah>Hi</v>' gives 'Priya Shah: Hi', '[Priya Shah] 10:05:12' gives 'Priya Shah:', and '**Priya:** Hi' as well as '**Priya**: Hi' give 'Priya: Hi'. The identifier line that Teams writes above each time gives ''. Every other line stays as before."
-hint = "Change only clean_line in meeting_notes/labels.py; its existing steps stay word for word and do the rest of the work. Add these new steps directly after text = line.strip():\n1. An identifier line, re.fullmatch(r'[0-9a-f-]{36}/\\S+', text), gives ''.\n2. Teams: with re.sub replace r'^<v ([^>]+)>\\s*' by r'\\1: ', and remove every '</v>'.\n3. Bold name, only together with a colon: replace r'^\\*\\*([^*:]+)(?::\\*\\*|\\*\\*:)\\s*' by r'\\1: '.\n4. Zoom, only when nothing but a time follows: replace rf'^\\[([^\\]]+)\\](?=\\s+{TIME}$)' by r'\\1'. TIME exists in this file.\n5. text = text.strip() again."
+hint = "Two changes in meeting_notes/labels.py; every other line stays word for word.\n1. Above clean_line, below TIME, add the new function without_marks(text). It returns the text after these four steps, in this order:\na) an identifier line, re.fullmatch(r'[0-9a-f-]{36}/\\S+', text), gives '' at once;\nb) Teams: with re.sub replace r'^<v ([^>]+)>\\s*' by r'\\1: ', and remove every '</v>';\nc) bold name, only together with a colon: replace r'^\\*\\*([^*:]+)(?::\\*\\*|\\*\\*:)\\s*' by r'\\1: ';\nd) Zoom, only when nothing but a time follows: replace rf'^\\[([^\\]]+)\\](?=\\s+{TIME}$)' by r'\\1'.\n2. In clean_line change only the first line of the function body, text = line.strip(), into: text = without_marks(line.strip()).strip(). All older steps below it then see a line without marks."
 files = ["meeting_notes/labels.py", "tests/test_speakers_marks.py"]
 test = "tests/test_speakers_marks.py"
 needs = ["T0121-11"]
@@ -413,6 +413,7 @@ context = ["meeting_notes/speakers.py"]
 check = '''
 from meeting_notes.labels import clean_line
 from meeting_notes.speakers import split_turns
+assert clean_line("[Alex] 10:05:20") == "Alex:", ("the marks must be gone before the older steps of clean_line run", clean_line("[Alex] 10:05:20"))
 want = [("Priya Shah", "I'll check the pricing page by Friday."), ("Alex", "Thanks.")]
 teams = ("WEBVTT\n\n2a5dc8b4-0a36-4bbc-b5ff-fb5bb64dcd1f/13-0\n00:00:03.850 --> 00:00:05.060\n<v Priya Shah>I'll check the\npricing page by Friday.</v>\n\n"
          "2a5dc8b4-0a36-4bbc-b5ff-fb5bb64dcd1f/14-0\n00:00:05.500 --> 00:00:07.000\n<v Alex>Thanks.</v>")
