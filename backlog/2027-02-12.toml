@@ -123,11 +123,11 @@ title = "Test the exact contents of both downloads"
 complexity = "M"
 objective = "Download buttons are only useful if the files are right."
 behaviour = "tests/test_journey_downloads.py compares markdown_download and action_items_to_csv output for fixed edited notes with complete expected strings."
-hint = "Build MeetingNotes directly; write the expected strings in full. The expected strings must match the export code shown to you exactly, including blank lines, the line endings of the csv module (\\r\\n) and escaping. Use simple texts without special characters."
+hint = "Two test functions that share these notes: notes = MeetingNotes(summary='We discussed pricing.', decisions=[Decision(text='Keep the price')], action_items=[ActionItem(task='Send the slides', owner='Priya', deadline='Friday')], open_questions=[OpenQuestion(text='Who tells the team?')]).\n1. text, name = markdown_download(notes, 'Pricing', datetime.date(2027, 2, 5)). Blank lines are easy to miscount, so compare a list of the other lines: assert [line for line in text.splitlines() if line] == [...]. The list has ten lines: the title with '# ', the line '_Date: 5 February 2027_', then every heading with '## ' followed by its content. The three bullets are '- Keep the price', '- **Send the slides** — Owner: Priya; Deadline: Friday' and '- Who tells the team?'. Then assert name == 'pricing-2027-02-05.md'.\n2. assert action_items_to_csv(notes.action_items) == 'Task,Owner,Deadline,Quote\\r\\nSend the slides,Priya,Friday,\\r\\n'."
 files = ["tests/test_journey_downloads.py"]
 test = "tests/test_journey_downloads.py"
 context = ["meeting_notes/export_md.py", "meeting_notes/export_csv.py"]
-needs = ["T0204-07", "T0205-01"]
+needs = ["T0204-08", "T0205-01"]
 check = '''
 import subprocess, sys
 src = open("tests/test_journey_downloads.py", encoding="utf-8").read()

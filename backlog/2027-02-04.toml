@@ -62,8 +62,8 @@ id = "T0204-04"
 title = "Escape user text in the Markdown export"
 complexity = "S"
 objective = "Escaping only helps when every piece of user text goes through it."
-behaviour = "notes_to_markdown applies escape_md to the summary, decision and question texts, tasks, owners, deadlines and quotes (not to the headings it writes)."
-hint = "Wrap each value with escape_md(...) where it is inserted into a line."
+behaviour = "notes_to_markdown applies escape_md to the title, the summary, decision and question texts, tasks, owners, deadlines and quotes (not to the headings it writes)."
+hint = "Wrap each value with escape_md(...) where it is inserted into a line; the title line becomes f'# {escape_md(title)}'."
 files = ["meeting_notes/export_md.py", "tests/test_export_md_escape.py"]
 test = "tests/test_export_md_escape.py"
 needs = ["T0204-01", "T0204-03"]
@@ -72,6 +72,7 @@ from meeting_notes.export_md import notes_to_markdown
 from meeting_notes.models import MeetingNotes
 md = notes_to_markdown(MeetingNotes(action_items=[{"task": "*urgent* fix", "owner": "Priya"}]))
 assert "- **\\*urgent\\* fix** — Owner: Priya; Deadline: Not specified" in md
+assert notes_to_markdown(MeetingNotes(), title="Plan <draft>").startswith("# Plan &lt;draft&gt;\n"), "the title is typed by people and must be escaped, too"
 '''
 
 [[tasks]]
@@ -149,16 +150,18 @@ title = "Add a meeting title and date to the export"
 complexity = "M"
 objective = "Exported notes need context: which meeting and when."
 behaviour = "notes_to_markdown(notes, title, day=None) writes '_Date: 4 February 2027_' under the title when day is given; render_editor shows a 'Meeting title' text input (default 'Meeting notes') and a 'Meeting date' date input used for the download."
-hint = "day must be the third parameter: def notes_to_markdown(notes, title='Meeting notes', day=None, ...); if another optional parameter such as model is already there, keep it after day and pass it by name in every call. Keep the title line and the empty string after it as they are; directly after that empty string add: if day is not None: lines += [f'_Date: {day.day} {day:%B %Y}_', '']. In render_editor: title = st.text_input('Meeting title', 'Meeting notes') and day = st.date_input('Meeting date', datetime.date.today()), both always with this fixed start value. Never take the start value from st.session_state: then every second change of the title is lost."
+hint = "day must be the third parameter: def notes_to_markdown(notes, title='Meeting notes', day=None, ...); if another optional parameter such as model is already there, keep it after day and pass it by name in every call. Keep the title line and the empty string after it as they are; directly after that empty string add: if day is not None: lines += [f'_Date: {day.day} {day:%B %Y}_', '']. In markdown_download pass the date on: notes_to_markdown(notes, title, day). In render_editor: title = st.text_input('Meeting title', 'Meeting notes') and day = st.date_input('Meeting date', datetime.date.today()), both always with this fixed start value. Never take the start value from st.session_state: then every second change of the title is lost."
 files = ["meeting_notes/export_md.py", "meeting_notes/ui_edit.py", "tests/test_export_md_title_date.py"]
 test = "tests/test_export_md_title_date.py"
 needs = ["T0204-07"]
 check = '''
 import os, datetime
 from streamlit.testing.v1 import AppTest
-from meeting_notes.export_md import notes_to_markdown
+from meeting_notes.export_md import markdown_download, notes_to_markdown
 from meeting_notes.models import MeetingNotes
 assert notes_to_markdown(MeetingNotes(), "Pricing sync", datetime.date(2027, 2, 4)).startswith("# Pricing sync\n\n_Date: 4 February 2027_\n\n## Summary")
+text, name = markdown_download(MeetingNotes(), "Pricing sync", datetime.date(2027, 2, 4))
+assert "_Date: 4 February 2027_" in text and name == "pricing-sync-2027-02-04.md", (text, name)
 os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
 at = AppTest.from_file(os.path.abspath("app.py"))
 at.session_state["transcript"] = "Alex: hi"
@@ -173,6 +176,11 @@ for text in ("Pricing sync", "Launch plan", "Budget"):
     title().input(text).run()
     assert not (errors := [e.message for e in at.exception]), errors
     assert title().value == text and link() not in seen, f"the title '{text}' does not reach the download: use the text the field returns, and always the same start value"
+    seen.append(link())
+for day in (datetime.date(2027, 1, 5), datetime.date(2027, 1, 6), datetime.date(2027, 1, 7)):
+    [d for d in at.date_input if d.label == "Meeting date"][0].set_value(day).run()
+    assert not (errors := [e.message for e in at.exception]), errors
+    assert link() not in seen, f"the date {day} does not reach the download"
     seen.append(link())
 '''
 
