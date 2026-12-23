@@ -530,6 +530,235 @@ assert not missing, missing
 '''
 
 [[tasks]]
+id = "T0211-19"
+title = "Mark the quotes inside the transcript"
+complexity = "M"
+objective = "The notes are easy to trust when people see at a glance which words became a decision, a task or an open question."
+behaviour = "marked_transcript(transcript, notes) in meeting_notes/marked.py returns the transcript as HTML. Every turn is one paragraph '<p><b>speaker</b> <span>words</span></p>', and all paragraphs stand inside '<div class=\"talk\">' and '</div>'. The quotes of the notes are marked in the words: <mark class=\"decision\">, <mark class=\"action\"> or <mark class=\"question\">. Speaker and words are escaped with html.escape. A transcript without speaker names gives one paragraph '<p><span>words</span></p>' per line."
+hint = "Helper mark_quotes(text, quotes), where quotes is a list of (quote, kind):\nplaces = []; for every quote that is not empty: m = re.search(re.escape(quote), text, re.IGNORECASE); when m is found, append (m.start(), m.end(), kind)\nout = ''; at = 0; for start, end, kind in sorted(places): when start < at, continue (it overlaps the mark before it); otherwise add html.escape(text[at:start]) and f'<mark class=\"{kind}\">{html.escape(text[start:end])}</mark>' to out and set at = end\nreturn out + html.escape(text[at:])\nmarked_transcript: quotes = the quotes of notes.decisions with the kind 'decision', of notes.action_items with 'action' and of notes.open_questions with 'question'. turns = split_turns(transcript) from meeting_notes.speakers; when it is empty, use ('', line) for every line that is not empty and leave out the <b> part."
+files = ["meeting_notes/marked.py", "tests/test_marked.py"]
+test = "tests/test_marked.py"
+needs = ["T0121-03", "T0122-06"]
+check = '''
+from meeting_notes.marked import marked_transcript
+from meeting_notes.models import MeetingNotes
+t = "Priya: I'll update the <b>pricing</b> page by Friday.\nAlex: Good. Then we agree, the new plans go live on Monday.\nTomas: Do they keep their old price?"
+n = MeetingNotes(decisions=[{"text": "New plans", "quote": "Then we agree, the new plans go live on Monday."}],
+                 action_items=[{"task": "Update the page", "owner": "Priya", "quote": "I'll update the <b>pricing</b> page by Friday."}],
+                 open_questions=[{"text": "Old price?", "quote": "do they keep their old price?"}])
+page = marked_transcript(t, n)
+assert page.startswith('<div class="talk">') and page.endswith("</div>") and page.count("<p>") == 3, page
+assert "<p><b>Priya</b> <span><mark" in page, page
+assert '<mark class="action">I&#x27;ll update the &lt;b&gt;pricing&lt;/b&gt; page by Friday.</mark>' in page, page
+assert 'Good. <mark class="decision">Then we agree, the new plans go live on Monday.</mark></span></p>' in page, page
+assert '<mark class="question">Do they keep their old price?</mark>' in page, page
+two = MeetingNotes(action_items=[{"task": "a", "quote": "send the slides to Ben"}, {"task": "b", "quote": "slides to Ben and Kim"}, {"task": "c"}])
+page = marked_transcript("Sam: I'll send the slides to Ben and Kim.", two)
+assert page.count("<mark") == 1 and "send the slides to Ben</mark> and Kim." in page, ("quotes that overlap give one mark", page)
+page = marked_transcript("We met today.\nWe ship on Tuesday.", MeetingNotes())
+assert page == '<div class="talk"><p><span>We met today.</span></p><p><span>We ship on Tuesday.</span></p></div>', page
+'''
+
+[[tasks]]
+id = "T0211-20"
+title = "Describe the look of a marked conversation"
+complexity = "S"
+objective = "The app looks plain. A conversation marked with highlighter pens is easy to remember and shows what the app does."
+behaviour = "meeting_notes/look.py holds RULES, a dictionary from a CSS selector to its declarations, and page_style(), which returns '<style>', every rule as 'selector { declarations }' on its own line, and '</style>'. Green #9ff0b4 stands for decisions, yellow #ffe14d for action items and pink #ffb0d0 for open questions. The conversation stands on a white sheet with dark ink #1d2450."
+hint = "The keys of RULES and what their declarations say:\n'mark.decision', 'mark.action' and 'mark.question': only the background in the colour of the kind.\n'mark': color #1d2450; padding .1em .3em; the uneven corners of a pen stroke, border-radius: .7em .25em .8em .3em / .35em .8em .3em .9em; box-decoration-break: clone and the same with the -webkit- prefix, so that a mark over two lines looks like two strokes.\n'.talk', the sheet: background #ffffff; color #1d2450; padding 1.5rem 1.75rem; border-radius .25rem; box-shadow 0 18px 40px -22px #1d2450.\n'.talk p', one turn: display grid with grid-template-columns 4.5rem 1fr and gap .75rem; margin 0; padding .45rem 0.\n'.talk span', the words: font-family 'Source Serif', Georgia, serif; font-size 1.05rem; line-height 1.75; grid-column 2.\n'[data-testid=\"stCaptionContainer\"]': opacity .85, because Streamlit's own .6 is too pale to read well.\n'textarea:disabled': -webkit-text-fill-color: #1d2450 !important, because Streamlit shows the read-only transcript too pale to read.\n'.block-container': max-width 76rem; padding-top 3rem.\n'h1': these three declarations, each with its own !important, because Streamlit's own size would win otherwise: font-size: clamp(2.4rem, 5vw, 3.8rem) !important; font-weight: 900 !important; line-height: 1 !important.\npage_style joins the rules with a line break."
+files = ["meeting_notes/look.py", "tests/test_look.py"]
+test = "tests/test_look.py"
+needs = []
+check = '''
+from meeting_notes.look import RULES, page_style
+def css(selector):
+    assert selector in RULES, f"RULES has no entry for {selector!r}, only {list(RULES)}"
+    return {k.strip().lower(): " ".join(v.lower().split()) for k, _, v in (d.partition(":") for d in RULES[selector].split(";")) if k.strip()}
+def back(selector):
+    d = css(selector)
+    return d.get("background", d.get("background-color", ""))
+for selector, colour in {"mark.decision": "#9ff0b4", "mark.action": "#ffe14d", "mark.question": "#ffb0d0", ".talk": "#ffffff"}.items():
+    assert back(selector) in (colour, colour.replace("#ffffff", "#fff")), (selector, back(selector))
+assert css("mark")["color"] == css(".talk")["color"] == "#1d2450", "dark ink on every colour, also when the browser is set to dark"
+assert css("mark")["box-decoration-break"] == css("mark")["-webkit-box-decoration-break"] == "clone" and "/" in css("mark")["border-radius"]
+assert css(".talk p")["display"] == "grid" and css(".talk p")["grid-template-columns"] == "4.5rem 1fr"
+assert "serif" in css(".talk span")["font-family"] and css(".talk span")["grid-column"].startswith("2")
+assert css('[data-testid="stCaptionContainer"]')["opacity"] in (".85", "0.85") and css(".block-container")["max-width"] == "76rem"
+for name, value in {"font-size": "clamp(", "font-weight": "900", "line-height": "1"}.items():
+    assert value in css("h1")[name] and "!important" in css("h1")[name], f"h1: {name} needs its own !important, not {css('h1')[name]}"
+assert css("textarea:disabled")["-webkit-text-fill-color"].replace(" ", "") == "#1d2450!important", "the read-only transcript needs dark ink"
+style = page_style()
+assert style.startswith("<style>") and style.rstrip().endswith("</style>") and style.count("{") == style.count("}") == len(RULES), style
+assert all(f"{s} {{ " in style for s in RULES), style
+'''
+
+[[tasks]]
+id = "T0211-21"
+title = "Give every section of the notes its own colour"
+complexity = "M"
+objective = "Decisions, action items and open questions should be easy to tell apart, in the same colours as in the marked transcript."
+behaviour = "render_results in meeting_notes/ui_results.py draws the summary, the decisions, the action items and the open questions, each with its heading, inside its own st.container with the key 'summary', 'decisions', 'action_items' or 'open_questions'. RULES in meeting_notes/look.py colours them: the heading looks like a pen stroke, every item has a bar at the left, and the quotes are set in serif."
+hint = "ui_results.py: put with st.container(key='decisions'): around the lines st.subheader('Decisions', ...) and the loop that shows the decisions, and indent these lines; the same with the other three sections. Warnings and messages stay outside. Nothing else changes.\nlook.py, after RULES = {...}: PENS = {'decisions': '#9ff0b4', 'action_items': '#ffe14d', 'open_questions': '#ffb0d0'} and a loop for key, pen in PENS.items() that adds four rules with f-strings:\nRULES[f'.st-key-{key} h3']: background in the colour pen; color #1d2450; width fit-content; padding .15em .6em; margin-bottom .6rem; font-weight 800; the same border-radius as 'mark'.\nRULES[f'.st-key-{key} ul']: margin 0; padding 0; list-style none.\nRULES[f'.st-key-{key} li']: margin 0; padding-left .9rem; border-left .45rem solid in the colour pen; font-size 1.12rem; font-weight 650.\nRULES[f'.st-key-{key} [data-testid=\"stCaptionContainer\"] p']: font-family 'Source Serif', Georgia, serif; font-size 1rem; line-height 1.6; padding-left 1.35rem.\nAnd one more: RULES['.st-key-summary p']: font-size 1.25rem; line-height 1.5."
+files = ["meeting_notes/ui_results.py", "meeting_notes/look.py", "tests/test_ui_section_colours.py"]
+test = "tests/test_ui_section_colours.py"
+needs = ["T0211-20", "T0124-07"]
+check = '''
+from streamlit.testing.v1 import AppTest
+from meeting_notes.look import RULES, page_style
+def css(selector):
+    assert selector in RULES, f"RULES has no entry for {selector!r}, only {list(RULES)}"
+    return {k.strip().lower(): " ".join(v.lower().split()) for k, _, v in (d.partition(":") for d in RULES[selector].split(";")) if k.strip()}
+def back(selector):
+    d = css(selector)
+    return d.get("background", d.get("background-color", ""))
+def page():
+    from meeting_notes.models import MeetingNotes
+    from meeting_notes.ui_results import render_results
+    render_results(MeetingNotes(summary="Prices.", decisions=[{"text": "Launch on Tuesday", "quote": "We agreed on Tuesday."}],
+                                action_items=[{"task": "Send the slides", "owner": "Ben"}], open_questions=[{"text": "Who pays?"}]))
+at = AppTest.from_function(page).run(timeout=60)
+def boxes(block):
+    for child in getattr(block, "children", {}).values():
+        if str(getattr(getattr(child, "proto", None), "id", "")).split("-")[-1] in ("summary", "decisions", "action_items", "open_questions"):
+            yield child.proto.id.split("-")[-1], child
+        yield from boxes(child)
+found = dict(boxes(at.main))
+assert list(found) == ["summary", "decisions", "action_items", "open_questions"], f"these keyed containers were found: {list(found)}"
+for key, heading, words in (("summary", "Summary", "Prices."), ("decisions", "Decisions", "Launch on Tuesday"), ("action_items", "Action items", "Send the slides"), ("open_questions", "Open questions", "Who pays?")):
+    assert [h.value for h in found[key].get("subheader")] == [heading] and any(words in m.value for m in found[key].markdown), key
+for key, pen in {"decisions": "#9ff0b4", "action_items": "#ffe14d", "open_questions": "#ffb0d0"}.items():
+    head = f".st-key-{key} h3"
+    assert back(head) == pen and css(head)["color"] == "#1d2450", (head, RULES[head])
+    assert pen in css(f".st-key-{key} li").get("border-left", "") and "none" in css(f".st-key-{key} ul")["list-style"], key
+    assert "serif" in css(f'.st-key-{key} [data-testid="stCaptionContainer"] p')["font-family"], key
+assert css(".st-key-summary p")["font-size"] == "1.25rem" and page_style().count("{") == len(RULES)
+'''
+
+[[tasks]]
+id = "T0211-22"
+title = "Use the new look in the app"
+complexity = "S"
+objective = "The style rules have no effect until the page loads them, and the marked transcript needs a wide page."
+behaviour = "app.py calls st.set_page_config once, as its first Streamlit call, with page_title='Meeting Notes AI', page_icon=':material/ink_highlighter:' and layout='wide', and directly after it st.html(page_style()) with page_style from meeting_notes.look."
+hint = "Two small changes in app.py: give the existing st.set_page_config call the two new arguments, and add the import and the line st.html(page_style()) right below that call. Everything else stays."
+files = ["app.py", "tests/test_app_look.py"]
+test = "tests/test_app_look.py"
+needs = ["T0211-20", "T0211-16"]
+check = '''
+import ast, os
+from streamlit.testing.v1 import AppTest
+from meeting_notes.look import page_style
+os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
+calls = [n for n in ast.walk(ast.parse(open("app.py", encoding="utf-8").read())) if isinstance(n, ast.Call) and getattr(n.func, "attr", "") == "set_page_config"]
+assert len(calls) == 1, f"{len(calls)} calls of st.set_page_config"
+given = {k.arg: k.value.value for k in calls[0].keywords}
+assert given == {"page_title": "Meeting Notes AI", "page_icon": ":material/ink_highlighter:", "layout": "wide"}, given
+at = AppTest.from_file(os.path.abspath("app.py")).run(timeout=60)
+assert page_style() in [h.value for h in at.get("html")], "app.py must load the style rules with st.html(page_style())"
+assert at.title[0].value == "Meeting Notes AI"
+'''
+
+[[tasks]]
+id = "T0211-23"
+title = "Show the marked transcript beside the notes"
+complexity = "S"
+objective = "Beside each note people can see where it was said, without searching the transcript."
+behaviour = "The 'Notes' tab of app.py has two columns, [7, 5] wide with a large gap: at the left render_results as before, at the right st.html(marked_transcript(transcript, notes)) with the same transcript and the same latest notes. Without a transcript the right column stays empty."
+hint = "1. Import marked_transcript from meeting_notes.marked at the top of app.py.\n2. The block with notes_tab: holds one line, the call of render_results. Replace only this line; the line with notes_tab: stays above it. The new lines start as far right as the old one did, so that they stand inside the tab: transcript = st.session_state.get('transcript') or ''; left, right = st.columns([7, 5], gap='large'); with left: render_results(st.session_state['notes'], transcript); with right: if transcript: st.html(marked_transcript(transcript, st.session_state['notes']))."
+files = ["app.py", "tests/test_app_marked.py"]
+test = "tests/test_app_marked.py"
+needs = ["T0211-19", "T0211-10"]
+context = ["meeting_notes/marked.py"]
+check = '''
+import os
+from streamlit.testing.v1 import AppTest
+from meeting_notes.models import MeetingNotes
+os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
+def start(transcript):
+    at = AppTest.from_file(os.path.abspath("app.py"))
+    if transcript: at.session_state["transcript"] = transcript
+    at.session_state["notes"] = MeetingNotes(summary="Prices.", action_items=[{"task": "Update the page", "owner": "Priya", "quote": "I'll update the page."}])
+    return at.run(timeout=60)
+at = start("Priya: I'll update the page. Thanks.")
+tab = at.tabs[0]
+assert len(tab.columns) == 2, f"{len(tab.columns)} columns in the Notes tab; they must be made inside the block with notes_tab:"
+left, right = tab.columns
+assert "Action items" in [h.value for h in left.subheader] and not right.subheader
+talk = [h.value for h in right.get("html")]
+assert len(talk) == 1 and '<mark class="action">I&#x27;ll update the page.</mark> Thanks.' in talk[0], talk
+[b for b in at.button if b.label == "Delete action item 1"][0].click().run(timeout=60)
+assert "<mark" not in at.tabs[0].columns[1].get("html")[0].value, "after an edit the marks must follow the latest notes"
+assert not start("").tabs[0].columns[1].get("html"), "without a transcript the right column is empty"
+'''
+
+[[tasks]]
+id = "T0211-24"
+title = "Fold the input away once there are notes"
+complexity = "M"
+objective = "After generating, the notes stand far below the input. People want to see the result first."
+behaviour = "In app.py the whole transcript input (the 'Transcript source' choice and, for 'Try a sample', the sample picker with its buttons) stands inside st.expander('Transcript'), which is open while there are no notes and folded once notes exist, also directly after generating. The buttons 'Generate notes' and 'Clear transcript and results' stay outside."
+hint = "One change in app.py; no other line moves.\nPut with st.expander('Transcript', expanded=not st.session_state.get('notes')): directly above source = render_input() and indent that line and the complete block if source == 'Try a sample': below it. The keyword is expanded, not open."
+files = ["app.py", "tests/test_app_folded_input.py"]
+test = "tests/test_app_folded_input.py"
+needs = ["T0211-09", "T0211-26"]
+check = '''
+import os
+from streamlit.testing.v1 import AppTest
+from meeting_notes.models import MeetingNotes
+os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
+def fold(at):
+    found = [e for e in at.main.get("expander") if e.label == "Transcript"]
+    assert len(found) == 1, [e.label for e in at.main.get("expander")]
+    return found[0]
+at = AppTest.from_file(os.path.abspath("app.py")).run(timeout=60)
+box = fold(at)
+assert box.proto.expanded, "open while there are no notes"
+assert [r.label for r in box.radio] == ["Transcript source"] and "Use this sample" in [b.label for b in box.button], "the input stands inside the expander"
+assert "Generate notes" in [b.label for b in at.button] and "Generate notes" not in [b.label for b in box.button]
+at.session_state["transcript"] = "Priya: Hi."
+at.session_state["notes"] = MeetingNotes(summary="Prices.")
+at.run(timeout=60)
+assert not fold(at).proto.expanded, "folded once notes exist"
+[r for r in at.radio if r.label == "Transcript source"][0].set_value("Paste").run(timeout=60)
+assert [t for t in at.text_area if t.label == "Meeting transcript"], "the input still works"
+at = AppTest.from_file(os.path.abspath("app.py"))
+at.session_state["transcript"] = "Priya: I'll check the pricing page by Friday."
+at.run(timeout=60)
+[b for b in at.button if b.label == "Generate notes"][0].click().run(timeout=60)
+assert not (errors := [e.message for e in at.exception]), errors
+assert at.session_state["notes"].action_items and not fold(at).proto.expanded, "folded directly after generating: draw the page again with st.rerun() once the new notes are stored"
+'''
+
+[[tasks]]
+id = "T0211-25"
+title = "Show an example of marked notes on the start page"
+complexity = "M"
+objective = "At the first visit nobody knows what the app does. Three marked sentences explain it faster than a text."
+behaviour = "example_talk() in meeting_notes/marked.py returns marked_transcript for a fictional conversation of three lines: Priya promises something (action item), Alex states what was agreed (decision) and Tomas asks something (open question). While there are no notes, app.py shows the title and the caption in the left column and the example in the right column; once notes exist, only the title and the caption."
+hint = "marked.py: the conversation 'Priya: I\\'ll update the pricing page by Friday.', 'Alex: Then we agree, the new plans go live on Monday.', 'Tomas: Do customers keep their old price when they renew?' and MeetingNotes with one action item, one decision and one open question whose quotes are the words of these lines.\napp.py: replace the two lines st.title(...) and st.caption(...) by: when st.session_state.get('notes'): head = st.container(); else: head, example = st.columns([6, 5], gap='large', vertical_alignment='center') and example.html(example_talk()). Then head.title(...) and head.caption(...) with the same texts as before."
+files = ["app.py", "meeting_notes/marked.py", "tests/test_app_example.py"]
+test = "tests/test_app_example.py"
+needs = ["T0211-19", "T0211-16"]
+check = '''
+import os
+from streamlit.testing.v1 import AppTest
+from meeting_notes.marked import example_talk
+from meeting_notes.models import MeetingNotes
+os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
+talk = example_talk()
+assert talk.count("<p>") == 3 and all(talk.count(f'<mark class="{k}">') == 1 for k in ("action", "decision", "question")), talk
+assert "<b>Priya</b> <span><mark class=\"action\">" in talk and "<b>Tomas</b> <span><mark class=\"question\">" in talk, talk
+at = AppTest.from_file(os.path.abspath("app.py")).run(timeout=60)
+assert at.title[0].value == "Meeting Notes AI" and len(at.title) == 1 and "your computer" in at.caption[0].value
+assert talk in [h.value for h in at.get("html")], "the example is missing on the start page"
+at.session_state["transcript"] = "Priya: Hi."
+at.session_state["notes"] = MeetingNotes(summary="Prices.")
+at.run(timeout=60)
+assert talk not in [h.value for h in at.get("html")], "the example must disappear once notes exist"
+assert at.title[0].value == "Meeting Notes AI" and "your computer" in at.caption[0].value
+'''
+
+[[tasks]]
 id = "T0211-R1"
 reserve = true
 title = "Explain how the app works in the sidebar"
