@@ -551,6 +551,8 @@ def summarize(problem, limit=25):
                   "says; if only your own test does, use the exact label from the app code."
                   for kind, label in dict.fromkeys(re.findall(
                       r"^>.*at\.(\w+) if \w+\.label == [\"']([^\"']+)[\"']\]\[0\]", problem, flags=re.M))]
+    if "ElementList() is None" in problem:
+        hints.append("Hint: at.exception, at.error and the like are lists and never None. Write: assert not at.exception")
     if "AppTest script run timed out" in problem:
         hints.append("Hint: the page never finishes. Either it calls st.rerun() in every run: compare first, and store and rerun only "
                      "if the new value differs from the stored one. Or a test waits for a real model: set MEETING_NOTES_FAKE_MODEL there.")
