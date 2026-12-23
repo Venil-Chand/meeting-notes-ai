@@ -180,7 +180,7 @@ title = "Keep the message of a failed generation on the page"
 complexity = "S"
 objective = "The message about a failure disappears with the next click. It should stay until a generation succeeds."
 behaviour = "When a generation fails, app.py stores the message in st.session_state['last_error'] and shows it once with st.error, above the notes. The message stays there when the page runs again and disappears after the next successful generation."
-hint = "Three small changes in app.py; write no new function and keep every other line.\n1. The except line of the generation is except Exception as exc:, and its block has exactly one line, which stores the message: st.session_state['last_error'] = friendly_error(exc). No st.error remains there, because step 3 shows the message.\n2. In the try block, directly below the last line that stores the new notes and with the same indentation: st.session_state['last_error'] = None\n3. Directly above the line if st.session_state.get('notes'): a new block without indentation:\nif st.session_state.get('last_error'):\n    st.error(st.session_state['last_error'])"
+hint = "Three small changes in app.py; write no new function and keep every other line.\n1. The except line of the generation is except Exception as exc:, and its block has exactly one line, which stores the message: st.session_state['last_error'] = friendly_error(exc). No st.error remains there, because step 3 shows the message.\n2. In the try block, directly below the last line that stores the new notes and with the same indentation: st.session_state['last_error'] = None\n3. Directly above the line if st.session_state.get('notes'): a new block without indentation:\nif st.session_state.get('last_error'):\n    st.error(st.session_state['last_error'])\nThis block stands in app.py exactly once; nothing is added inside the block that shows the notes."
 files = ["app.py", "tests/test_app_last_error.py"]
 test = "tests/test_app_last_error.py"
 needs = ["T0207-06"]
@@ -203,6 +203,9 @@ assert [e.value for e in at.error] == shown, "the message stays when the page ru
 os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
 assert generate(at) == [] and not at.session_state["last_error"], "a successful generation removes the message"
 assert at.session_state["notes"].action_items
+os.environ["MEETING_NOTES_FAKE_MODEL"] = "broken"
+shown = generate(at)
+assert at.session_state["notes"] and shown == [at.session_state["last_error"]], f"with notes on the page the message is shown once too, not twice: {shown}"
 '''
 
 [[tasks]]
@@ -211,7 +214,7 @@ title = "Offer a Try again button after a failure"
 complexity = "S"
 objective = "After starting Ollama or choosing another model, people should retry with one click."
 behaviour = "Below the message of a failed generation app.py shows a 'Try again' button. One click runs the generation again with the same transcript. After a success the message and the button are gone."
-hint = "Two small changes in app.py; write no new function and keep every other line.\n1. The line if st.button('Generate notes'): becomes if st.button('Generate notes') or st.session_state.pop('try_again', False):\n2. The block if st.session_state.get('last_error'): keeps its st.error line, which still shows the stored message. Below it, with the same indentation, add the button:\n    if st.button('Try again'):\n        st.session_state['try_again'] = True\n        st.rerun()\nThe page then runs again, and change 1 starts the generation. The test needs a function def test_...(monkeypatch)."
+hint = "Two small changes in app.py; write no new function and keep every other line.\n1. The line that starts with if st.button('Generate notes' keeps everything it has, also what stands in the brackets. Only directly before the colon at its end comes: or st.session_state.pop('try_again', False)\n2. The block if st.session_state.get('last_error'): keeps its st.error line, which still shows the stored message. Below it, with the same indentation, add the button:\n    if st.button('Try again'):\n        st.session_state['try_again'] = True\n        st.rerun()\nThe page then runs again, and change 1 starts the generation. The test needs a function def test_...(monkeypatch)."
 files = ["app.py", "tests/test_app_try_again.py"]
 test = "tests/test_app_try_again.py"
 needs = ["T0207-10"]
