@@ -737,10 +737,23 @@ def test_a_change_in_another_function_than_the_task_names_is_reported():
                     for name in ("generate_notes", "clean_notes"))
     note = agent.elsewhere(task, "meeting_notes/a.py", old, wrong)
     assert "your change is in generate_notes, but the task is about clean_notes" in note
+    assert note.endswith("These are the last lines of clean_notes:\ndef clean_notes(n):\n    return n")
     assert agent.elsewhere(task, "meeting_notes/a.py", old, right) == ""
     assert agent.elsewhere(task, "meeting_notes/a.py", old, old + "\n\ndef more():\n    pass\n") == ""  # only something new
     assert agent.elsewhere({"behaviour": "The page shows the notes."}, "meeting_notes/a.py", old, wrong) == ""  # names none
     assert agent.elsewhere(task, "meeting_notes/a.py", old, "def broken(") == ""
+
+
+def test_a_function_that_another_module_has_is_imported_not_copied(repo):
+    agent.write_all({"meeting_notes/speakers.py": "def split_turns(text):\n    return []\n", "meeting_notes/quotes.py": "X = 1\n"})
+    before = {"meeting_notes/quotes.py": "X = 1\n"}
+    copy = "X = 1\n\n\ndef split_turns(text):\n    return []\n"
+    note = agent.twin_function({"meeting_notes/quotes.py": copy}, before)
+    assert note.endswith("add the line from meeting_notes.speakers import split_turns"), note
+    assert agent.twin_function({"meeting_notes/quotes.py": "from meeting_notes.speakers import split_turns\n\n\ndef find(q):\n    pass\n"}, before) == ""
+    assert agent.twin_function({"meeting_notes/quotes.py": copy}, {"meeting_notes/quotes.py": copy}) == ""  # it was there before
+    moved = {"meeting_notes/quotes.py": copy, "meeting_notes/speakers.py": "from meeting_notes.quotes import split_turns\n"}
+    assert agent.twin_function(moved, before) == "" and agent.twin_function({"tests/test_a.py": copy}, before) == ""
 
 
 def test_a_whole_function_given_for_its_first_line_does_not_stay_twice():

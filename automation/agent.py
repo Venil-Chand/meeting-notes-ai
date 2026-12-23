@@ -554,15 +554,20 @@ def slips(path, old, new, limit=25):
 def elsewhere(task, path, old, new):
     """A note if the change is in other functions than those the task names in this file, or ''."""
     try:
-        was, now = ({n.name: ast.dump(n) for n in ast.parse(text).body if hasattr(n, "name")} for text in (old, new))
+        was, now = ({n.name: n for n in ast.parse(text).body if hasattr(n, "name")} for text in (old, new))
     except (SyntaxError, ValueError):
         return ""
     words = set(re.findall(r"\w+_\w+", f"{behaviour(task)} {task.get('hint', '')}"))
-    named, changed = [n for n in was if n in words], [n for n in was if now.get(n) != was[n]]
+    changed = [n for n in was if n not in now or ast.dump(now[n]) != ast.dump(was[n])]
+    named = [n for n in was if n in words]
     if not named or not changed or set(named) & set(changed):
         return ""
+    # Told only the name, the model copied that function without the change; with its last lines it put the change there.
+    code = old.splitlines()
+    ends = [f"These are the last lines of {n}:\n" + "\n".join(
+        [line for line in code[was[n].lineno - 1:was[n].end_lineno] if line.strip()][-3:]) for n in named]
     return (f"\nIn {path} your change is in {' and '.join(changed)}, but the task is about {' and '.join(named)}, which you "
-            "left as it was. Move the change there.")
+            f"left as it was. Make the same change in {' and '.join(named)}. " + "\n".join(ends))
 
 
 TEST_OWNERS = {}  # test file -> backlog task that created it; filled in main()
@@ -584,6 +589,22 @@ def syntax_error(files):
                 line = getattr(e, "lineno", None) or 1
                 near = "\n".join(text.splitlines()[max(line - 4, 0):line + 1])
                 return f"{path} is not valid Python: {getattr(e, 'msg', e)}. The mistake is in or just above these lines:\n{near}"
+    return ""
+
+
+def twin_function(files, before):
+    """A new function that another module of the app already has, and the line that imports it, or ''. Copies drift apart:
+    a later correction reaches only one of them."""
+    def defines(text, name):
+        return re.search(rf"^def {name}\b", text or "", re.M)
+    for path, text in files.items():
+        if re.match(r"meeting_notes/\w+\.py$", path):
+            for name in re.findall(r"^def ([a-z]\w*)", text, re.M):
+                for home in homes(name):
+                    other = home.replace(".", "/") + ".py"
+                    if other != path and not defines(before.get(path), name) and (other not in files or defines(files[other], name)):
+                        return (f"{path} defines {name}, but {other} already has this function. Do not write it again: remove "
+                                f"it from {path} and add the line from {home} import {name}")
     return ""
 
 
@@ -664,7 +685,7 @@ def develop(task, model, stats):
             problem = f"You must write the test file {own}."
         elif own and "def test_" not in files[own]:
             problem = f"{own} contains no test function, so no test runs. Put its checks inside def test_...():"
-        elif broken := syntax_error(files):
+        elif broken := syntax_error(files) or twin_function(files, before):
             problem = broken
         else:
             write_all(files)
