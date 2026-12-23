@@ -149,14 +149,13 @@ WEAK = GOOD.replace("from meeting_notes.calc import double\n\ndef test_double():
 
 
 def test_develop_commits_only_after_red_green(repo, monkeypatch):
-    script = GOOD.replace("def test_double():\n    assert", "assert")
-    answers = iter([script, WEAK, GOOD])  # the first has no test function, the second one's test cannot detect anything
+    answers = iter([WEAK, GOOD])  # the test of the first cannot detect anything
     monkeypatch.setattr(agent, "chat", lambda model, prompt, attempt=1: (next(answers), {"eval_count": 10}))
     stats = {"model": "fake", "attempts": 0, "model_seconds": 0.0, "eval_seconds": 0.0,
              "prompt_tokens": 0, "output_tokens": 0, "log": []}
     status, detail, files = agent.develop(TASK, "fake", stats)
-    assert status == "done" and stats["attempts"] == 3, (detail, stats["log"])
-    assert "contains no test function" in stats["log"][0] and "does not detect the missing behaviour" in stats["log"][1]
+    assert status == "done" and stats["attempts"] == 2, (detail, stats["log"])
+    assert "does not detect the missing behaviour" in stats["log"][0]
     assert stats["red_green"].startswith("new test fails on the old code")
     sha = agent.commit(TASK, files, stats, "fake", "local run")
     body = subprocess.run(["git", "log", "-1", "--format=%an|%ce|%B", sha], cwd=repo, capture_output=True, text=True).stdout
@@ -259,6 +258,13 @@ def test_slips_names_lost_and_doubled_lines_with_their_place():
     block = "".join(f"value_number_{i} = compute({i})\n" for i in range(5))
     assert "contains a block twice" in agent.slips("app.py", block, block + block)
     assert agent.slips("app.py", block, block + "value_number_1 = compute(1)\n") == ""
+
+
+def test_develop_puts_checks_without_a_test_function_into_one(repo, monkeypatch):
+    prompts, stats = fake_model(monkeypatch, GOOD.replace("def test_double():\n    assert", "assert"))
+    status, detail, files = agent.develop(TASK, "fake", stats)
+    assert status == "done" and stats["attempts"] == 1, (detail, stats["log"])
+    assert files["tests/test_calc.py"].startswith("def test_") and "\n    assert double(3) == 6" in files["tests/test_calc.py"]
 
 
 def test_develop_keeps_the_last_version_of_a_test_that_is_repeated_with_a_slip(repo, monkeypatch):
@@ -388,10 +394,10 @@ def test_develop_does_not_ask_for_lines_the_model_replaced_on_purpose(repo, monk
     place = ("FILE: meeting_notes/calc.py\n```python\n<<<<<<< SEARCH\nVALUE_99 = 99\n\n\ndef double(x):\n    return x\n=======\n"
              "def double(x):\n    return 3 * x\n>>>>>>> REPLACE\n```\n")
     test = GOOD[GOOD.index("FILE: tests"):]
-    prompts, stats = fake_model(monkeypatch, place + test, test.replace("def test_double():\n    assert", "assert"), GOOD)
+    prompts, stats = fake_model(monkeypatch, place + test.replace("double(3) == 6", "double(3"), test, GOOD)
     status, detail, files = agent.develop(TASK, "fake", stats)
     assert status == "done" and stats["attempts"] == 3 and "VALUE_99" not in files["meeting_notes/calc.py"], (detail, stats["log"])
-    assert "The acceptance check failed" in prompts[1] and "contains no test function" in prompts[2]
+    assert "is not valid Python" in prompts[1] and "The acceptance check failed" in prompts[2]
     assert "no longer has" not in prompts[1] + prompts[2]
 
 
@@ -604,6 +610,22 @@ def test_summarize_names_the_lines_that_draw_an_element_twice(repo):
     assert "meeting_notes/ui_edit.py, line 2: down = st.button(f'Down {i}', key=f'd{i}')" in text
     assert "meeting_notes/ui_edit.py, line 3: if i and" in text and "'Go'" not in text
     assert "twice" not in agent.summarize("The acceptance check failed:\nE   assert 1 == 2")
+
+
+def test_a_forgotten_import_is_added_if_only_one_line_can_be_meant(repo, monkeypatch):
+    make_commit(repo, "meeting_notes/speakers.py", "def split_turns(text):\n    return []\n\n\ndef clean(text):\n    return text\n", "a")
+    make_commit(repo, "meeting_notes/inputs.py", "def clean(text):\n    return text\n", "b")
+    code = ("import os\n\n\ndef turns(text, limit=3):\n    try:\n        rows = [re.sub(' ', '', row) for row in split_turns(text)]\n"
+            "    except ValueError as e:\n        raise e\n    return rows[:limit], os.sep, {0}\n")
+    assert agent.with_missing_imports(code.format("print")) == code.format("print").replace(
+        "import os\n", "import os\nimport re\nfrom meeting_notes.speakers import split_turns\n")
+    whole = agent.with_missing_imports(code.format("clean, nowhere"))  # clean has two homes, nowhere has none
+    assert "clean\n" not in whole.split("def ")[0] and "nowhere" not in whole.split("def ")[0]
+    assert agent.with_missing_imports("def broken(:\n") == "def broken(:\n"
+    prompts, stats = fake_model(monkeypatch, GOOD.replace("from meeting_notes.calc import double\n\n", ""))
+    status, detail, files = agent.develop(TASK, "fake", stats)
+    assert status == "done" and stats["attempts"] == 1, (detail, stats["log"])
+    assert files["tests/test_calc.py"].startswith("from meeting_notes.calc import double\n")
 
 
 def test_summarize_names_the_missing_import_and_its_file(repo):

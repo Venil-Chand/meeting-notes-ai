@@ -6,6 +6,7 @@ minimal environment, so nothing secret can reach model-written code.
 """
 import argparse
 import ast
+import builtins
 import datetime as dt
 import difflib
 import json
@@ -435,6 +436,26 @@ def import_line(name):
     return f"import {name}" if name in sys.stdlib_module_names else f"from typing import {name}" if name in typing.__all__ else ""
 
 
+def with_missing_imports(text):
+    """A name the file uses but never defines gets its import if only one line can be meant: small models often forget
+    that line, and a whole further attempt would go into it."""
+    try:
+        nodes = list(ast.walk(ast.parse(text)))
+    except (SyntaxError, ValueError):
+        return text
+    known = {*dir(builtins), "__file__"}
+    for n in nodes:
+        if isinstance(n, (ast.Import, ast.ImportFrom)):
+            known |= {(a.asname or a.name).split(".")[0] for a in n.names}
+        elif not isinstance(n, ast.Name):  # functions, classes, parameters, except ... as
+            known |= {getattr(n, "name", None), getattr(n, "arg", None)}
+        elif not isinstance(n.ctx, ast.Load):
+            known.add(n.id)
+    used = dict.fromkeys(n.id for n in nodes if isinstance(n, ast.Name) and n.id not in known)
+    lines = [line for name in used if len(homes(name)) < 2 and (line := import_line(name))]
+    return splice(text, "\n".join(lines)) if lines else text
+
+
 def summarize(problem, limit=25):
     """The lines a small model needs: pytest's failing statement (>) and explanation (E), not the whole log."""
     problem, sep, ready_made = problem.partition("\nIf unsure, write ")  # a suggested test file is kept whole
@@ -717,8 +738,9 @@ def develop(task, model, stats):
     before = {p: read(p) for p in writable}
     failure, last_error, previous, partial = "", "", {}, {p for p in writable if in_parts(p, before[p])}
     files, own, placed = {}, task.get("test"), set()  # placed: files where the model itself named what goes out
-    ready = (f"def test_{re.sub(r'[^0-9a-z]', '_', task['id'].lower())}():\n"  # the acceptance check as a test file
-             + textwrap.indent(textwrap.dedent(task["check"]).strip(), "    ") + "\n")
+    as_test = lambda code: (f"def test_{re.sub(r'[^0-9a-z]', '_', task['id'].lower())}():\n"  # noqa: E731
+                            + textwrap.indent(textwrap.dedent(code).strip(), "    ") + "\n")
+    ready = as_test(task["check"])  # the acceptance check as a test file
     tries = REAL_MODEL_ATTEMPTS if "OLLAMA_MODEL" in task["check"] else MAX_ATTEMPTS
     for attempt in range(1, tries + 1):
         write_all(before)
@@ -747,18 +769,21 @@ def develop(task, model, stats):
         for p in [p for p in files if p.startswith("tests/") and p in previous]:
             if syntax_error({p: files[p]}) and not syntax_error({p: previous[p]}):
                 del files[p]  # a slip while repeating a test must not spoil the whole answer: its last version stays
+        if own in files and "def test_" not in files[own]:
+            files[own] = as_test(files[own])  # pytest runs only functions, so checks without one go into one
         if files:  # a retry often sends only the corrected file; the others stay as the model last wrote them
             files = {**previous, **files}
         if not files:
             problem = "No usable FILE blocks were found. Use the exact reply format."
         elif own and own not in files:
             problem = f"You must write the test file {own}."
-        elif own and "def test_" not in files[own]:
-            problem = f"{own} contains no test function, so no test runs. Put its checks inside def test_...():"
         elif broken := syntax_error(files) or twin_function(files, before):
             problem = broken
         else:
             write_all(files)
+            if fixed := {p: c for p in files if p.endswith(".py") and (c := with_missing_imports(files[p])) != files[p]}:
+                files |= fixed
+                write_all(fixed)
             rc, out = acceptance(task)
             if rc:
                 problem = "The acceptance check failed:\n" + out
