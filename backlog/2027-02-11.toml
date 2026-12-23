@@ -293,24 +293,25 @@ assert len(shown) == 1 and shown[0].startswith("Generating notes with fake-model
 
 [[tasks]]
 id = "T0211-04"
-title = "Submit a pasted transcript with the keyboard"
-complexity = "M"
-objective = "Keyboard users should be able to paste and press Ctrl+Enter. A form makes 'Use this transcript' the submit action."
-behaviour = "The Paste option in meeting_notes/ui_input.py sits inside st.form with st.form_submit_button('Use this transcript'), keeping validation and messages."
-hint = "In render_input, for the Paste choice: with st.form('paste_form'): text = st.text_area('Meeting transcript'); submitted = st.form_submit_button('Use this transcript'). After the with block: if submitted: the existing validation, success and error messages. Inside a form no st.button is allowed. Keep the other choices, help texts and the return value of render_input as they are. Also rewrite tests/test_app_paste.py: a form sends its fields only when it is submitted, so there box.input('some text').run() followed by a click loses the text. Remove that .run() in both places and look the box up again each time, because every run creates new elements: [t for t in at.text_area if t.label == 'Meeting transcript'][0].input('some text') and on the next line the click on 'Use this transcript' with .click().run(). Keep all its assertions."
-files = ["meeting_notes/ui_input.py", "tests/test_app_paste.py", "tests/test_app_paste_form.py"]
-test = "tests/test_app_paste_form.py"
-needs = ["T0121-06"]
+title = "Generate notes with a keyboard shortcut"
+complexity = "S"
+objective = "Keyboard users can already send a pasted transcript with Ctrl+Enter. A shortcut for the next step lets them get their notes without the mouse."
+behaviour = "The 'Generate notes' button in app.py has the keyboard shortcut Alt+G, which Streamlit shows on the button."
+hint = "Add the argument shortcut='Alt+G' to the existing st.button('Generate notes', ...) call in app.py and keep its other arguments. Change nothing else in app.py. In the test, the button's proto.shortcut holds the keys in lower case."
+files = ["app.py", "tests/test_app_shortcut.py"]
+test = "tests/test_app_shortcut.py"
+needs = ["T0124-08"]
 check = '''
 import os
 from streamlit.testing.v1 import AppTest
-at = AppTest.from_file(os.path.abspath("app.py")).run(timeout=60)
-[r for r in at.radio if r.label == "Transcript source"][0].set_value("Paste").run()
-assert len(at.get("form")) >= 1
-[t for t in at.text_area if t.label == "Meeting transcript"][0].input("Alex: hi there\nPriya: hello")
-[b for b in at.button if b.label == "Use this transcript"][0].click().run()
-assert not (errors := [e.message for e in at.exception]), errors
-assert at.session_state["transcript"].startswith("Alex: hi there")
+os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
+at = AppTest.from_file(os.path.abspath("app.py"))
+at.session_state["transcript"] = "Priya: I'll check the pricing page by Friday."
+at.run(timeout=60)
+generate = [b for b in at.button if b.label == "Generate notes"]
+assert len(generate) == 1 and generate[0].proto.shortcut.lower() == "alt+g", [b.proto.shortcut for b in generate]
+generate[0].click().run(timeout=60)
+assert at.session_state["notes"].action_items
 '''
 
 [[tasks]]

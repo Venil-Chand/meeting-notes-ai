@@ -103,9 +103,9 @@ assert transcript_stats("") == {"words": 0, "lines": 0, "speakers": 0}
 id = "T0121-06"
 title = "Paste a transcript into the app"
 complexity = "M"
-objective = "Pasting is the main way people bring a meeting in. The panel validates the text, stores it for later steps and confirms what was read, or shows the validation message."
-behaviour = "render_input() in meeting_notes/ui_input.py shows a 'Transcript source' radio with options Paste, Upload a file, Try a sample (default 'Try a sample', keeping the existing sample picker). For Paste: a 'Meeting transcript' text area and a 'Use this transcript' button that stores validate_transcript(text) in st.session_state['transcript'] and shows st.success(describe_transcript(...)), or st.error(str(error)). app.py calls render_input()."
-hint = "source = st.radio('Transcript source', ['Paste', 'Upload a file', 'Try a sample'], index=2). Leave the existing sample picker in app.py as it is. Wrap validation in try/except ValueError."
+objective = "Pasting is the main way people bring a meeting in. The panel validates the text, stores it for later steps and confirms what was read, or shows the validation message. A form also lets keyboard users send the text with Ctrl+Enter."
+behaviour = "render_input() in meeting_notes/ui_input.py shows a 'Transcript source' radio with options Paste, Upload a file, Try a sample (default 'Try a sample', keeping the existing sample picker). For Paste: an st.form with a 'Meeting transcript' text area and the submit button 'Use this transcript' that stores validate_transcript(text) in st.session_state['transcript'] and shows st.success(describe_transcript(...)), or st.error(str(error)). app.py calls render_input()."
+hint = "source = st.radio('Transcript source', ['Paste', 'Upload a file', 'Try a sample'], index=2). For Paste: with st.form('paste_form'): text = st.text_area('Meeting transcript'); submitted = st.form_submit_button('Use this transcript'). After the with block: if submitted: the validation, wrapped in try/except ValueError. Leave the existing sample picker in app.py as it is. In the test, type with .input(text) and click 'Use this transcript' directly afterwards: a .run() in between loses the text of a form."
 files = ["meeting_notes/ui_input.py", "app.py", "tests/test_app_paste.py"]
 test = "tests/test_app_paste.py"
 context = ["meeting_notes/inputs.py"]
@@ -118,6 +118,7 @@ assert not (errors := [e.message for e in at.exception]), errors
 radio = [r for r in at.radio if r.label == "Transcript source"][0]
 assert list(radio.options) == ["Paste", "Upload a file", "Try a sample"] and radio.value == "Try a sample"
 radio.set_value("Paste").run()
+assert len(at.get("form")) >= 1, "the paste field sits inside an st.form"
 box = lambda: [t for t in at.text_area if t.label == "Meeting transcript"][0]
 use = lambda: [b for b in at.button if b.label == "Use this transcript"][0].click().run()
 box().input("   "); use()
