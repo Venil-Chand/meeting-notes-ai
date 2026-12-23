@@ -7,7 +7,7 @@ title = "Show only the input the user chose"
 complexity = "M"
 objective = "The sample picker stays on the page even when someone pastes or uploads their own transcript, which looks as if the sample were still in use."
 behaviour = "render_input() in meeting_notes/ui_input.py returns the chosen transcript source. app.py shows the sample picker, its read-only transcript, 'Use this sample' and 'Show example results' only while 'Try a sample' is chosen, below the 'Transcript source' choice."
-hint = "In ui_input.py add return source as the last line of render_input. In app.py write source = render_input() once, right after the caption (and the clear button, if there is one), and remove the old render_input() call. Below it write if source == 'Try a sample': and indent under it, otherwise unchanged, the existing lines for the select box, the read-only text area, use_sample_button(name) and the whole 'Show example results' block. Keep everything else in both files."
+hint = "In ui_input.py add return source as the last line of render_input. In app.py the order matters: 1. source = render_input() directly after the caption, before any sample line; delete the old render_input() line further down. 2. Then one block if source == 'Try a sample': that contains, indented, ALL of these existing lines: name = st.selectbox('Sample transcript', ...), the disabled st.text_area('Transcript', ...), use_sample_button(name), and the complete if st.button('Show example results'): block with everything inside it. None of these four may remain outside the block or appear twice. Everything else stays once and in its order: the line replace = st.checkbox('Replace my edits') ... comes directly before the only if st.button('Generate notes'): block."
 files = ["meeting_notes/ui_input.py", "app.py", "tests/test_app_input_choice.py"]
 test = "tests/test_app_input_choice.py"
 needs = ["T0121-07", "T0121-08", "T0120-08"]
@@ -34,7 +34,7 @@ title = "Show the notes before the editing fields"
 complexity = "M"
 objective = "People want to read the result first. Today they have to scroll past every editing field to reach it."
 behaviour = "When notes exist, app.py shows two tabs: 'Notes' with render_results(notes, transcript) and 'Edit and download' with render_editor. The Notes tab shows the latest edits and the warnings about the summary."
-hint = "Replace only the last block of app.py by: if st.session_state.get('notes'): notes_tab, edit_tab = st.tabs(['Notes', 'Edit and download']); with edit_tab: render_editor(st.session_state['notes']); with notes_tab: render_results(st.session_state['notes'], st.session_state.get('transcript') or ''). The editor comes first in the code so the Notes tab shows what was just saved; the page still shows Notes first. Without the transcript argument the summary warnings never appear."
+hint = "Replace only the last block of app.py by these steps in this order: if st.session_state.get('notes'): create notes_tab, edit_tab = st.tabs(['Notes', 'Edit and download']); FIRST the block with edit_tab: calling render_editor(st.session_state['notes']); AFTER it the block with notes_tab: calling render_results with st.session_state['notes'] read again from the session state and st.session_state.get('transcript') or '' as second argument. If the notes_tab block comes first it shows the notes from before the edit and the check fails. The order of the with blocks does not change the order of the tabs on the page. Without the transcript argument the summary warnings never appear."
 files = ["app.py", "tests/test_app_tabs.py"]
 test = "tests/test_app_tabs.py"
 needs = ["T0202-04", "T0125-08"]
@@ -62,7 +62,7 @@ title = "Edit each item in one place and accept repeated texts"
 complexity = "M"
 objective = "When the model lists the same sentence as a question and as an undecided proposal, two identical fields appear and the page stops with an error."
 behaviour = "render_editor works when the same text appears in several lists. Every field has its own label, and each item is edited in one place only: Summary, 'Decisions (one per line)', 'Open questions (one per line)' and the numbered Task, Owner and Deadline fields."
-hint = "Two Streamlit fields with the same label and value raise a duplicate element error. If render_editor has loops that draw extra fields for single questions, quotes or undecided proposals (labels such as Question 1, Quote 1 or Not Decided 1), remove those loops; the text areas with one item per line already cover them. Keep every other field, key, button and download as it is."
+hint = "Two Streamlit fields with the same label and value raise a duplicate element error. The cure is deleting code, not renaming labels or adding keys. In render_editor delete completely: the loop for i, item in enumerate(notes.open_questions) that draws Question N and Quote N, and the loop for i, item in enumerate(notes.not_decided) that draws Not Decided N and Quote N, each with everything inside it. The text areas 'Decisions (one per line)' and 'Open questions (one per line)' stay and already cover these texts. Only action items have an id; open questions and decisions have none. Keep every other field, key, button and download as it is."
 files = ["meeting_notes/ui_edit.py", "tests/test_app_repeated_texts.py"]
 test = "tests/test_app_repeated_texts.py"
 needs = ["T0202-05", "T0202-06", "T0202-08"]
@@ -131,7 +131,7 @@ title = "Explain what to do when no model is installed"
 complexity = "M"
 objective = "A new user has Ollama but no model yet. The app must say which command to run instead of offering a model that does not exist."
 behaviour = "When Ollama answers but lists no models, render_sidebar shows st.sidebar.warning(no_models_message()). Without models, also when Ollama is not running, the 'Ollama model' select box is empty and the returned model is None; no made-up model name is offered."
-hint = "from meeting_notes.model_choice import choose_model, no_models_message (add no_models_message there if it is missing: a sentence containing 'ollama pull gemma4:e4b'). In render_sidebar: in the except branch keep the warning and set models = None; after it: if models == []: st.sidebar.warning(no_models_message()). If models: the select box as now. Otherwise: st.sidebar.selectbox('Ollama model', [], index=None, placeholder='No model available') and use None as the model. Keep the timeout field and the returned dictionary."
+hint = "from meeting_notes.model_choice import choose_model, no_models_message (add no_models_message there if it is missing: a sentence containing 'ollama pull gemma4:e4b'). Exactly one warning may appear, so use try / except / else in render_sidebar: try: models = client.list_models(); except Exception as e: keep the existing warning and set models = []; else: if not models: st.sidebar.warning(no_models_message()). The else part runs only when Ollama answered, so an Ollama that is not running gives its own warning only. Then if models: the select box as now; otherwise st.sidebar.selectbox('Ollama model', [], index=None, placeholder='No model available') and None as the model, without 'fake-model'. Keep help texts, the timeout field, anything else in the sidebar and the returned dictionary."
 files = ["meeting_notes/ui_sidebar.py", "meeting_notes/model_choice.py", "tests/test_sidebar_no_models.py"]
 test = "tests/test_sidebar_no_models.py"
 needs = ["T0123-09", "T0207-06"]
@@ -215,7 +215,7 @@ title = "Disable Generate until a transcript is ready"
 complexity = "S"
 objective = "A Generate button that does nothing before a transcript is chosen confuses people."
 behaviour = "app.py disables 'Generate notes' while st.session_state has no transcript and shows st.caption('Choose a transcript first.')."
-hint = "ready = bool(st.session_state.get('transcript')); st.button('Generate notes', disabled=not ready); if not ready: st.caption(...)."
+hint = "Before the button: ready = bool(st.session_state.get('transcript')). Then change only the condition line of the existing button to if st.button('Generate notes', disabled=not ready): and keep the whole indented block under it exactly as it is; do not call st.button a second time. After that block, at the left margin: if not ready: st.caption('Choose a transcript first.'). Above the button nothing changes: the line replace = st.checkbox('Replace my edits') ... must stay above it, because the block under the button uses replace, and so must the 'Show example results' block if app.py has one."
 files = ["app.py", "tests/test_app_generate_disabled.py"]
 test = "tests/test_app_generate_disabled.py"
 needs = ["T0124-08"]
@@ -291,7 +291,7 @@ title = "Submit a pasted transcript with the keyboard"
 complexity = "M"
 objective = "Keyboard users should be able to paste and press Ctrl+Enter. A form makes 'Use this transcript' the submit action."
 behaviour = "The Paste option in meeting_notes/ui_input.py sits inside st.form with st.form_submit_button('Use this transcript'), keeping validation and messages."
-hint = "In render_input, for the Paste choice: with st.form('paste_form'): text = st.text_area('Meeting transcript'); submitted = st.form_submit_button('Use this transcript'). After the with block: if submitted: the existing validation, success and error messages. Inside a form no st.button is allowed. Keep the other choices and the return value of render_input as they are. A form sends its fields only when it is submitted: in AppTest type with .input(...) and click the button next, without .run() in between. Change tests/test_app_paste.py in the same way."
+hint = "In render_input, for the Paste choice: with st.form('paste_form'): text = st.text_area('Meeting transcript'); submitted = st.form_submit_button('Use this transcript'). After the with block: if submitted: the existing validation, success and error messages. Inside a form no st.button is allowed. Keep the other choices, help texts and the return value of render_input as they are. Also rewrite tests/test_app_paste.py: a form sends its fields only when it is submitted, so there box.input('some text').run() followed by a click loses the text. Remove that .run() in both places and look the box up again each time, because every run creates new elements: [t for t in at.text_area if t.label == 'Meeting transcript'][0].input('some text') and on the next line the click on 'Use this transcript' with .click().run(). Keep all its assertions."
 files = ["meeting_notes/ui_input.py", "tests/test_app_paste.py", "tests/test_app_paste_form.py"]
 test = "tests/test_app_paste_form.py"
 needs = ["T0121-06"]
@@ -338,7 +338,7 @@ title = "Show how many items each section holds"
 complexity = "S"
 objective = "A count under each heading ('2 action items') lets people scan the result and notice empty sections."
 behaviour = "count_label(n, singular, plural) in meeting_notes/render.py and a caption with the count under the Decisions, Action items and Open questions headings in render_results."
-hint = "f'{n} {singular if n == 1 else plural}'; st.caption(count_label(len(notes.action_items), 'action item', 'action items')) after the subheader. An older test may expect no captions at all; let it check only that no quote is shown."
+hint = "count_label returns f'{n} {singular if n == 1 else plural}'. At the top of ui_results.py add from meeting_notes.render import count_label; do not define it a second time there. In render_results write st.caption(count_label(len(notes.action_items), 'action item', 'action items')) directly after the subheader, and the same for decisions and open questions. An older test may expect no captions at all; let it check only that no quote is shown. In your own test copy the pattern of the acceptance check: def page(): with the imports of MeetingNotes and render_results and the notes built INSIDE page(); a variable from outside page() does not exist there."
 files = ["meeting_notes/render.py", "meeting_notes/ui_results.py", "tests/test_ui_counts.py"]
 test = "tests/test_ui_counts.py"
 needs = ["T0124-07"]
@@ -360,7 +360,7 @@ title = "Explain what each section means"
 complexity = "S"
 objective = "'Decisions' means only confirmed choices here, and 'Open questions' means unresolved at the end. Saying so prevents misreading."
 behaviour = "SECTION_HELP in meeting_notes/render.py maps each of the four section names to one sentence: Decisions mentions 'confirmed', Open questions 'unresolved', Action items 'Unassigned' and 'Not specified'."
-hint = "A dict literal with the four keys Summary, Decisions, Action items, Open questions."
+hint = "A dict literal with the four keys Summary, Decisions, Action items, Open questions. The words are compared with their letter case, so use them in lower case inside the sentence, for example 'Only choices that were confirmed in the meeting.' and 'Questions that were still unresolved at the end.' The sentence for Action items contains 'Unassigned' and 'Not specified' with capital first letters, for example as what is shown when no owner or deadline was said."
 files = ["meeting_notes/render.py", "tests/test_render_section_help.py"]
 test = "tests/test_render_section_help.py"
 check = '''

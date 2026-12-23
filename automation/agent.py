@@ -17,6 +17,8 @@ import tempfile
 import textwrap
 import time
 import urllib.request
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import ops
@@ -261,11 +263,14 @@ def summarize(problem, limit=25):
     key = [l[:400] for l in lines[1:] if l.startswith(("E ", ">", "FAILED", "ERROR"))]
     key += [l.strip()[:300] for l in lines if "SyntaxWarning" in l]  # e.g. "\u" in a bytes literal
     # Small models keep missing the same import or variable; name it outright.
-    hints = [f"Hint: `{n}` is used but never defined or imported in the file that uses it. Define it there, or import it "
-             f"at the top{' (import streamlit as st)' if n == 'st' else ''}."
-             for n in dict.fromkeys(re.findall(r"name '(\w+)' is not defined", problem))]
+    hints = []
+    for n in dict.fromkeys(re.findall(r"name '(\w+)' is not defined", problem)):
+        late = re.search(rf"^{n} = .+", read("app.py") or "", re.M)  # a script runs from top to bottom
+        hints.append(f"Hint: app.py uses `{n}` before the line that sets it. Move this line up, above the place that uses it: {late[0]}"
+                     if late else f"Hint: `{n}` is used but never defined or imported in the file that uses it. Define it there, "
+                     f"or import it at the top{' (import streamlit as st)' if n == 'st' else ''}.")
     hints += [f"Hint: the exact text '{t}' must appear, with the same letter case and spacing."
-              for t in dict.fromkeys(re.findall(r"^E\s+assert '([^'\n]{1,80})' in ", problem, flags=re.M))]
+              for t in dict.fromkeys(re.findall(r"^E\s+(?:AssertionError: )?assert \(?'([^'\n]{1,80})' in ", problem, flags=re.M))]
     for name in dict.fromkeys(re.findall(r"cannot import name '(\w+)' from", problem)):  # say where it really lives
         homes = [f"meeting_notes.{p.stem}" for p in sorted((ROOT / "meeting_notes").glob("*.py"))
                  if re.search(rf"^(?:def|class) {name}\b|^{name}\s*[:=]", p.read_text(encoding="utf-8"), re.M)]
@@ -350,7 +355,8 @@ def build_prompt(task, writable, previous=None, failure="", partial=()):
             parts.append(f"File you may write: {path}\n" + ("(new file)" if current is None else f"```\n{current}\n```"))
     if failure:
         parts.append("## Your previous attempt failed\n" + failure
-                     + "\nFix exactly this problem in your previous version above. Keep everything that already works.")
+                     + "\nFix exactly this problem in your previous version above. Keep everything that already works. "
+                     "A file you do not send again stays as it is above.")
     # Small models lose the task behind long file listings; repeat it last, right before they answer.
     parts.append(f"Reminder of the change to make: {behaviour(task)}"
                  + (f"\nHow: {task['hint']}" if task.get("hint") else ""))
@@ -360,9 +366,58 @@ def build_prompt(task, writable, previous=None, failure="", partial=()):
     return "\n\n".join(parts)
 
 
+def slips(path, old, new, limit=25):
+    """What a rewritten file lost or holds twice: small models skip or repeat blocks of a long file without noticing."""
+    had, have = (Counter(line.strip() for line in text.splitlines()) for text in (old, new))
+    lost, kept, note = [], "", ""
+    for line in old.splitlines():
+        code = line.strip()
+        if not code or code.startswith("#"):
+            continue
+        if code in have:
+            kept, run = code, False
+        else:
+            if not lost or not run:
+                lost.append(f"(after the line `{kept}`)" if kept else "(at the top)")
+            lost.append(line)
+            run = True
+    if lost:
+        note += (f"\nLines of the original {path} that your version no longer has. Put back every one that your task "
+                 "does not change or remove, at the same place:\n" + "\n".join(lost[:limit]))
+    twice = [code for code in have if len(code) > 20 and have[code] > had[code] > 0]
+    if len(twice) > 3:  # a whole block, not a line that is simply needed again
+        note += f"\nYour {path} contains a block twice. Keep one copy of the block with these lines:\n" + "\n".join(twice[:3])
+    return note
+
+
 TEST_OWNERS = {}  # test file -> backlog task that created it; filled in main()
+FINISHED = set()  # ids of the tasks done so far; filled in main()
 MAX_EXTRA_TESTS = 2
 FAILED_TEST = re.compile(r"^(?:FAILED|ERROR) (tests/[\w/.-]+\.py)", re.M)
+
+
+def broken_by(task, files, before, stats):
+    """The first finished task whose own check this change broke, with the output, or None. Its test may be too weak to notice."""
+    changed = {p for p, c in files.items() if c.strip() != (before[p] or "").strip()}
+    stats["updated_tests"] = sorted(changed - set(task["files"]))
+    owners = {o["id"]: o for o in (TEST_OWNERS.get(p) for p in stats["updated_tests"]) if o and o["id"] != task["id"]}
+    shared = {i: TASKS[i] for i in sorted(FINISHED & set(TASKS)) if i != task["id"] and changed & set(TASKS[i]["files"])
+              and "OLLAMA_MODEL" not in TASKS[i]["check"]}
+    earlier = list({**shared, **owners}.values())
+    with ThreadPoolExecutor(4) as pool:
+        failed = [t for t, (rc, _) in zip(earlier, pool.map(acceptance, earlier)) if rc]
+    for t in list(failed):
+        rc, out = acceptance(t)  # alone, because checks that run side by side can disturb each other
+        if rc:
+            write_all(before)
+            rc_before, _ = acceptance(t)
+            write_all(files)
+            if rc_before == 0:
+                return t, out
+        else:
+            failed.remove(t)
+    stats["original_checks"] = [i for i in owners if i not in {t["id"] for t in failed}]
+    stats["rechecked"] = len(earlier) - len(failed)
 
 
 def develop(task, model, stats):
@@ -377,7 +432,9 @@ def develop(task, model, stats):
     writable = list(task["files"])
     before = {p: read(p) for p in writable}
     failure, previous, partial = "", {}, set()
-    files = {}
+    files, own = {}, task.get("test")
+    ready = (f"def test_{re.sub(r'[^0-9a-z]', '_', task['id'].lower())}():\n"  # the acceptance check as a test file
+             + textwrap.indent(textwrap.dedent(task["check"]).strip(), "    ") + "\n")
     tries = REAL_MODEL_ATTEMPTS if "OLLAMA_MODEL" in task["check"] else MAX_ATTEMPTS
     for attempt in range(1, tries + 1):
         write_all(before)
@@ -397,10 +454,14 @@ def develop(task, model, stats):
         stray = sorted(set(files) - set(writable))
         files = {p: splice(previous.get(p, before[p]), c) if p in partial else c for p, c in files.items() if p in writable}
         problem, newly_writable = None, []
+        if files:  # a retry often sends only the corrected file; the others stay as the model last wrote them
+            files = {**previous, **files}
         if not files:
             problem = "No usable FILE blocks were found. Use the exact reply format."
-        elif task.get("test") and task["test"] not in files:
-            problem = f"You must write the test file {task['test']}."
+        elif own and own not in files:
+            problem = f"You must write the test file {own}."
+        elif own and "def test_" not in files[own]:
+            problem = f"{own} contains no test function, so no test runs. Put its checks inside def test_...():"
         else:
             write_all(files)
             rc, out = acceptance(task)
@@ -419,6 +480,19 @@ def develop(task, model, stats):
                         stats["red_green"] = "new test fails on the old code and passes on the new code"
                 if not problem:
                     rc, out = pytest()
+                    if rc not in (0, 5) and own in FAILED_TEST.findall(out):
+                        stats["own_test_failures"] = stats.get("own_test_failures", 0) + 1
+                        if stats["own_test_failures"] >= 2 and impl:
+                            # The implementation meets the specification but the model's test keeps contradicting
+                            # it: keep the acceptance check itself as the regression test (stated in the commit).
+                            write_all({**impl, own: ready})  # old implementation, check-as-test
+                            rc_old, _ = pytest(own)
+                            write_all({p: files[p] for p in impl})
+                            if rc_old not in (0, 5):
+                                files[own] = ready
+                                stats["red_green"] = ("the acceptance check, kept as the test, fails on the old code "
+                                                      "and passes on the new code")
+                                rc, out = pytest()
                     if rc not in (0, 5):
                         problem = "The full test suite failed:\n" + out
                         broken = [TEST_OWNERS[f] for f in dict.fromkeys(FAILED_TEST.findall(out))
@@ -427,48 +501,26 @@ def develop(task, model, stats):
                             problem = ("The full test suite failed. Your change broke an existing feature that must keep "
                                        "working: " + "; ".join(f"{o['id']} {o['title']} ({behaviour(o)})" for o in broken)
                                        + "\n" + out)  # one line: summarize() keeps the first line
-                        if set(FAILED_TEST.findall(out)) == {task.get("test")}:
-                            name = re.sub(r"\W", "_", task["id"]).lower()
-                            ready = f"def test_{name}():\n" + textwrap.indent(textwrap.dedent(task["check"]).strip(), "    ") + "\n"
-                            problem = (f"The acceptance check passes, but your own new test file {task['test']} fails, "
+                        if set(FAILED_TEST.findall(out)) == {own}:
+                            problem = (f"The acceptance check passes, but your own new test file {own} fails, "
                                        "so the test itself is probably wrong. Keep the implementation. Fix or delete the "
                                        "failing test functions listed below; one test that checks the same things as the "
-                                       f"acceptance check is enough:\n{out}\nIf unsure, write {task['test']} as exactly:\n"
+                                       f"acceptance check is enough:\n{out}\nIf unsure, write {own} as exactly:\n"
                                        f"```python\n{ready}```")
-                            stats["own_test_failures"] = stats.get("own_test_failures", 0) + 1
-                            if stats["own_test_failures"] >= 2 and impl:
-                                # The implementation meets the specification but the model's test keeps contradicting
-                                # it: keep the acceptance check itself as the regression test (stated in the commit).
-                                write_all({**impl, task["test"]: ready})  # old implementation, check-as-test
-                                rc_old, _ = pytest(task["test"])
-                                write_all({p: files[p] for p in impl})
-                                rc_all, out_all = pytest()
-                                if rc_old not in (0, 5) and rc_all in (0, 5):
-                                    files[task["test"]] = ready
-                                    problem = None
-                                    stats["red_green"] = ("the acceptance check, kept as the test, fails on the old code "
-                                                          "and passes on the new code")
-                                    stats["test_from_check"] = True
-                                    stats["tests"] = out_all.splitlines()[-1] if out_all else "no tests"
-                        if problem:
-                            room = MAX_EXTRA_TESTS - (len(writable) - len(task["files"]))
-                            newly_writable = [f for f in dict.fromkeys(FAILED_TEST.findall(out))
-                                              if f not in writable and (ROOT / f).exists()][:max(room, 0)]
+                        room = MAX_EXTRA_TESTS - (len(writable) - len(task["files"]))
+                        if re.search(r"\b(NameError|UnboundLocalError|SyntaxError|IndentationError): ", out):
+                            room = 0  # a slip in the new code is never a deliberate change of behaviour
+                        newly_writable = [f for f in dict.fromkeys(FAILED_TEST.findall(out))
+                                          if f not in writable and (ROOT / f).exists()][:max(room, 0)]
                     else:
                         stats["tests"] = out.splitlines()[-1] if out else "no tests"
         if problem is None:
-            # An edited older test must not weaken the requirement it was written for: rerun that task's check.
-            updated = sorted(p for p in files if p not in task["files"])
-            owners = [TEST_OWNERS[p] for p in updated if p in TEST_OWNERS and TEST_OWNERS[p]["id"] != task["id"]]
-            for owner in owners:
-                rc, out = acceptance(owner)
-                if rc:
-                    problem = (f"Your edit to an existing test breaks the original requirement of task {owner['id']} "
-                               f"({owner['title']}). Its acceptance check now fails:\n" + out)
-                    break
-            if problem is None:
-                stats["updated_tests"] = updated
-                stats["original_checks"] = [o["id"] for o in owners]
+            earlier = broken_by(task, files, before, stats)
+            if earlier:
+                problem = (f"Your change breaks the original requirement of task {earlier[0]['id']} ({earlier[0]['title']}): "
+                           f"{behaviour(earlier[0])} Its acceptance check passed before and now fails:\n{earlier[1]}")
+            else:
+                stats["test_from_check"] = files.get(own) == ready
                 return "done", f"passed on attempt {attempt}", files
         reason = next((l.strip() for l in problem.splitlines() if l.startswith("E ")), problem.splitlines()[0])
         stats["log"].append(f"attempt {attempt}: {problem.splitlines()[0]} {reason[:200]}")
@@ -483,7 +535,9 @@ def develop(task, model, stats):
         if stray:
             problem += f"\n(Ignored files you may not write: {', '.join(stray)})"
         failure = summarize(problem)
-        copied = [p for p, c in files.items() if before.get(p) and c.strip() == before[p].strip()]
+        failure += "".join(slips(p, before[p], c) for p, c in files.items()
+                           if before.get(p) and p.endswith(".py") and not p.startswith("tests/") and c != before[p])
+        copied = [p for p, c in files.items() if p in task["files"] and before.get(p) and c.strip() == before[p].strip()]
         if copied:  # small models often repeat a long file and forget the change: ask for the changed functions only
             partial |= {p for p in copied if re.match(r"(meeting_notes|evaluation)/.*\.py$", p)}
             failure += (f"\nYou returned {', '.join(copied)} without any change, so the behaviour is still missing. "
@@ -510,6 +564,8 @@ def commit(task, files, stats, model, run_url):
            + (f"Updated existing tests for the changed behaviour: {', '.join(updated)}\n" if updated else "")
            + (f"Original acceptance checks still pass: {', '.join(stats['original_checks'])}\n"
               if stats.get("original_checks") else "")
+           + (f"Checks of earlier tasks that share these files: {stats['rechecked']} still pass.\n"
+              if stats.get("rechecked") else "")
            + f"Tests: {stats.get('tests', 'not run')}\n\n"
            f"Task-ID: {task['id']}\nModel: {model} (Ollama, local CPU inference)\nAutomated-by: {run_url}\n")
     env = {**os.environ, "GIT_AUTHOR_NAME": ops.AUTHOR[0], "GIT_AUTHOR_EMAIL": ops.AUTHOR[1],
@@ -605,7 +661,9 @@ def main():
     TEST_OWNERS.update({t["test"]: t for b in every for t in b["tasks"] if t.get("test")})
     TASKS.update({t["id"]: t for b in every for t in b["tasks"]})
     run_url = os.environ.get("RUN_URL", "local run")
-    done = ops.done_ids("HEAD")
+    FINISHED.clear()
+    FINISHED.update(ops.done_ids("HEAD"))
+    done = FINISHED  # grows with every finished task
     count = len(ops.qualifying("HEAD", day, known))
     pending = [t for t in candidates(backlog, earlier) if t["id"] not in done and t["id"] not in skip]
     if a.tasks:  # benchmark mode: exactly these backlog tasks, in this order

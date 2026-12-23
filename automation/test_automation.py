@@ -149,13 +149,14 @@ WEAK = GOOD.replace("from meeting_notes.calc import double\n\ndef test_double():
 
 
 def test_develop_commits_only_after_red_green(repo, monkeypatch):
-    answers = iter([WEAK, GOOD])  # first answer's test cannot detect anything, so it is retried
+    script = GOOD.replace("def test_double():\n    assert", "assert")
+    answers = iter([script, WEAK, GOOD])  # the first has no test function, the second one's test cannot detect anything
     monkeypatch.setattr(agent, "chat", lambda model, prompt, attempt=1: (next(answers), {"eval_count": 10}))
     stats = {"model": "fake", "attempts": 0, "model_seconds": 0.0, "eval_seconds": 0.0,
              "prompt_tokens": 0, "output_tokens": 0, "log": []}
     status, detail, files = agent.develop(TASK, "fake", stats)
-    assert status == "done" and stats["attempts"] == 2, (detail, stats["log"])
-    assert "does not detect the missing behaviour" in stats["log"][0]
+    assert status == "done" and stats["attempts"] == 3, (detail, stats["log"])
+    assert "contains no test function" in stats["log"][0] and "does not detect the missing behaviour" in stats["log"][1]
     assert stats["red_green"].startswith("new test fails on the old code")
     sha = agent.commit(TASK, files, stats, "fake", "local run")
     body = subprocess.run(["git", "log", "-1", "--format=%an|%ce|%B", sha], cwd=repo, capture_output=True, text=True).stdout
@@ -197,6 +198,96 @@ def test_splice_keeps_the_rest_of_the_file():
         'def c():\n    return json\n\n\nif __name__ == "__main__":\n    a(1)\n')
     assert agent.splice("def a():\n    return 1\n", "def b():\n    return 2\n") == "def a():\n    return 1\n\n\ndef b():\n    return 2\n"
     assert agent.splice(old, old) == old and agent.splice(old, "def b(:\n") == "def b(:\n"
+
+
+def fake_model(monkeypatch, *answers):
+    prompts, left = [], iter(answers)
+    monkeypatch.setattr(agent, "chat", lambda model, prompt, attempt=1: (prompts.append(prompt), (next(left), {}))[1])
+    return prompts, {"model": "fake", "attempts": 0, "model_seconds": 0.0, "eval_seconds": 0.0, "prompt_tokens": 0, "output_tokens": 0, "log": []}
+
+
+def test_summarize_says_when_a_line_only_comes_too_late(repo):
+    (repo / "app.py").write_text("if go:\n    use(replace)\nreplace = checkbox()\n", encoding="utf-8")
+    problem = "x\nE   NameError: name 'replace' is not defined\nE   NameError: name 'other' is not defined"
+    first, second = agent.summarize(problem).splitlines()[-2:]
+    assert first.endswith("Move this line up, above the place that uses it: replace = checkbox()")
+    assert "`other` is used but never defined" in second
+
+
+def test_slips_names_lost_and_doubled_lines_with_their_place():
+    old = "# note\nimport os\nconfig = load()\n\nif button('Example'):\n    show(config)\nreplace = checkbox()\n\nif button('Go'):\n    go()\n"
+    new = "import os\nconfig = load()\n\nready = True\nif button('Go', ready):\n    go()\n"
+    assert agent.slips("app.py", old, new).endswith("at the same place:\n(after the line `config = load()`)\n"
+                                                    "if button('Example'):\n    show(config)\nreplace = checkbox()\nif button('Go'):")
+    assert agent.slips("app.py", old, old + "extra = 1\n") == ""
+    block = "".join(f"value_number_{i} = compute({i})\n" for i in range(5))
+    assert "contains a block twice" in agent.slips("app.py", block, block + block)
+    assert agent.slips("app.py", block, block + "value_number_1 = compute(1)\n") == ""
+
+
+def test_develop_keeps_files_a_retry_does_not_send_again_and_says_which_lines_were_lost(repo, monkeypatch):
+    make_commit(repo, "meeting_notes/calc.py", "LIMIT_FOR_ALL = 10\n\n\ndef double(x):\n    return x\n", "old", author=("O", "o@x"), committer=("O", "o@x"))
+    wrong = GOOD.replace("return 2 * x", "return 3 * x")
+    whole = GOOD.split("FILE: tests/")[0].replace("def double", "LIMIT_FOR_ALL = 10\n\n\ndef double")
+    prompts, stats = fake_model(monkeypatch, wrong, whole)  # the second answer has no test file
+    status, detail, files = agent.develop(TASK, "fake", stats)
+    assert status == "done" and stats["attempts"] == 2, stats["log"]
+    assert "(at the top)\nLIMIT_FOR_ALL = 10" in prompts[1] and "A file you do not send again stays" in prompts[1]
+    assert "LIMIT_FOR_ALL" in files["meeting_notes/calc.py"] and "assert double(3) == 6" in files["tests/test_calc.py"]
+
+
+def test_develop_replaces_a_wrong_own_test_even_while_an_older_test_fails_too(repo, monkeypatch):
+    make_commit(repo, "meeting_notes/calc.py", "def double(x):\n    return x\n", "old", author=("O", "o@x"), committer=("O", "o@x"))
+    make_commit(repo, "tests/test_calc_old.py", "from meeting_notes.calc import double\n\ndef test_old():\n    assert double(1) == 1\n",
+                "old test", author=("O", "o@x"), committer=("O", "o@x"))
+    contradicting = GOOD.replace("assert double(3) == 6", "assert double(3) == 7")
+    updated = "FILE: tests/test_calc_old.py\n```python\nfrom meeting_notes.calc import double\n\ndef test_old():\n    assert double(1) == 2\n```\n"
+    prompts, stats = fake_model(monkeypatch, contradicting, contradicting, updated)
+    status, detail, files = agent.develop(TASK, "fake", stats)
+    assert status == "done" and stats["attempts"] == 3 and stats["test_from_check"], (detail, stats["log"])
+    assert "double(3) == 7" not in prompts[2].split("## Your previous attempt failed")[1]  # only the older test is left to fix
+    assert files["tests/test_calc.py"].startswith("def test_r_99():") and stats["updated_tests"] == ["tests/test_calc_old.py"]
+
+
+LIMIT = GOOD.replace("def double", "LIMIT = 10\n\n\ndef double", 1)  # keeps the older LIMIT, which GOOD loses
+
+
+def test_develop_reruns_the_checks_of_finished_tasks_that_share_a_changed_file(repo, monkeypatch):
+    make_commit(repo, "meeting_notes/calc.py", "LIMIT = 10\n\n\ndef double(x):\n    return x\n", "old", author=("O", "o@x"), committer=("O", "o@x"))
+    for i, path, check in (("R-94", "meeting_notes/calc.py", "from meeting_notes.calc import LIMIT\nassert LIMIT == 10\n"),
+                           ("R-95", "meeting_notes/calc.py", "assert False, 'failed long ago'\n"), ("R-96", "app.py", "assert False\n")):
+        monkeypatch.setitem(agent.TASKS, i, {"id": i, "title": f"Older {i}", "behaviour": "Keep it.", "files": [path], "check": check})
+    monkeypatch.setattr(agent, "FINISHED", {"R-94", "R-95", "R-96"})
+    prompts, stats = fake_model(monkeypatch, GOOD, LIMIT)  # no test notices the lost LIMIT, only the check of R-94 does
+    status, detail, files = agent.develop(TASK, "fake", stats)
+    assert status == "done" and stats["attempts"] == 2, (detail, stats["log"])
+    assert "breaks the original requirement of task R-94 (Older R-94): Keep it." in prompts[1]
+    assert stats["rechecked"] == 1  # R-95 failed before this change, so it is not blamed; R-96 shares no file
+    sha = agent.commit(TASK, files, stats, "fake", "local run")
+    msg = subprocess.run(["git", "log", "-1", "--format=%B", sha], cwd=repo, capture_output=True, text=True).stdout
+    assert "Checks of earlier tasks that share these files: 1 still pass." in msg
+
+
+def test_develop_does_not_treat_an_unchanged_old_test_as_an_edit(repo, monkeypatch):
+    old_test = "from meeting_notes.calc import LIMIT\n\ndef test_limit():\n    assert LIMIT == 10\n"
+    make_commit(repo, "meeting_notes/calc.py", "LIMIT = 10\n\n\ndef double(x):\n    return x\n", "old", author=("O", "o@x"), committer=("O", "o@x"))
+    make_commit(repo, "tests/test_limit.py", old_test, "old test", author=("O", "o@x"), committer=("O", "o@x"))
+    monkeypatch.setitem(agent.TEST_OWNERS, "tests/test_limit.py", {"id": "R-95", "title": "Limit", "check": "assert False, 'failed long ago'\n"})
+    same = f"FILE: tests/test_limit.py\n```python\n{old_test}```\n"
+    prompts, stats = fake_model(monkeypatch, GOOD, GOOD + same, LIMIT + same)
+    status, detail, files = agent.develop(TASK, "fake", stats)
+    assert status == "done" and stats["attempts"] == 3 and stats["updated_tests"] == [], (detail, stats["log"])
+    assert "you may now write them" in prompts[1] and "without any change" not in prompts[2]
+
+
+def test_develop_offers_no_old_test_when_the_new_code_uses_an_unknown_name(repo, monkeypatch):
+    make_commit(repo, "meeting_notes/calc.py", "def double(x):\n    return x\n", "old", author=("O", "o@x"), committer=("O", "o@x"))
+    make_commit(repo, "tests/test_zero.py", "from meeting_notes.calc import double\n\ndef test_zero():\n    assert double(0) == 0\n",
+                "old test", author=("O", "o@x"), committer=("O", "o@x"))
+    prompts, stats = fake_model(monkeypatch, GOOD.replace("return 2 * x", "return 2 * x if x else missing"), GOOD)
+    status, detail, files = agent.develop(TASK, "fake", stats)
+    assert status == "done" and stats["attempts"] == 2, (detail, stats["log"])
+    assert "name 'missing' is not defined" in prompts[1] and "tests/test_zero.py" not in prompts[1].split("Files you may write:")[1]
 
 
 def test_develop_asks_for_the_changed_functions_after_an_unchanged_copy(repo, monkeypatch):
@@ -339,6 +430,8 @@ def test_summarize_surfaces_streamlit_app_errors():
     assert "Move the imports and data it uses inside that function" in agent.summarize(closure)
     case = "x\nE           AssertionError: at most 5 sentences\nE           assert 'at most 5 sentences' in \"At most 5 sentences.\""
     assert "exact text 'at most 5 sentences' must appear, with the same letter case" in agent.summarize(case)
+    case = "x\nE       AssertionError: assert ('confirmed' in 'Confirmed choices.')"
+    assert "exact text 'confirmed' must appear" in agent.summarize(case)
     warn = 'x\n  tests/t.py:13: SyntaxWarning: "\\u" is an invalid escape sequence.\nE   assert 1 == 2'
     assert "SyntaxWarning" in agent.summarize(warn)
     missing = ('x\n>       [b for b in at.button if b.label == "Use this sample"][0].click().run()\n'

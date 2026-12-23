@@ -44,7 +44,7 @@ title = "Add a documentation index"
 complexity = "S"
 objective = "With several guides, one page linking them all in a sensible order is the natural starting point."
 behaviour = "docs/index.md links every other .md file in docs/ with a one-line description each."
-hint = "List the files in docs/ and write '- [Title](file.md): description' lines."
+hint = "Take the files in docs/ from the list of project files above and write '- [Title](file.md): description' lines."
 files = ["docs/index.md", "tests/test_docs_index.py"]
 test = "tests/test_docs_index.py"
 check = '''
@@ -99,7 +99,7 @@ title = "Expose a small Python API"
 complexity = "S"
 objective = "Some people want the extraction from a script without the web page. Importing the main pieces from the package root makes that easy."
 behaviour = "meeting_notes/__init__.py exports generate_notes, MeetingNotes, OllamaClient, notes_to_markdown and action_items_to_csv in __all__, keeping __version__."
-hint = "from .pipeline import generate_notes etc.; __all__ = [...]. Keep __version__ = '1.0.0'."
+hint = "from .pipeline import generate_notes etc.; __all__ = [...]. Keep __version__ = '1.0.0' as the first line, above the imports."
 files = ["meeting_notes/__init__.py", "tests/test_public_api.py"]
 test = "tests/test_public_api.py"
 needs = ["T0214-01", "T0124-03", "T0204-01", "T0205-01"]
