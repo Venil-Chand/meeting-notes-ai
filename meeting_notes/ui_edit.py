@@ -69,15 +69,6 @@ def render_editor(notes: MeetingNotes) -> None:
         st.session_state['notes'] = add_action_item(st.session_state['notes'])
         st.rerun()
 
-    for i, item in enumerate(notes.open_questions):
-        t = st.text_area(f'Question {i + 1}', item.text)
-        q = st.text_area(f'Quote {i + 1}', item.quote)
-        if t != item.text or q != item.quote:
-            notes = notes.model_copy(deep=True)
-            notes.open_questions[i] = item.model_copy(update={'text': t, 'quote': q})
-            st.session_state['edited'] = True
-            st.session_state['notes'] = notes
-
     decisions_text = st.text_area('Decisions (one per line)', items_to_lines(notes.decisions))
     if decisions_text != items_to_lines(notes.decisions):
         new_decisions = lines_to_decisions(decisions_text, notes.decisions)
@@ -93,15 +84,6 @@ def render_editor(notes: MeetingNotes) -> None:
         notes.open_questions = new_questions
         st.session_state['edited'] = True
         st.session_state['notes'] = notes
-
-    for i, item in enumerate(notes.not_decided):
-        t = st.text_area(f'Not Decided {i + 1}', item.text)
-        q = st.text_area(f'Quote {i + 1}', item.quote)
-        if t != item.text or q != item.quote:
-            notes = notes.model_copy(deep=True)
-            notes.not_decided[i] = item.model_copy(update={'text': t, 'quote': q})
-            st.session_state['edited'] = True
-            st.session_state['notes'] = notes
 
     if st.button('Reset to generated notes'):
         if st.session_state.get('generated_notes'):
