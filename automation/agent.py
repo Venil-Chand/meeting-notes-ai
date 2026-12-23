@@ -57,6 +57,8 @@ Rules:
   never put two backslashes before a "u" escape, which turns it into plain text.
 - Tests never change module-level data such as dicts or lists in the code under test; build their own
   copies or use monkeypatch, so one test cannot break another.
+- Later tasks add more samples, fields, buttons and columns. Test that your part is there, never how many
+  there are in total or that there is nothing else.
 - Be brief: at most 3 focused test functions per test file, no explanations outside the FILE blocks,
   and comments only where the code cannot speak for itself. Shorter answers finish faster on a CPU.
 - App tests use streamlit.testing.v1.AppTest.from_file with the absolute path of app.py and set the
@@ -742,6 +744,9 @@ def develop(task, model, stats):
             files[p], note = merge(p, bases[p], files[p])
             notes += note
         problem, newly_writable = None, []
+        for p in [p for p in files if p.startswith("tests/") and p in previous]:
+            if syntax_error({p: files[p]}) and not syntax_error({p: previous[p]}):
+                del files[p]  # a slip while repeating a test must not spoil the whole answer: its last version stays
         if files:  # a retry often sends only the corrected file; the others stay as the model last wrote them
             files = {**previous, **files}
         if not files:

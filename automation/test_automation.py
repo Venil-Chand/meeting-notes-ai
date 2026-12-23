@@ -261,6 +261,14 @@ def test_slips_names_lost_and_doubled_lines_with_their_place():
     assert agent.slips("app.py", block, block + "value_number_1 = compute(1)\n") == ""
 
 
+def test_develop_keeps_the_last_version_of_a_test_that_is_repeated_with_a_slip(repo, monkeypatch):
+    wrong = GOOD.replace("return 2 * x", "return 3 * x")
+    prompts, stats = fake_model(monkeypatch, wrong, GOOD.replace("assert double(3) == 6", "assert all(n for n) and double(3) == 6"))
+    status, detail, files = agent.develop(TASK, "fake", stats)
+    assert status == "done" and stats["attempts"] == 2, stats["log"]
+    assert "return 2 * x" in files["meeting_notes/calc.py"] and "all(" not in files["tests/test_calc.py"]
+
+
 def test_develop_keeps_files_a_retry_does_not_send_again_and_says_which_lines_were_lost(repo, monkeypatch):
     make_commit(repo, "meeting_notes/calc.py", "LIMIT_FOR_ALL = 10\n\n\ndef double(x):\n    return x\n", "old", author=("O", "o@x"), committer=("O", "o@x"))
     wrong = GOOD.replace("return 2 * x", "return 3 * x")
