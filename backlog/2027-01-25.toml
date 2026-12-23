@@ -73,8 +73,8 @@ id = "T0125-05"
 title = "Catch summaries that sound more certain than the meeting"
 complexity = "M"
 objective = "The pricing example must not turn 'maybe we should redesign' into 'the team decided to redesign'."
-behaviour = "overstated(summary, transcript) in meeting_notes/summary_checks.py returns summary sentences that contain a certainty word (decided, agreed, will, confirmed), no hedge word, and share a key word (5+ letters, not a hedge word) with a hedged sentence of the transcript."
-hint = "key(s) = {w for w in re.findall(r'[a-z]+', s.lower()) if len(w) >= 5 and w not in ('maybe', 'might', 'should', 'could', 'perhaps', 'possibly')}. Use hedged_sentences(transcript) and split_sentences(summary)."
+behaviour = "overstated(summary, transcript) in meeting_notes/summary_checks.py returns summary sentences that contain a certainty word as a whole word (decided, agreed, will, confirmed; 'undecided' is none), no hedge word, and share a key word (5+ letters, not a hedge word) with a hedged sentence of the transcript."
+hint = "key(s) = {w for w in re.findall(r'[a-z]+', s.lower()) if len(w) >= 5 and w not in ('maybe', 'might', 'should', 'could', 'perhaps', 'possibly')}. Compare whole words: words = set(re.findall(r\"[a-z']+\", s.lower())) and then words & {'decided', 'agreed', 'will', 'confirmed'}. Use hedged_sentences(transcript) and split_sentences(summary)."
 files = ["meeting_notes/summary_checks.py", "tests/test_summary_overstated.py"]
 test = "tests/test_summary_overstated.py"
 needs = ["T0125-04"]
@@ -84,6 +84,7 @@ t = 'Alex: "Maybe we should redesign the website."\nPriya: "I\'ll check the pric
 assert overstated("The team decided to redesign the website.", t) == ["The team decided to redesign the website."]
 assert overstated("Alex suggested a website redesign; no decision yet.", t) == []
 assert overstated("Priya will check the pricing page by Friday.", t) == []
+assert overstated("The team is still undecided about the website redesign.", t) == [], "undecided is not the word decided"
 '''
 
 [[tasks]]

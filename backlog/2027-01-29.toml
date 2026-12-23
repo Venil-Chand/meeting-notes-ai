@@ -75,8 +75,8 @@ id = "T0129-05"
 title = "Follow deadlines that were changed in the next turn"
 complexity = "M"
 objective = "Plans change mid-meeting: 'Can we make it Monday instead?' straight after the deadline was said means the deadline is now Monday."
-behaviour = "revised_deadline(deadline, transcript) in meeting_notes/deadlines.py returns the new deadline from a 'make it', 'move it to', 'push it to' or 'change it to' phrase in the turn right after the last turn that mentions the deadline (stopping at 'instead', 'please' or punctuation); otherwise the deadline unchanged."
-hint = "turns = split_turns(transcript); i = last index whose text contains deadline (case-insensitive); if i + 1 < len(turns): m = re.search(r'(?:make it|move it to|push it to|change it to)\\s+(.+?)(?:\\s+instead|\\s+please|[,.?!]|$)', turns[i + 1][1], re.I)."
+behaviour = "revised_deadline(deadline, transcript) in meeting_notes/deadlines.py returns the new deadline from a 'make it', 'move it to', 'push it to' or 'change it to' phrase in the turn right after the last turn that mentions the deadline (stopping at 'instead', 'please' or punctuation); otherwise the deadline unchanged. The new text only counts when it looks like a time (a digit, a weekday, a month or a word such as tomorrow, week or noon); 'make it short' changes nothing."
+hint = "turns = split_turns(transcript); i = last index whose text contains deadline (case-insensitive); if i + 1 < len(turns): m = re.search(r'(?:make it|move it to|push it to|change it to)\\s+(.+?)(?:\\s+instead|\\s+please|[,.?!]|$)', turns[i + 1][1], re.I). Return m.group(1) only when re.search(r'\\d|\\b(today|tonight|tomorrow|noon|morning|afternoon|evening|week|weekend|month|quarter|year|(mon|tues|wednes|thurs|fri|satur|sun)day|january|february|march|april|may|june|july|august|september|october|november|december)\\b', m.group(1), re.I) finds something; otherwise return deadline."
 files = ["meeting_notes/deadlines.py", "tests/test_deadlines_revised.py"]
 test = "tests/test_deadlines_revised.py"
 context = ["meeting_notes/speakers.py"]
@@ -90,6 +90,7 @@ assert revised_deadline("Monday", "Sam: Report by Monday.\nAlex: Let's push it t
 t3 = "Priya: Pricing by Friday.\nSam: Slides by Monday.\nAlex: Can we make it Tuesday instead?"
 assert revised_deadline("Friday", t3) == "Friday" and revised_deadline("Monday", t3) == "Tuesday"
 assert revised_deadline("Not specified", t3) == "Not specified"
+assert revised_deadline("Friday", "Priya: I'll send it by Friday.\nAlex: Great, make it short please.") == "Friday", "short is no time"
 '''
 
 [[tasks]]

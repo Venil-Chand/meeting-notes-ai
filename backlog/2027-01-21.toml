@@ -184,6 +184,64 @@ assert any(s.value.startswith("Transcript ready: ") for s in at.success)
 '''
 
 [[tasks]]
+id = "T0121-09"
+title = "Keep sentences with a colon in the turn of their speaker"
+complexity = "S"
+objective = "A sentence such as 'The first is simple: we ship.' contains a colon but is no speaker label. Reading it as a new speaker would give tasks to the wrong person."
+behaviour = "split_turns in meeting_notes/speakers.py starts a new turn only when the words before the first colon look like a name: they contain a letter and are one word, or two to four words that all start with a capital letter or a digit (small words such as van, de and von are allowed, words in brackets are ignored). Any other line with a colon is joined to the previous turn like a line without a colon."
+hint = "Add the function looks_like_name(label): words = re.sub(r'\\(.*?\\)', '', label).split(); small = ('van', 'von', 'der', 'den', 'de', 'da', 'la', 'bin', 'al'); the result is True when any(c.isalpha() for c in label) and 0 < len(words) <= 4 and (len(words) == 1 or all(w[0].isupper() or w[0].isdigit() or w in small for w in words)). In split_turns a line starts a new turn only when it has a colon and looks_like_name(the part before the first colon) is True. Every other line that is not empty is joined to the previous turn with one space; without a previous turn it is left out. Import re at the top."
+files = ["meeting_notes/speakers.py", "tests/test_speakers_labels.py"]
+test = "tests/test_speakers_labels.py"
+needs = ["T0121-04"]
+check = '''
+from meeting_notes.speakers import split_turns
+t = "Alex: We have two points.\nThe first is simple: we ship on Monday.\nPriya: OK.\nMy question: who tells the customers?\nMaria van Dam: I'll tell them.\nSpeaker 2: Thanks."
+turns = split_turns(t)
+assert [s for s, _ in turns] == ["Alex", "Priya", "Maria van Dam", "Speaker 2"], turns
+assert turns[0][1] == "We have two points. The first is simple: we ship on Monday.", turns[0]
+assert turns[1][1] == "OK. My question: who tells the customers?", turns[1]
+assert split_turns("alex: hi\nPriya (Finance team): yes")[1][1] == "yes" and len(split_turns("alex: hi\nPriya (Finance team): yes")) == 2
+'''
+
+[[tasks]]
+id = "T0121-10"
+title = "Ignore times next to speaker names"
+complexity = "S"
+objective = "Meeting tools often export lines such as '[10:02] Alex: Hi' or 'Alex (10:02): Hi'. The time must never become the speaker or part of the name."
+behaviour = "split_turns in meeting_notes/speakers.py ignores a time directly before or behind the speaker name, with or without brackets, seconds and AM/PM: '[10:02] Alex: Hi', '00:01:23 Alex: Hi', 'Alex (10:02): Hi' and 'Alex 10:02 AM: Hi' all give ('Alex', 'Hi'). Times inside the words stay."
+hint = "Above the functions: TIME = r'[\\[(]?\\d{1,2}:\\d{2}(?::\\d{2})?(?: ?[AaPp][Mm])?[\\])]?'. Two new steps for every line of split_turns, before the existing rules. Step 1: rest = re.sub(rf'^{TIME}[\\s-]*', '', line.strip()); when ':' in rest and looks_like_name(rest.split(':')[0]) is True, use rest as the line, otherwise keep the line. Step 2: m = re.match(rf'([^:]+?)\\s+{TIME}\\s*:\\s*(.*)$', line.strip()); when m is found and looks_like_name(m[1]) is True, start a new turn with the speaker m[1] and the text m[2] and continue with the next line; treat the speaker like the other speakers. Keep the existing rules below."
+files = ["meeting_notes/speakers.py", "tests/test_speakers_times.py"]
+test = "tests/test_speakers_times.py"
+needs = ["T0121-09"]
+check = '''
+from meeting_notes.speakers import split_turns
+for line in ("[10:02] Alex: Hi", "00:01:23 Alex: Hi", "10:02 AM - Alex: Hi", "Alex (10:02): Hi", "Alex 10:02 AM: Hi", "Alex [00:01:23]: Hi", "Alex: Hi"):
+    assert split_turns(line) == [("Alex", "Hi")], (line, split_turns(line))
+assert split_turns("Note: 10:30 start") == [("Note", "10:30 start")]
+t = "[09:00] Alex: We meet at 10:30 and\n10:45 is the break: be quick.\n[09:01] Priya: OK."
+assert split_turns(t) == [("Alex", "We meet at 10:30 and 10:45 is the break: be quick."), ("Priya", "OK.")], split_turns(t)
+'''
+
+[[tasks]]
+id = "T0121-11"
+title = "Read exports with the name on its own line"
+complexity = "S"
+objective = "Some meeting tools write the name and the time on one line and the words below it, and subtitle files add numbers and time ranges. All of these should give the same clean turns."
+behaviour = "split_turns in meeting_notes/speakers.py starts a new turn for a line that holds only a speaker name and a time, such as 'Alex 10:02'; the words follow on the next lines. A line that only holds a number or that contains '-->' is left out."
+hint = "Two new steps for every line of split_turns, before the existing rules. Step 1: when '-->' in line or line.strip().isdigit(): continue. Step 2: m = re.match(rf'([^:]+?)\\s+{TIME}$', line.strip()); when m is found and looks_like_name(m[1]) is True, start a new turn with the speaker m[1] and the empty text '' and continue; treat the speaker like the other speakers. Where a line is joined to the previous turn, strip the result, because the text of that turn can still be empty: (old text + ' ' + line.strip()).strip(). Keep the existing rules."
+files = ["meeting_notes/speakers.py", "tests/test_speakers_exports.py"]
+test = "tests/test_speakers_exports.py"
+needs = ["T0121-10"]
+check = '''
+from meeting_notes.speakers import split_turns
+t = "Alex 10:02\nMaybe we should redesign the website.\n\nPriya Shah (10:03 AM)\nI'll check the pricing page\nby Friday."
+assert split_turns(t) == [("Alex", "Maybe we should redesign the website."), ("Priya Shah", "I'll check the pricing page by Friday.")], split_turns(t)
+s = "WEBVTT\n\n1\n00:00:01.000 --> 00:00:04.000\nAlex: Hi all.\n\n2\n00:00:05.000 --> 00:00:07.000\nPriya: Hello."
+assert split_turns(s) == [("Alex", "Hi all."), ("Priya", "Hello.")], split_turns(s)
+assert split_turns("Alex: The workshop starts at\n10:30\nPriya: OK.")[0][0] == "Alex" and len(split_turns("Alex: The workshop starts at\n10:30\nPriya: OK.")) == 2
+'''
+
+[[tasks]]
 id = "T0121-R1"
 reserve = true
 title = "Limit transcripts to 200,000 characters"

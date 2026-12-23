@@ -23,15 +23,16 @@ id = "T0126-02"
 title = "Recognise deferred decisions"
 complexity = "S"
 objective = "'Let's decide about the redesign after that' postpones a choice. A deferral must never be listed as a decision."
-behaviour = "is_deferral(text) in meeting_notes/decisions.py is True for 'decide' or 'decision' followed later by after/later/next, and for revisit, park it, come back to, or next week/next meeting."
-hint = "low = text.lower(); return bool(re.search(r'decid\\w*|decision', low) and re.search(r'\\b(after|later|next)\\b', low)) or any(c in low for c in ('revisit', 'park it', 'come back to', 'next week', 'next meeting'))."
+behaviour = "is_deferral(text) in meeting_notes/decisions.py is True when the text says that something is not decided yet: revisit, park it, come back to, undecided, disagree or disagreed, or when decide, decided, decision, discuss, talk, look at, pick or continue is followed later by after, later or next. A date alone, such as next week, is no deferral."
+hint = "low = text.lower(). Return True when one of two searches finds something, both with whole words: r'\\b(revisit|park it|come back to|undecided|disagree|disagreed)\\b' and r'\\b(decide|decided|decision|discuss|talk|look at|pick|continue)\\b.*\\b(after|later|next)\\b'."
 files = ["meeting_notes/decisions.py", "tests/test_decisions_deferral.py"]
 test = "tests/test_decisions_deferral.py"
 check = '''
 from meeting_notes.decisions import is_deferral
-for t in ("Let's decide about the redesign after that.", "We'll revisit pricing next week.", "Let's park it for now."):
+for t in ("Let's decide about the redesign after that.", "We'll revisit pricing next week.", "Let's park it for now.", "We're still undecided about the venue.",
+          "We disagreed about the logo.", "Let's talk about the venue next week.", "We can pick a date later."):
     assert is_deferral(t), t
-for t in ("We agreed to launch on Tuesday.", "Maybe we should redesign the website."):
+for t in ("We agreed to launch on Tuesday.", "Maybe we should redesign the website.", "OK, we launch next week then.", "The new prices start next month."):
     assert not is_deferral(t), t
 '''
 
@@ -40,15 +41,15 @@ id = "T0126-03"
 title = "Recognise rejected proposals"
 complexity = "S"
 objective = "'We decided against the redesign' is settled, but it is not a decision to do something. Rejections are kept apart from decisions."
-behaviour = "is_rejection(text) in meeting_notes/decisions.py is True for decided against, let's not, we won't, we will not, rejected, ruled out or no to."
-hint = "Lower-case the text and look for the listed phrases with any()."
+behaviour = "is_rejection(text) in meeting_notes/decisions.py is True for decided against, let's not, we won't, we will not, rejected, ruled out or no to, compared as whole words."
+hint = "Search the lower-cased text with one regular expression of whole words: r\"\\b(decided against|let's not|we won't|we will not|rejected|ruled out|no to)\\b\". Return True or False."
 files = ["meeting_notes/decisions.py", "tests/test_decisions_rejection.py"]
 test = "tests/test_decisions_rejection.py"
 check = '''
 from meeting_notes.decisions import is_rejection
-for t in ("We decided against the redesign.", "Let's not change the logo.", "We won't ship on Friday.", "The vendor was ruled out."):
+for t in ("We decided against the redesign.", "Let's not change the logo.", "We won't ship on Friday.", "The vendor was ruled out.", "It's a no to the new logo."):
     assert is_rejection(t), t
-for t in ("We agreed to launch on Tuesday.", "Maybe later."):
+for t in ("We agreed to launch on Tuesday.", "Maybe later.", "We agreed to hire a designer because we have no tools."):
     assert not is_rejection(t), t
 '''
 
@@ -57,8 +58,8 @@ id = "T0126-04"
 title = "Recognise confirmed decisions"
 complexity = "S"
 objective = "Only explicit confirmations count: agreed, decided, let's go with, approved, a final call, signed off."
-behaviour = "is_confirmed_decision(text) in meeting_notes/decisions.py is True for agreed, decided (but not 'decided against'), let's go with, decision:, approved, final call or signed off."
-hint = "low = text.lower(); if 'decided against' in low: return False; return any(c in low for c in ('agreed', 'decided', \"let's go with\", 'decision:', 'approved', 'final call', 'signed off'))."
+behaviour = "is_confirmed_decision(text) in meeting_notes/decisions.py is True for agreed, decided (but not 'decided against'), let's go with, decision:, approved, final call or signed off, compared as whole words: undecided, disagreed and disapproved do not count."
+hint = "low = text.lower(); if 'decided against' in low: return False; return bool(re.search(r\"\\b(agreed|decided|let's go with|approved|final call|signed off)\\b|\\bdecision:\", low))."
 files = ["meeting_notes/decisions.py", "tests/test_decisions_confirmed.py"]
 test = "tests/test_decisions_confirmed.py"
 check = '''
@@ -66,7 +67,8 @@ from meeting_notes.decisions import is_confirmed_decision
 for t in ("We agreed to launch on Tuesday.", "Decision: we keep the current price.", "Let's go with the blue logo.",
           "Approved: the new budget.", "Final call: we ship on Monday.", "We signed off on the plan."):
     assert is_confirmed_decision(t), t
-for t in ("We decided against the redesign.", "Maybe we should redesign the website.", "I'll check the pricing page by Friday."):
+for t in ("We decided against the redesign.", "Maybe we should redesign the website.", "I'll check the pricing page by Friday.",
+          "We're still undecided about the venue.", "We disagreed about the logo.", "The plan was disapproved."):
     assert not is_confirmed_decision(t), t
 '''
 

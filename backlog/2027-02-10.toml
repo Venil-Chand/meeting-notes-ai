@@ -61,7 +61,7 @@ title = "Move deadlines out of task text on every generation"
 complexity = "S"
 objective = "The fix only helps if the pipeline applies it to items whose deadline is missing."
 behaviour = "clean_notes takes a deadline at the end of the task text out of the text: it becomes the deadline when that is 'Not specified', and is only removed from the text when the item already has the same deadline."
-hint = "The place is the function clean_notes; generate_notes ends with similar lines, but it is the wrong place. Directly before the return notes of clean_notes, after its last step (such as add_missing_commitments), add: for item in notes.action_items: task, found = split_deadline(item.task); if found and (item.deadline == 'Not specified' or item.deadline.lower() == found.lower()): item.task = task; item.deadline = found if item.deadline == 'Not specified' else item.deadline. Import split_deadline from meeting_notes.deadlines at the top. Keep every other step in its order. An older pipeline test may still expect a task text such as 'Check the pricing page by Friday'; change that expectation to the text without the deadline."
+hint = "The place is the function clean_notes; generate_notes ends with similar lines, but it is the wrong place. Directly before the return notes of clean_notes, after its last step (such as add_missing_commitments), add: for item in notes.action_items: task, found = split_deadline(item.task); if found and (item.deadline == 'Not specified' or item.deadline.lower() == found.lower()): item.task = task; item.deadline = found if item.deadline == 'Not specified' else item.deadline. Import split_deadline from meeting_notes.deadlines at the top. Keep every other step in its order. When an older test then fails because it still expects a time at the end of a task text, such as 'Check the pricing page by Friday', change only the expected text in that test to the text without the time."
 files = ["meeting_notes/pipeline.py", "tests/test_pipeline_split_deadline.py"]
 test = "tests/test_pipeline_split_deadline.py"
 context = ["meeting_notes/deadlines.py"]
@@ -85,7 +85,7 @@ title = "Remove the owner's name from the task text"
 complexity = "S"
 objective = "'Priya to check the pricing page' repeats the owner, who has a column of their own."
 behaviour = "clean_task_text(task, owner) in meeting_notes/owners.py removes a leading '<owner> to', '<owner> will' or '<owner>:' (case-insensitive) and capitalises the first letter."
-hint = "re.sub(rf'^{re.escape(owner)}\\s*(?:to|will|:)\\s*', '', task, flags=re.I); then text[:1].upper() + text[1:]."
+hint = "re.sub(rf'^{re.escape(owner)}(?:\\s+(?:to|will)\\s+|\\s*:\\s*)', '', task, flags=re.IGNORECASE); the spaces around to and will are needed, so the task 'Sam Tomlinson will call the bank' of the owner Sam stays as it is. Then text[:1].upper() + text[1:]."
 files = ["meeting_notes/owners.py", "tests/test_owners_task_text.py"]
 test = "tests/test_owners_task_text.py"
 check = '''
@@ -93,6 +93,7 @@ from meeting_notes.owners import clean_task_text
 assert clean_task_text("Priya to check the pricing page", "Priya") == "Check the pricing page"
 assert clean_task_text("priya will send slides", "Priya") == "Send slides"
 assert clean_task_text("Sam: book the room", "Sam") == "Book the room" and clean_task_text("Check with Priya", "Priya") == "Check with Priya"
+assert clean_task_text("Sam Tomlinson will call the bank", "Sam") == "Sam Tomlinson will call the bank"
 '''
 
 [[tasks]]
@@ -199,7 +200,7 @@ title = "Find a promise in the second half of a sentence"
 complexity = "S"
 objective = "'I won't be here next time, but I'll send my notes to Ruth' is a promise, but only sentences that start with I'll were recognised."
 behaviour = "find_commitments in meeting_notes/commitments.py also finds a promise that starts after a comma and but, and or so. A sentence with two promises gives two items. The quote stays the complete sentence, and all existing rules (questions, words such as think, be and see) apply to every part."
-hint = "In find_commitments, after the sentence has been stripped and is not empty: clauses = re.split(r\",\\s+(?:but|and|so)\\s+(?=(?:I'll|I will|I'm going to|I can take)\\b)\", sentence, flags=re.IGNORECASE). Put the existing code that starts with m = re.match(...) into a loop for clause in clauses and match against clause instead of sentence. Keep sentence for the question test and for the quote. Keep everything else in the file."
+hint = "Change only the loop over the sentences in find_commitments; no other line has to move. Before that loop build pairs = [(s.strip(), clause) for s in sentences for clause in re.split(r\",\\s+(?:but|and|so)\\s+(?=(?:I'll|I will|I'm going to|I can take)\\b)\", s.strip(), flags=re.IGNORECASE)]. Change the loop line for sentence in sentences: to for sentence, clause in pairs: and in the call of re.match in that loop write clause instead of sentence. sentence stays the complete sentence for the question test and for the quote. Keep everything else in the file."
 files = ["meeting_notes/commitments.py", "tests/test_commitments_second_half.py"]
 test = "tests/test_commitments_second_half.py"
 needs = ["T0127-01"]

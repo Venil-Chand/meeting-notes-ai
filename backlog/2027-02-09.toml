@@ -49,27 +49,27 @@ title = "Add evaluation cases about decisions"
 complexity = "S"
 objective = "Telling decisions from suggestions and rejections is the hardest judgement. Two fictional meetings measure it."
 behaviour = "evaluation/cases/launch.json and evaluation/cases/office.json, each with at least one confirmed decision (keywords from the transcript) and a suggestion or rejection that is not a decision. The expected answers are true for the transcript."
-hint = "Each case file is one valid JSON object with exactly these keys in this order, the transcript last, for example: {\"name\": \"demo\", \"decisions\": [[\"agreed\", \"blue\", \"logo\"]], \"action_items\": [{\"task_keywords\": [\"print\", \"posters\"], \"owner\": \"Mia\", \"deadline\": \"Monday\"}], \"open_questions\": [[\"budget\"]], \"transcript\": \"Tom: We agreed on the blue logo.\\nMia: I'll print the posters by Monday.\\nTom: Maybe we could add a video.\\nMia: Who approves the budget?\"}. name is the file name without .json. The transcript is one JSON string: write \\n between the lines, never a real line break. No comments and no trailing commas. The expected answers must be true for the transcript: every expected task is one line of its owner that says I'll or I will and contains all its task_keywords; every expected decision is one line that says We agreed or We decided and contains all its keywords; every expected open question is one line with a question mark that nobody answers. Ideas with Maybe or What if are never a task or a decision. Write [] when there are none. Use no double quotes inside the transcript and invent other meetings than the example. Two short meetings of 6 to 8 lines. Each has one line with a confirmed decision and one line with an idea that is not a decision (Maybe ..., What if ... or Let's not ...)."
+hint = "Each case file is one valid JSON object with exactly these keys in this order: {\"name\": \"<file name without .json>\", \"transcript\": \"<Name>: <words>\\n<Name>: <words>\", \"decisions\": [[\"<word>\", \"<word>\"]], \"action_items\": [{\"task_keywords\": [\"<word>\", \"<word>\"], \"owner\": \"<Name>\", \"deadline\": \"<words>\"}], \"open_questions\": [[\"<word>\", \"<word>\"]]}. The transcript is one JSON string: write \\n between the lines, never a real line break, and no double quotes inside. No comments, no trailing commas and no null. Invent small everyday work meetings and first names. First write the transcript along the plan below, then copy the expected words from its lines: all words of one entry must stand in the line it comes from. Plan of launch.json, 6 lines: 1. A opens the meeting. 2. B says: We agreed ... (the decision). 3. C says: I'll ... by <a day>. 4. A says: Maybe we should ... (only an idea). 5. B says a short remark about the idea without a question mark. 6. A closes the meeting. decisions holds one list with two words of line 2, action_items one object for line 3, open_questions is []. office.json has the same plan with another meeting: line 2 says We decided ..., line 4 says Let's not ...."
 files = ["evaluation/cases/launch.json", "evaluation/cases/office.json", "tests/test_eval_cases_decisions.py"]
 test = "tests/test_eval_cases_decisions.py"
 needs = ["T0209-01"]
 check = '''
 from evaluation.cases import load_cases
 cases = {x.name: x for x in load_cases()}
-def lines(c, words, *marks):
-    """The lines that contain all words and one of the marks."""
-    return [l for l in c.transcript.splitlines() if all(w.lower() in l.lower() for w in words) and any(m in l.lower() for m in marks)]
-def true_for_its_transcript(c):
-    for a in c.action_items:
-        assert any(l.startswith(a.owner + ":") for l in lines(c, a.task_keywords, "i'll", "i will")), f"{c.name}: no line of {a.owner} says I'll or I will with {a.task_keywords}"
-    for d in c.decisions:
-        assert lines(c, d, "agreed", "decided"), f"{c.name}: no line says We agreed or We decided with {d}"
-    for q in c.open_questions:
-        assert lines(c, q, "?"), f"{c.name}: no question contains {q}"
+def wrong_answers(c):
+    """The expected answers that do not fit the transcript of the case."""
+    def said(words, marks, start=""):
+        return words and any(l.startswith(start) and all(w.lower() in l.lower() for w in words) and any(m in l.lower() for m in marks) for l in c.transcript.splitlines())
+    out = [f"{c.name}: the expected task {a.task_keywords} of {a.owner} needs one line of {a.owner} with I'll or I will and all these words" for a in c.action_items if not said(a.task_keywords, ("i'll", "i will"), a.owner + ":")]
+    out += [f"{c.name}: the expected decision {d} needs one line with We agreed or We decided and all these words" for d in c.decisions if not said(d, ("agreed", "decided"))]
+    return out + [f"{c.name}: the expected open question {q} needs one line with a question mark and all these words" for q in c.open_questions if not said(q, ("?",))]
+wrong = []
 for name in ("launch", "office"):
     c = cases[name]
-    assert c.decisions and any(w in c.transcript.lower() for w in ("maybe", "what if", "let's not", "decided against")), name
-    true_for_its_transcript(c)
+    wrong += wrong_answers(c)
+    if not c.decisions: wrong.append(f"{name}: decisions is empty")
+    if not any(w in c.transcript.lower() for w in ("maybe", "what if", "let's not", "decided against")): wrong.append(f"{name}: no line has an idea with Maybe or Let's not")
+assert not wrong, "\n".join(wrong)
 '''
 
 [[tasks]]
@@ -78,31 +78,31 @@ title = "Add evaluation cases about changes of plan"
 complexity = "S"
 objective = "Reassigned and withdrawn tasks are easy to get wrong."
 behaviour = "evaluation/cases/reassignment.json (with 'instead') and evaluation/cases/withdrawn.json (with 'never mind' or 'no need to'). The expected answers are true for the transcript: the owner is the person who took the task last, and the withdrawn task is not expected."
-hint = "Each case file is one valid JSON object with exactly these keys in this order, the transcript last, for example: {\"name\": \"demo\", \"decisions\": [[\"agreed\", \"blue\", \"logo\"]], \"action_items\": [{\"task_keywords\": [\"print\", \"posters\"], \"owner\": \"Mia\", \"deadline\": \"Monday\"}], \"open_questions\": [[\"budget\"]], \"transcript\": \"Tom: We agreed on the blue logo.\\nMia: I'll print the posters by Monday.\\nTom: Maybe we could add a video.\\nMia: Who approves the budget?\"}. name is the file name without .json. The transcript is one JSON string: write \\n between the lines, never a real line break. No comments and no trailing commas. The expected answers must be true for the transcript: every expected task is one line of its owner that says I'll or I will and contains all its task_keywords; every expected decision is one line that says We agreed or We decided and contains all its keywords; every expected open question is one line with a question mark that nobody answers. Ideas with Maybe or What if are never a task or a decision. Write [] when there are none. Use no double quotes inside the transcript and invent other meetings than the example. Two short meetings of 6 to 8 lines. In reassignment one person promises a task with I'll and later another person says I'll ... instead with the same keywords; the expected owner is that second person. In withdrawn someone promises a task and later says never mind or no need to about it, so that task is not in action_items; another promised task stays."
+hint = "Each case file is one valid JSON object with exactly these keys in this order: {\"name\": \"<file name without .json>\", \"transcript\": \"<Name>: <words>\\n<Name>: <words>\", \"decisions\": [[\"<word>\", \"<word>\"]], \"action_items\": [{\"task_keywords\": [\"<word>\", \"<word>\"], \"owner\": \"<Name>\", \"deadline\": \"<words>\"}], \"open_questions\": [[\"<word>\", \"<word>\"]]}. The transcript is one JSON string: write \\n between the lines, never a real line break, and no double quotes inside. No comments, no trailing commas and no null. Invent small everyday work meetings and first names. First write the transcript along the plan below, then copy the expected words from its lines: all words of one entry must stand in the line it comes from. In both files decisions is [] and open_questions is []. Plan of reassignment.json, 6 lines: 1. A opens the meeting. 2. B says: I'll ... by <a day>. 3. A says a short remark. 4. C says: B, I'll ... by <the same day> instead. (the same task words as in line 2). 5. B thanks C. 6. A closes the meeting. action_items holds one object: two task words that stand in line 2 and in line 4, the owner C and the day. Plan of withdrawn.json, 6 lines: 1. A opens the meeting. 2. B says: I'll ... by <a day>. 3. C says: I'll ... (another task) by <another day>. 4. A says a short remark. 5. B says: Never mind the ... (the thing of line 2), ... (a reason). 6. A closes the meeting. action_items holds one object: only the task of C from line 3."
 files = ["evaluation/cases/reassignment.json", "evaluation/cases/withdrawn.json", "tests/test_eval_cases_changes.py"]
 test = "tests/test_eval_cases_changes.py"
 needs = ["T0209-01"]
 check = '''
 from evaluation.cases import load_cases
 cases = {x.name: x for x in load_cases()}
-def lines(c, words, *marks):
-    """The lines that contain all words and one of the marks."""
-    return [l for l in c.transcript.splitlines() if all(w.lower() in l.lower() for w in words) and any(m in l.lower() for m in marks)]
-def true_for_its_transcript(c):
-    for a in c.action_items:
-        assert any(l.startswith(a.owner + ":") for l in lines(c, a.task_keywords, "i'll", "i will")), f"{c.name}: no line of {a.owner} says I'll or I will with {a.task_keywords}"
-    for d in c.decisions:
-        assert lines(c, d, "agreed", "decided"), f"{c.name}: no line says We agreed or We decided with {d}"
-    for q in c.open_questions:
-        assert lines(c, q, "?"), f"{c.name}: no question contains {q}"
+def wrong_answers(c):
+    """The expected answers that do not fit the transcript of the case."""
+    def said(words, marks, start=""):
+        return words and any(l.startswith(start) and all(w.lower() in l.lower() for w in words) and any(m in l.lower() for m in marks) for l in c.transcript.splitlines())
+    out = [f"{c.name}: the expected task {a.task_keywords} of {a.owner} needs one line of {a.owner} with I'll or I will and all these words" for a in c.action_items if not said(a.task_keywords, ("i'll", "i will"), a.owner + ":")]
+    out += [f"{c.name}: the expected decision {d} needs one line with We agreed or We decided and all these words" for d in c.decisions if not said(d, ("agreed", "decided"))]
+    return out + [f"{c.name}: the expected open question {q} needs one line with a question mark and all these words" for q in c.open_questions if not said(q, ("?",))]
 r, w = cases["reassignment"], cases["withdrawn"]
-assert "instead" in r.transcript.lower() and r.action_items and w.action_items
-assert "never mind" in w.transcript.lower() or "no need to" in w.transcript.lower()
-true_for_its_transcript(r)
-true_for_its_transcript(w)
-promised = [[l.split(":")[0] for l in lines(r, a.task_keywords, "i'll", "i will")] for a in r.action_items]
-assert any(len(set(p)) >= 2 for p in promised), f"two people must promise the same task: {promised}"
-assert all(p[-1] == a.owner for p, a in zip(promised, r.action_items)), f"the owner is the last person who promised it: {promised}"
+wrong = wrong_answers(r) + wrong_answers(w)
+if "instead" not in r.transcript.lower(): wrong.append("reassignment: no line contains instead")
+if not r.action_items or not w.action_items: wrong.append("action_items must hold one task in both files")
+for a in r.action_items:
+    who = [l.split(":")[0] for l in r.transcript.splitlines() if all(k.lower() in l.lower() for k in a.task_keywords) and ("i'll" in l.lower() or "i will" in l.lower())]
+    if len(set(who)) < 2 or who[-1] != a.owner: wrong.append(f"reassignment: two people must say I'll with {a.task_keywords} and the owner is the last of them; these people say it: {who}, the owner is {a.owner}")
+back = [l.split(":")[0] for l in w.transcript.splitlines() if "never mind" in l.lower() or "no need to" in l.lower()]
+if not back: wrong.append("withdrawn: no line contains never mind or no need to")
+wrong += [f"withdrawn: {a.owner} takes the task back, so it must not be expected" for a in w.action_items if a.owner in back]
+assert not wrong, "\n".join(wrong)
 '''
 
 [[tasks]]
@@ -111,32 +111,29 @@ title = "Add evaluation cases about deadlines and open questions"
 complexity = "S"
 objective = "Relative, revised and missing deadlines, and questions answered later, each need a measured example."
 behaviour = "evaluation/cases/deadlines.json (relative, revised and missing deadlines; uses 'make it' or 'move it to') and evaluation/cases/questions.json (one question answered later, one left open). The expected answers are true for the transcript."
-hint = "Each case file is one valid JSON object with exactly these keys in this order, the transcript last, for example: {\"name\": \"demo\", \"decisions\": [[\"agreed\", \"blue\", \"logo\"]], \"action_items\": [{\"task_keywords\": [\"print\", \"posters\"], \"owner\": \"Mia\", \"deadline\": \"Monday\"}], \"open_questions\": [[\"budget\"]], \"transcript\": \"Tom: We agreed on the blue logo.\\nMia: I'll print the posters by Monday.\\nTom: Maybe we could add a video.\\nMia: Who approves the budget?\"}. name is the file name without .json. The transcript is one JSON string: write \\n between the lines, never a real line break. No comments and no trailing commas. The expected answers must be true for the transcript: every expected task is one line of its owner that says I'll or I will and contains all its task_keywords; every expected decision is one line that says We agreed or We decided and contains all its keywords; every expected open question is one line with a question mark that nobody answers. Ideas with Maybe or What if are never a task or a decision. Write [] when there are none. Use no double quotes inside the transcript and invent other meetings than the example. Two short meetings of 8 to 10 lines. In deadlines three different people promise one task each, so action_items has three objects with three different deadline values: a relative deadline (for example tomorrow), a deadline that is changed later with make it or move it to (expect the new one), and no deadline (expect Not specified). Copy the expected deadline words from the transcript. In questions two questions are asked; one is answered in the next line and open_questions holds only the other one."
+hint = "Each case file is one valid JSON object with exactly these keys in this order: {\"name\": \"<file name without .json>\", \"transcript\": \"<Name>: <words>\\n<Name>: <words>\", \"decisions\": [[\"<word>\", \"<word>\"]], \"action_items\": [{\"task_keywords\": [\"<word>\", \"<word>\"], \"owner\": \"<Name>\", \"deadline\": \"<words>\"}], \"open_questions\": [[\"<word>\", \"<word>\"]]}. The transcript is one JSON string: write \\n between the lines, never a real line break, and no double quotes inside. No comments, no trailing commas and no null. Invent small everyday work meetings and first names. First write the transcript along the plan below, then copy the expected words from its lines: all words of one entry must stand in the line it comes from. Plan of deadlines.json, 7 lines: 1. A opens the meeting. 2. B says: I'll ... tomorrow. 3. C says: I'll ... by Thursday. 4. A says: C, can we make it Friday instead? 5. C says: Sure, Friday works. 6. A says: I'll ... (a task without any time). 7. B closes the meeting. action_items holds three objects in this order: B with the deadline tomorrow, C with the deadline Friday, A with the deadline Not specified; decisions is [] and open_questions is []. Plan of questions.json, 6 lines: 1. A opens the meeting. 2. B asks a question about one thing. 3. C answers it with a clear fact. 4. A says: I'll ... by <a day>. 5. B says a short remark. 6. C asks a question about another thing; it is the last line, so nobody answers it. Only the lines 2 and 6 have a question mark. open_questions holds one list with two words of line 6, action_items one object for line 4, decisions is []."
 files = ["evaluation/cases/deadlines.json", "evaluation/cases/questions.json", "tests/test_eval_cases_deadlines_questions.py"]
 test = "tests/test_eval_cases_deadlines_questions.py"
 needs = ["T0209-01"]
 check = '''
 from evaluation.cases import load_cases
 cases = {x.name: x for x in load_cases()}
-def lines(c, words, *marks):
-    """The lines that contain all words and one of the marks."""
-    return [l for l in c.transcript.splitlines() if all(w.lower() in l.lower() for w in words) and any(m in l.lower() for m in marks)]
-def true_for_its_transcript(c):
-    for a in c.action_items:
-        assert any(l.startswith(a.owner + ":") for l in lines(c, a.task_keywords, "i'll", "i will")), f"{c.name}: no line of {a.owner} says I'll or I will with {a.task_keywords}"
-    for d in c.decisions:
-        assert lines(c, d, "agreed", "decided"), f"{c.name}: no line says We agreed or We decided with {d}"
-    for q in c.open_questions:
-        assert lines(c, q, "?"), f"{c.name}: no question contains {q}"
+def wrong_answers(c):
+    """The expected answers that do not fit the transcript of the case."""
+    def said(words, marks, start=""):
+        return words and any(l.startswith(start) and all(w.lower() in l.lower() for w in words) and any(m in l.lower() for m in marks) for l in c.transcript.splitlines())
+    out = [f"{c.name}: the expected task {a.task_keywords} of {a.owner} needs one line of {a.owner} with I'll or I will and all these words" for a in c.action_items if not said(a.task_keywords, ("i'll", "i will"), a.owner + ":")]
+    out += [f"{c.name}: the expected decision {d} needs one line with We agreed or We decided and all these words" for d in c.decisions if not said(d, ("agreed", "decided"))]
+    return out + [f"{c.name}: the expected open question {q} needs one line with a question mark and all these words" for q in c.open_questions if not said(q, ("?",))]
 d, q = cases["deadlines"], cases["questions"]
-deadlines = [a.deadline for a in d.action_items]
-assert "Not specified" in deadlines and len(set(deadlines)) >= 3, deadlines
-assert "make it" in d.transcript.lower() or "move it to" in d.transcript.lower()
-missing = [x for x in deadlines if x != "Not specified" and x.lower() not in d.transcript.lower()]
-assert not missing, missing
-assert q.transcript.count("?") >= 2 and len(q.open_questions) == 1
-true_for_its_transcript(d)
-true_for_its_transcript(q)
+wrong = wrong_answers(d) + wrong_answers(q)
+found = [a.deadline for a in d.action_items]
+if "Not specified" not in found or len(set(found)) < 3: wrong.append(f"deadlines: three tasks with three different deadlines are needed, one of them Not specified; found {found}")
+wrong += [f"deadlines: {x} does not stand in the transcript" for x in found if x != "Not specified" and x.lower() not in d.transcript.lower()]
+if "make it" not in d.transcript.lower() and "move it to" not in d.transcript.lower(): wrong.append("deadlines: no line contains make it or move it to")
+asked = [l for l in q.transcript.splitlines() if "?" in l]
+if len(asked) < 2 or len(q.open_questions) != 1: wrong.append(f"questions: two lines need a question mark and open_questions holds one entry; found {asked} and {q.open_questions}")
+assert not wrong, "\n".join(wrong)
 '''
 
 [[tasks]]
@@ -216,27 +213,25 @@ title = "Add a long fictional meeting to the evaluation"
 complexity = "S"
 objective = "Long meetings stress chunking and merging."
 behaviour = "evaluation/cases/long_meeting.json with at least 60 turns, 4 speakers and 4 expected action items spread across the meeting. The expected answers are true for the transcript."
-hint = "Each case file is one valid JSON object with exactly these keys in this order, the transcript last, for example: {\"name\": \"demo\", \"decisions\": [[\"agreed\", \"blue\", \"logo\"]], \"action_items\": [{\"task_keywords\": [\"print\", \"posters\"], \"owner\": \"Mia\", \"deadline\": \"Monday\"}], \"open_questions\": [[\"budget\"]], \"transcript\": \"Tom: We agreed on the blue logo.\\nMia: I'll print the posters by Monday.\\nTom: Maybe we could add a video.\\nMia: Who approves the budget?\"}. name is the file name without .json. The transcript is one JSON string: write \\n between the lines, never a real line break. No comments and no trailing commas. The expected answers must be true for the transcript: every expected task is one line of its owner that says I'll or I will and contains all its task_keywords; every expected decision is one line that says We agreed or We decided and contains all its keywords; every expected open question is one line with a question mark that nobody answers. Ideas with Maybe or What if are never a task or a decision. Write [] when there are none. Use no double quotes inside the transcript and invent other meetings than the example. Here name is \"long_meeting\". Write a realistic invented planning meeting with four speakers and at least 62 short lines, each 'Name: text'. Exactly four lines, spread over the meeting, contain a promise such as I'll book the venue by Friday; all other lines use neither I'll nor I will, for example The room was too small last time. Expect exactly those four tasks."
+hint = "Each case file is one valid JSON object with exactly these keys in this order: {\"name\": \"<file name without .json>\", \"transcript\": \"<Name>: <words>\\n<Name>: <words>\", \"decisions\": [[\"<word>\", \"<word>\"]], \"action_items\": [{\"task_keywords\": [\"<word>\", \"<word>\"], \"owner\": \"<Name>\", \"deadline\": \"<words>\"}], \"open_questions\": [[\"<word>\", \"<word>\"]]}. The transcript is one JSON string: write \\n between the lines, never a real line break, and no double quotes inside. No comments, no trailing commas and no null. Invent small everyday work meetings and first names. First write the transcript along the plan below, then copy the expected words from its lines: all words of one entry must stand in the line it comes from. Here name is long_meeting. Write a realistic invented planning meeting with four speakers and at least 62 short lines. Exactly four lines, spread over the meeting and each by another speaker, contain a promise such as I'll book the venue by Friday; all other lines use neither I'll nor I will and no question mark, for example The room was too small last time. action_items holds exactly those four tasks, decisions is [] and open_questions is []."
 files = ["evaluation/cases/long_meeting.json", "tests/test_eval_case_long.py"]
 test = "tests/test_eval_case_long.py"
 needs = ["T0209-01"]
 check = '''
 from evaluation.cases import load_cases
 cases = {x.name: x for x in load_cases()}
-def lines(c, words, *marks):
-    """The lines that contain all words and one of the marks."""
-    return [l for l in c.transcript.splitlines() if all(w.lower() in l.lower() for w in words) and any(m in l.lower() for m in marks)]
-def true_for_its_transcript(c):
-    for a in c.action_items:
-        assert any(l.startswith(a.owner + ":") for l in lines(c, a.task_keywords, "i'll", "i will")), f"{c.name}: no line of {a.owner} says I'll or I will with {a.task_keywords}"
-    for d in c.decisions:
-        assert lines(c, d, "agreed", "decided"), f"{c.name}: no line says We agreed or We decided with {d}"
-    for q in c.open_questions:
-        assert lines(c, q, "?"), f"{c.name}: no question contains {q}"
+def wrong_answers(c):
+    """The expected answers that do not fit the transcript of the case."""
+    def said(words, marks, start=""):
+        return words and any(l.startswith(start) and all(w.lower() in l.lower() for w in words) and any(m in l.lower() for m in marks) for l in c.transcript.splitlines())
+    out = [f"{c.name}: the expected task {a.task_keywords} of {a.owner} needs one line of {a.owner} with I'll or I will and all these words" for a in c.action_items if not said(a.task_keywords, ("i'll", "i will"), a.owner + ":")]
+    out += [f"{c.name}: the expected decision {d} needs one line with We agreed or We decided and all these words" for d in c.decisions if not said(d, ("agreed", "decided"))]
+    return out + [f"{c.name}: the expected open question {q} needs one line with a question mark and all these words" for q in c.open_questions if not said(q, ("?",))]
 c = cases["long_meeting"]
 spoken = [l for l in c.transcript.splitlines() if l.strip()]
 assert len(spoken) >= 60 and len({l.split(":", 1)[0] for l in spoken}) >= 4 and len(c.action_items) >= 4, (len(spoken), len(c.action_items))
-true_for_its_transcript(c)
+wrong = wrong_answers(c)
+assert not wrong, "\n".join(wrong)
 '''
 
 [[tasks]]

@@ -6,8 +6,8 @@ id = "T0127-01"
 title = "Find first-person commitments"
 complexity = "M"
 objective = "'I'll check the pricing page by Friday' is the clearest kind of action item: the speaker owns it. A rule-based finder catches items a small model misses."
-behaviour = "find_commitments(transcript) in meeting_notes/commitments.py returns dicts {task, owner, quote} for sentences starting with I'll, I will, I'm going to or I can take: owner = speaker, quote = the sentence without surrounding double quotes, task = the words after the cue with the first letter capitalised and the final full stop removed."
-hint = "For speaker, text in split_turns(transcript): split text.strip().strip('\"') into sentences with re.split(r'(?<=[.!?])\\s+'); m = re.match(r\"(I'll|I will|I'm going to|I can take)\\s+(.*)\", sentence); task = m.group(2).rstrip('.!'); task = task[0].upper() + task[1:]."
+behaviour = "find_commitments(transcript) in meeting_notes/commitments.py returns dicts {task, owner, quote} for sentences starting with I'll, I will, I'm going to or I can take: owner = speaker, quote = the sentence without surrounding double quotes, task = the words after the cue with the first letter capitalised and the final full stop removed (for 'I can take' the task starts with 'Take')."
+hint = "For speaker, text in split_turns(transcript): split text.strip().strip('\"') into sentences with re.split(r'(?<=[.!?])\\s+'); m = re.match(r\"(I'll|I will|I'm going to|I can(?= take))\\s+(.*)\", sentence); the part (?= take) leaves the word take in group 2; task = m.group(2).rstrip('.!'); task = task[0].upper() + task[1:]."
 files = ["meeting_notes/commitments.py", "tests/test_commitments_first_person.py"]
 test = "tests/test_commitments_first_person.py"
 context = ["meeting_notes/speakers.py"]
@@ -19,6 +19,7 @@ assert find_commitments(t) == [
     {"task": "Check the pricing page by Friday", "owner": "Priya", "quote": "I'll check the pricing page by Friday."},
     {"task": "Send the slides tomorrow", "owner": "Sam", "quote": "I will send the slides tomorrow."}]
 assert find_commitments("") == []
+assert [c["task"] for c in find_commitments("Mia: I can take the notes.")] == ["Take the notes"], find_commitments("Mia: I can take the notes.")
 '''
 
 [[tasks]]
@@ -26,15 +27,16 @@ id = "T0127-02"
 title = "Ignore 'I'll' phrases that are not commitments"
 complexity = "S"
 objective = "'I'll think about it', 'I'll be honest' and 'I'll try' are not promises to do a task, and questions are not commitments."
-behaviour = "find_commitments skips sentences whose task starts with think, be, try, see or consider, and sentences ending with '?'."
-hint = "After the regex match: if sentence.endswith('?') or task.split()[0].lower() in {'think', 'be', 'try', 'see', 'consider'}: continue."
+behaviour = "find_commitments skips sentences whose task starts with think, be, try, see, consider, not, never, have to or let you know, and sentences ending with '?'."
+hint = "After the regex match: if sentence.endswith('?') or re.match(r'(think|be|try|see|consider|not|never|have to|let you know)\\b', task, re.IGNORECASE): continue. Plain have stays a commitment: 'I'll have the numbers by Monday.'"
 files = ["meeting_notes/commitments.py", "tests/test_commitments_not_tasks.py"]
 test = "tests/test_commitments_not_tasks.py"
 needs = ["T0127-01"]
 check = '''
 from meeting_notes.commitments import find_commitments
-t = "Sam: I'll think about it. I'll be honest, it is hard. I'll try to join. I'll see.\nAlex: Will I need a laptop?\nPriya: I'll book the room."
-assert find_commitments(t) == [{"task": "Book the room", "owner": "Priya", "quote": "I'll book the room."}]
+t = ("Sam: I'll think about it. I'll be honest, it is hard. I'll try to join. I'll see.\nAlex: Will I need a laptop?\n"
+     "Mia: I'll have to check. I'll let you know. I will not come. I will never do that again.\nPriya: I'll book the room. I'll have the numbers by Monday.")
+assert [(c["owner"], c["task"]) for c in find_commitments(t)] == [("Priya", "Book the room"), ("Priya", "Have the numbers by Monday")], find_commitments(t)
 '''
 
 [[tasks]]
@@ -43,7 +45,7 @@ title = "Find requests that someone accepted"
 complexity = "M"
 objective = "'Sam, can you update the FAQ?' followed by Sam saying 'Sure' is an action item owned by Sam. A declined request is not."
 behaviour = "find_accepted_requests(transcript) in meeting_notes/commitments.py: a sentence '<Name>, can/could/would you <task>?' whose next turn is by that Name and starts with sure, yes, yeah, ok, okay, will do, of course or no problem gives {task, owner: Name, quote: the request sentence}."
-hint = "Work on turns = split_turns(transcript) by index. m = re.search(r'([A-Z][a-z]+), (?:can|could|would) you (.+?)\\?', text). Check turns[i + 1][0] == name and turns[i + 1][1].lower().startswith(ACCEPT). Capitalise the task."
+hint = "Work on turns = split_turns(transcript) by index. m = re.search(r'([A-Z][a-z]+), (?:can|could|would) you (.+?)\\?', text). Accepted means turns[i + 1][0] == name and re.match(r'(sure|yes|yeah|ok|okay|will do|of course|no problem)\\b', turns[i + 1][1].lower().strip(' \"')) finds something; the \\b is needed, because Yesterday is not yes. Capitalise the task."
 files = ["meeting_notes/commitments.py", "tests/test_commitments_requests.py"]
 test = "tests/test_commitments_requests.py"
 context = ["meeting_notes/speakers.py"]
@@ -53,6 +55,7 @@ from meeting_notes.commitments import find_accepted_requests
 t = "Alex: Sam, can you update the FAQ?\nSam: Sure, will do.\nAlex: Priya, could you book a room?\nPriya: Sorry, I can't this week."
 assert find_accepted_requests(t) == [{"task": "Update the FAQ", "owner": "Sam", "quote": "Sam, can you update the FAQ?"}]
 assert find_accepted_requests("Alex: Sam, can you help?") == []
+assert find_accepted_requests("Alex: Mia, can you call the bank?\nMia: Yesterday I was ill.") == [], "Yesterday is not yes"
 '''
 
 [[tasks]]
@@ -60,17 +63,18 @@ id = "T0127-04"
 title = "Find tasks assigned directly to someone"
 complexity = "S"
 objective = "'Priya, please send the invoice' and 'Jordan will draft the plan' assign work even when the owner did not speak."
-behaviour = "find_assignments(transcript) in meeting_notes/commitments.py returns {task, owner, quote} for sentences '<Name>, please <task>.' and '<Name> will <task>.' where Name is capitalised and not I, We, It, This, That, There, They, He or She."
-hint = "Two regexes over each sentence: r'^([A-Z][a-z]+), please (.+?)[.!]?$' and r'^([A-Z][a-z]+) will (.+?)[.!]?$'. Skip names in the excluded set. Capitalise the task."
+behaviour = "find_assignments(transcript) in meeting_notes/commitments.py returns {task, owner, quote} for sentences '<Name>, please <task>.' and '<Name> will <task>.' where Name is one of the speakers of the transcript. Tasks that start with be, not or never are skipped."
+hint = "names = {speaker for speaker, _ in split_turns(transcript)}. Two regexes over each sentence: r'^([A-Z][a-z]+), please (.+?)[.!]?$' and r'^([A-Z][a-z]+) will (.+?)[.!]?$'. Skip the sentence when the name is not in names, so 'Friday will be fine' and 'Everyone will join' give nothing, or when re.match(r'(be|not|never)\\b', task) finds something. Capitalise the task."
 files = ["meeting_notes/commitments.py", "tests/test_commitments_assignments.py"]
 test = "tests/test_commitments_assignments.py"
 needs = ["T0121-03"]
 check = '''
 from meeting_notes.commitments import find_assignments
-t = "Alex: Priya, please send the invoice.\nAlex: Jordan will draft the plan by Monday.\nAlex: I think it will rain. They will see. We will meet."
+t = ("Alex: Priya, please send the invoice.\nAlex: Jordan will draft the plan by Monday.\nPriya: OK.\nJordan: Fine.\n"
+     "Alex: I think it will rain. They will see. Friday will be fine. Everyone will join. Jordan will be late. Priya will not come.")
 assert find_assignments(t) == [
     {"task": "Send the invoice", "owner": "Priya", "quote": "Priya, please send the invoice."},
-    {"task": "Draft the plan by Monday", "owner": "Jordan", "quote": "Jordan will draft the plan by Monday."}]
+    {"task": "Draft the plan by Monday", "owner": "Jordan", "quote": "Jordan will draft the plan by Monday."}], find_assignments(t)
 '''
 
 [[tasks]]
@@ -101,7 +105,7 @@ test = "tests/test_commitments_all.py"
 needs = ["T0127-01", "T0127-03", "T0127-04"]
 check = '''
 from meeting_notes.commitments import all_commitments
-t = "Alex: Jordan will draft the plan.\nAlex: Sam, can you update the FAQ?\nSam: Sure.\nPriya: I'll book the room. I'll book the room."
+t = "Alex: Jordan will draft the plan.\nAlex: Sam, can you update the FAQ?\nSam: Sure.\nPriya: I'll book the room. I'll book the room.\nJordan: Fine."
 assert [(c["owner"], c["task"]) for c in all_commitments(t)] == [("Jordan", "Draft the plan"), ("Sam", "Update the FAQ"), ("Priya", "Book the room")]
 '''
 
@@ -110,8 +114,8 @@ id = "T0127-07"
 title = "Add commitments the model missed"
 complexity = "M"
 objective = "If the model overlooks a clear 'I will send the slides', the rule-based finder adds it with its quote, while items already found are not repeated."
-behaviour = "add_missing_commitments(notes, transcript) in meeting_notes/commitments.py returns a copy of notes with rule-found items appended as ActionItem (deadline 'Not specified') unless an existing item has the same owner (case-insensitive) and shares at least half of the rule-found task's words."
-hint = "words(s) = set(s.lower().split()); match when a.owner.lower() == c['owner'].lower() and len(words(a.task) & words(c['task'])) * 2 >= len(words(c['task'])). Use notes.model_copy(deep=True)."
+behaviour = "key_words(text) in meeting_notes/commitments.py returns the set of important lower-case words of a task, without small words and time words. add_missing_commitments(notes, transcript) returns a copy of notes with rule-found items appended as ActionItem (deadline 'Not specified') unless an existing item has the same owner (case-insensitive) and contains more than half of the key words of the rule-found task."
+hint = "key_words(text): set(re.findall(r\"[a-z0-9']+\", text.lower())) minus the set of the words in 'the a an to for by of and on in at with it them you my next this week month today tomorrow monday tuesday wednesday thursday friday saturday sunday'.split(). In add_missing_commitments: wanted = key_words(c['task']); an existing item a covers it when a.owner.lower() == c['owner'].lower() and len(wanted & key_words(a.task)) * 2 > len(wanted). Loop over all_commitments(transcript). Use notes.model_copy(deep=True)."
 files = ["meeting_notes/commitments.py", "tests/test_commitments_add_missing.py"]
 test = "tests/test_commitments_add_missing.py"
 context = ["meeting_notes/models.py"]
@@ -125,6 +129,9 @@ out = add_missing_commitments(n, t)
 assert [(a.owner, a.task) for a in out.action_items] == [("Priya", "Check the pricing page"), ("Sam", "Send the slides tomorrow")]
 assert out.action_items[1].quote == "I will send the slides tomorrow." and out.action_items[1].deadline == "Not specified"
 assert len(n.action_items) == 1
+bank = MeetingNotes(action_items=[{"task": "Call the printer", "owner": "Priya", "quote": "I'll call the printer."}])
+found = [a.task for a in add_missing_commitments(bank, "Priya: I'll call the printer.\nPriya: I'll call the bank.").action_items]
+assert found == ["Call the printer", "Call the bank"], ("only half of the key words are the same, so it is another task", found)
 '''
 
 [[tasks]]
@@ -133,7 +140,7 @@ title = "Use the commitment finder on every generation"
 complexity = "S"
 objective = "The rule-based safety net only helps if the pipeline applies it to every result."
 behaviour = "clean_notes in meeting_notes/pipeline.py calls add_missing_commitments(notes, transcript); generate_notes returns clean_notes(...)."
-hint = "If clean_notes does not exist yet, add def clean_notes(notes, transcript) that returns notes and call it at the end of generate_notes; then apply add_missing_commitments inside it, keeping any existing steps."
+hint = "If clean_notes does not exist yet, add def clean_notes(notes, transcript) that returns notes and call it at the end of generate_notes; then apply add_missing_commitments inside it, keeping any existing steps. In your tests every sentence without its own action item in the answer is a sentence without a time, such as 'I will send the slides to Ben.', because a later task moves times out of the task text."
 files = ["meeting_notes/pipeline.py", "tests/test_pipeline_commitments.py"]
 test = "tests/test_pipeline_commitments.py"
 context = ["meeting_notes/commitments.py"]
@@ -142,11 +149,11 @@ check = '''
 import json
 from meeting_notes.pipeline import generate_notes
 from meeting_notes.fake_client import FakeOllamaClient
-t = "Priya: I'll check the pricing page by Friday.\nSam: I will send the slides tomorrow."
+t = "Priya: I'll check the pricing page by Friday.\nSam: I will send the slides to Ben."
 answer = json.dumps({"summary": "s", "action_items": [{"task": "Check the pricing page", "owner": "Priya", "deadline": "Friday",
                                                       "quote": "I'll check the pricing page by Friday."}]})
 n = generate_notes(t, FakeOllamaClient(responses=[answer]), "fake-model")
-assert [(a.owner, a.task) for a in n.action_items] == [("Priya", "Check the pricing page"), ("Sam", "Send the slides tomorrow")]
+assert [(a.owner, a.task) for a in n.action_items] == [("Priya", "Check the pricing page"), ("Sam", "Send the slides to Ben")]
 '''
 
 [[tasks]]
@@ -206,8 +213,8 @@ id = "T0127-09"
 title = "List each commitment only once"
 complexity = "M"
 objective = "When the model already listed a commitment in its own words, adding it again from the transcript shows the same task twice, or brings back the first owner after a task was handed over."
-behaviour = "add_missing_commitments in meeting_notes/commitments.py skips a commitment found by the rules when an existing action item has the same quote (one contains the other, ignoring case, spaces and final punctuation), or when more than half of its key words are in the task of an existing item, whoever owns that item."
-hint = "Steps: (1) Helper that normalises a quote: lower case, single spaces, without final punctuation and double quotes. (2) Helper that returns the set of key words of a task: re.findall(r\"[a-z']+\", text.lower()) without the, a, an, to, for, by, of, and, on, in, it, them, you, my. (3) In add_missing_commitments the loop over the existing items begins with a line that skips items of other owners (if existing['owner'] != owner_lower: continue). Put two new comparisons above that line, so they also apply to items of other owners. First: both normalised quotes are not empty and one contains the other. Second: more than half of the found commitment's key words are among the key words of the existing item's task. When one of them is true, set matched = True and leave the loop with break. (4) Keep the rest of the function, including the rule for the same owner. Example: 'Prepare the budget slides for Monday' found for Priya is already covered by the item 'Prepare the budget slides' owned by Alex. Import re at the top. Write both files."
+behaviour = "add_missing_commitments in meeting_notes/commitments.py skips a commitment found by the rules when an existing action item has the same quote (one contains the other, ignoring case, spaces and final punctuation), or when an item of another owner contains all of its key words. The rule for items of the same owner stays: more than half of the key words."
+hint = "Steps: (1) Helper that normalises a quote: lower case, single spaces, without final punctuation and double quotes. (2) In add_missing_commitments wanted = key_words(c['task']); key_words exists in this file. An existing item covers the found commitment c when one of three things is true: a) both normalised quotes are not empty and one contains the other, whoever owns the item; b) the item has the same owner and contains more than half of wanted, as now; c) the item has another owner and contains all of wanted, and wanted is not empty. (3) Append c only when no existing item covers it. Example: 'Prepare the budget slides for Monday' found for Priya is already covered by the item 'Prepare the budget slides' owned by Alex. Keep the other functions as they are. Write both files."
 files = ["meeting_notes/commitments.py", "tests/test_commitments_once.py"]
 test = "tests/test_commitments_once.py"
 needs = ["T0127-07"]
@@ -222,4 +229,7 @@ n = MeetingNotes(action_items=[{"task": "Find out whether the sales team can joi
                                {"task": "Prepare the budget slides", "owner": "Alex", "deadline": "Tuesday", "quote": "Actually, I can take the slides, Priya."}])
 added = [(a.owner, a.task) for a in add_missing_commitments(n, t).action_items[3:]]
 assert len(added) == 1 and added[0][0] == "Sam" and "invoice" in added[0][1], added
+two = MeetingNotes(action_items=[{"task": "Call the customers in Auckland", "owner": "Priya", "quote": "I'll call the customers in Auckland."}])
+owners = [a.owner for a in add_missing_commitments(two, "Priya: I'll call the customers in Auckland.\nSam: I'll call the customers in Wellington.").action_items]
+assert owners == ["Priya", "Sam"], ("Sam promised another task", owners)
 '''

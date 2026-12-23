@@ -6,8 +6,8 @@ id = "T0201-01"
 title = "Merge duplicate action items"
 complexity = "S"
 objective = "Models and rules can both find the same task. One item per task and owner keeps the list readable."
-behaviour = "dedupe_action_items(items) in meeting_notes/reconcile.py keeps the first of items with the same owner (case-insensitive) whose tasks have difflib similarity of at least 0.85 after lower-casing and removing punctuation."
-hint = "norm = lambda s: ' '.join(re.sub(r'[^\\w\\s]', '', s.lower()).split()); difflib.SequenceMatcher(None, norm(a.task), norm(b.task)).ratio() >= 0.85."
+behaviour = "dedupe_action_items(items) in meeting_notes/reconcile.py keeps the first of items with the same owner (case-insensitive) and the same task words, ignoring upper case, punctuation and the words a, an and the. Tasks that differ in one other word, such as 'Send the slides to Ben' and 'Send the slides to Kim', both stay."
+hint = "same = lambda s: [w for w in re.findall(r'\\w+', s.lower()) if w not in ('a', 'an', 'the')]; two items are duplicates when their lower-cased owners are equal and same(a.task) == same(b.task)."
 files = ["meeting_notes/reconcile.py", "tests/test_reconcile_dedupe.py"]
 test = "tests/test_reconcile_dedupe.py"
 context = ["meeting_notes/models.py"]
@@ -18,6 +18,8 @@ from meeting_notes.models import ActionItem
 items = [ActionItem(task="Check the pricing page", owner="Priya"), ActionItem(task="Check the pricing page.", owner="priya"),
          ActionItem(task="Check the pricing page", owner="Alex"), ActionItem(task="Send the slides", owner="Sam")]
 assert [(a.task, a.owner) for a in dedupe_action_items(items)] == [("Check the pricing page", "Priya"), ("Check the pricing page", "Alex"), ("Send the slides", "Sam")]
+items = [ActionItem(task="Send the slides to Ben", owner="Sam"), ActionItem(task="Send the slides to Kim", owner="Sam"), ActionItem(task="Send slides to Ben.", owner="Sam")]
+assert [a.task for a in dedupe_action_items(items)] == ["Send the slides to Ben", "Send the slides to Kim"]
 '''
 
 [[tasks]]
@@ -62,17 +64,20 @@ id = "T0201-04"
 title = "Follow reassignments"
 complexity = "M"
 objective = "'Actually, Sam will take the pricing check instead' moves the task to Sam. Keeping Priya as owner would hand work to the wrong person."
-behaviour = "apply_reassignments(items, transcript) in meeting_notes/reconcile.py: for '<Name> will take (over) (the) X instead' or '<Name> will do (the) X instead', items sharing a key word (3+ letters, not the/and/for/with) with X get owner Name; returns new items."
-hint = "for m in re.finditer(r'([A-Z][a-z]+) will (?:take|do)(?: over)? (?:the )?(.+?) instead', transcript): keys = {w for w in m.group(2).lower().split() if len(w) >= 3 and w not in STOP}."
+behaviour = "best_matches(items, text) in meeting_notes/reconcile.py returns the positions of the items whose task shares the most key words with text; [] unless they share more than half of the key words of text. apply_reassignments(items, transcript): for '<Name> will take (over) (the) X instead' or '<Name> will do (the) X instead' the best matches of X get the owner Name; returns new items, all others unchanged."
+hint = "Import key_words from meeting_notes.commitments. best_matches: wanted = key_words(text); counts = [len(wanted & key_words(i.task)) for i in items]; best = max(counts, default=0); return [] when best * 2 <= len(wanted), otherwise the positions n with counts[n] == best. apply_reassignments: items = [i.model_copy() for i in items]; for m in re.finditer(r'([A-Z][a-z]+) will (?:take|do)(?: over)? (?:the )?(.+?) instead', transcript): for n in best_matches(items, m.group(2)): items[n].owner = m.group(1)."
 files = ["meeting_notes/reconcile.py", "tests/test_reconcile_reassign.py"]
 test = "tests/test_reconcile_reassign.py"
-needs = ["T0122-01"]
+needs = ["T0122-01", "T0127-07"]
 check = '''
-from meeting_notes.reconcile import apply_reassignments
+from meeting_notes.reconcile import apply_reassignments, best_matches
 from meeting_notes.models import ActionItem
 t = "Priya: I'll check the pricing page by Friday.\nAlex: Actually, Sam will take the pricing check instead."
-items = [ActionItem(task="Check the pricing page", owner="Priya"), ActionItem(task="Book a room", owner="Priya")]
-assert [(a.task, a.owner) for a in apply_reassignments(items, t)] == [("Check the pricing page", "Sam"), ("Book a room", "Priya")]
+items = [ActionItem(task="Check the pricing page", owner="Priya"), ActionItem(task="Check the FAQ", owner="Ben"), ActionItem(task="Book a room", owner="Priya")]
+assert best_matches(items, "pricing check") == [0] and best_matches(items, "lunch") == [], best_matches(items, "pricing check")
+found = [(a.task, a.owner) for a in apply_reassignments(items, t)]
+assert found == [("Check the pricing page", "Sam"), ("Check the FAQ", "Ben"), ("Book a room", "Priya")], found
+assert items[0].owner == "Priya", "the given items must not change"
 '''
 
 [[tasks]]
@@ -80,17 +85,20 @@ id = "T0201-05"
 title = "Drop commitments that were withdrawn"
 complexity = "M"
 objective = "'Never mind the FAQ' or 'No need to book the room after all' cancels a task. Keeping it creates work nobody wants."
-behaviour = "remove_withdrawn(items, transcript) in meeting_notes/reconcile.py removes items sharing a key word (3+ letters, not the/and/for/with) with X in 'never mind (the) X', 'forget (about) (the) X' or 'no need to X' (X ends at a comma, full stop or 'after all')."
-hint = "re.finditer(r'(?:never mind|forget(?: about)?|no need to)\\s+(?:the\\s+)?(.+?)(?:,|\\.|\\s+after all|$)', transcript, re.I); collect key words; keep items whose task words do not overlap."
+behaviour = "remove_withdrawn(items, transcript) in meeting_notes/reconcile.py removes the best matches of X for 'never mind (the) X', 'forget (about) (the) X' or 'no need to X' (X ends at a comma, full stop or 'after all'). All other items stay."
+hint = "for m in re.finditer(r'(?:never mind|forget(?: about)?|no need to)\\s+(?:the\\s+)?(.+?)(?:,|\\.|\\s+after all|$)', transcript, re.IGNORECASE | re.MULTILINE): gone = best_matches(items, m.group(1)); items = [i for n, i in enumerate(items) if n not in gone]. best_matches exists in this file and returns [] when too few words are the same. Return the list."
 files = ["meeting_notes/reconcile.py", "tests/test_reconcile_withdrawn.py"]
 test = "tests/test_reconcile_withdrawn.py"
-needs = ["T0122-01"]
+needs = ["T0122-01", "T0201-04"]
 check = '''
 from meeting_notes.reconcile import remove_withdrawn
 from meeting_notes.models import ActionItem
 t = "Sam: I'll update the FAQ.\nAlex: Never mind the FAQ, it's fine.\nPriya: I'll book the room."
 assert [a.task for a in remove_withdrawn([ActionItem(task="Update the FAQ", owner="Sam"), ActionItem(task="Book the room", owner="Priya")], t)] == ["Book the room"]
 assert remove_withdrawn([ActionItem(task="Book the room", owner="Priya")], "Priya: I'll book the room.\nPriya: No need to book the room after all.") == []
+two = [ActionItem(task="Send the slides", owner="Sam"), ActionItem(task="Send the old report", owner="Sam"), ActionItem(task="Prepare the budget slides", owner="Priya")]
+left = [a.task for a in remove_withdrawn(two, "Alex: No need to send the old report.\nAlex: Forget about the budget for a moment, Sam.")]
+assert left == ["Send the slides", "Prepare the budget slides"], ("only the task that was withdrawn is removed", left)
 '''
 
 [[tasks]]
@@ -159,17 +167,19 @@ reserve = true
 title = "Treat 'scratch that' as withdrawing the previous commitment"
 complexity = "S"
 objective = "'I'll send the deck. Scratch that.' cancels what the speaker just promised."
-behaviour = "remove_withdrawn also removes the item whose quote is the sentence just before 'scratch that' in the same turn."
-hint = "For each turn text containing 'scratch that' (any case): the previous sentence is text[:index].strip(); drop items whose quote equals it."
+behaviour = "remove_withdrawn also removes the item whose quote is the sentence directly before 'scratch that' in the same turn, in every turn of the transcript."
+hint = "For each (speaker, text) of split_turns(transcript) whose lower-cased text contains 'scratch that': before = the text up to that position, stripped; when it is not empty, last = re.split(r'(?<=[.!?])\\s+', before)[-1]; drop the items whose quote equals last. Import split_turns from meeting_notes.speakers."
 files = ["meeting_notes/reconcile.py", "tests/test_reconcile_scratch.py"]
 test = "tests/test_reconcile_scratch.py"
 needs = ["T0201-05"]
 check = '''
 from meeting_notes.reconcile import remove_withdrawn
 from meeting_notes.models import ActionItem
-t = "Sam: I'll send the deck. Scratch that.\nPriya: I'll book the room."
-items = [ActionItem(task="Send the deck", owner="Sam", quote="I'll send the deck."), ActionItem(task="Book the room", owner="Priya", quote="I'll book the room.")]
-assert [a.task for a in remove_withdrawn(items, t)] == ["Book the room"]
+t = "Sam: We start at nine. I'll send the deck. Scratch that.\nPriya: I'll book the room.\nSam: I'll print the menu. Scratch that, it is online."
+items = [ActionItem(task="Send the deck", owner="Sam", quote="I'll send the deck."), ActionItem(task="Book the room", owner="Priya", quote="I'll book the room."),
+         ActionItem(task="Print the menu", owner="Sam", quote="I'll print the menu.")]
+left = [a.task for a in remove_withdrawn(items, t)]
+assert left == ["Book the room"], left
 '''
 
 [[tasks]]
@@ -178,8 +188,8 @@ reserve = true
 title = "Follow accepted handovers"
 complexity = "S"
 objective = "'Sam, can you take the pricing check instead?' answered 'Sure' moves the task to Sam, like a stated reassignment."
-behaviour = "apply_reassignments also handles '<Name>, can you take (the) X instead?' followed by a turn by Name starting with sure, yes, ok or of course."
-hint = "turns = split_turns(transcript). For each turn whose text matches re.search(r'(\\w+), can you take (?:the )?(.+?) instead\\?', text), look at the next turn: if its speaker is that name and its text, lower-cased and stripped of quotes, starts with sure, yes, ok or of course, give the handover to the action item whose task shares the most lower-case words with the captured text (ignoring 'the'). Build the changed item with model_copy(update={'owner': name}) and return a new list; other items stay unchanged."
+behaviour = "apply_reassignments also handles '<Name>, can you take (the) X instead?' followed by a turn by Name that starts with sure, yes, ok or of course: only the best matches of X get the owner Name."
+hint = "Import split_turns from meeting_notes.speakers and go through its turns with their numbers. For each turn i with m = re.search(r'(\\w+), can you take (?:the )?(.+?) instead\\?', text): when there is a turn i + 1, its speaker is m.group(1) and re.match(r'(sure|yes|ok|okay|of course)\\b', its text in lower case without quotes) finds something, give m.group(1) as owner to the items in best_matches(items, m.group(2)), like the rule above it. All other items stay unchanged."
 files = ["meeting_notes/reconcile.py", "tests/test_reconcile_handover.py"]
 test = "tests/test_reconcile_handover.py"
 context = ["meeting_notes/speakers.py"]
@@ -187,10 +197,12 @@ needs = ["T0201-04"]
 check = '''
 from meeting_notes.reconcile import apply_reassignments
 from meeting_notes.models import ActionItem
+items = [ActionItem(task="Check the pricing page", owner="Priya"), ActionItem(task="Check the FAQ", owner="Ben"), ActionItem(task="Book a room", owner="Priya")]
 t = "Priya: I'll check the pricing page.\nAlex: Sam, can you take the pricing check instead?\nSam: Sure."
-assert apply_reassignments([ActionItem(task="Check the pricing page", owner="Priya")], t)[0].owner == "Sam"
+owners = [a.owner for a in apply_reassignments(items, t)]
+assert owners == ["Sam", "Ben", "Priya"], ("only the pricing task changes its owner", owners)
 t2 = "Priya: I'll check the pricing page.\nAlex: Sam, can you take the pricing check instead?\nSam: Sorry, no time."
-assert apply_reassignments([ActionItem(task="Check the pricing page", owner="Priya")], t2)[0].owner == "Priya"
+assert [a.owner for a in apply_reassignments(items, t2)] == ["Priya", "Ben", "Priya"]
 '''
 
 [[tasks]]
