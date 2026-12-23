@@ -25,7 +25,7 @@ def use_sample_button(name: str) -> None:
         st.success(describe_transcript(text))
 
 
-def render_input() -> None:
+def render_input() -> str:
     """Render the input section for pasting or uploading a transcript."""
     source = st.radio(
         'Transcript source',
@@ -36,7 +36,7 @@ def render_input() -> None:
     if source == 'Paste':
         text_area = st.text_area('Meeting transcript')
         use_button = st.button('Use this transcript')
-        
+
         if use_button:
             try:
                 validated_text = validate_transcript(text_area)
@@ -47,7 +47,7 @@ def render_input() -> None:
 
     elif source == 'Upload a file':
         uploaded_file = st.file_uploader('Upload a UTF-8 .txt file', type=['txt'])
-        
+
         if uploaded_file is not None:
             try:
                 text = read_upload(uploaded_file)
@@ -57,4 +57,6 @@ def render_input() -> None:
                 st.error(str(e))
 
     elif source == 'Try a sample':
-        pass  # Leave existing sample picker in app.py as it is
+        return source
+
+    return source
