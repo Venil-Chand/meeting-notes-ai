@@ -166,8 +166,9 @@ id = "T0123-07"
 title = "Add a fake model client for tests and demos"
 complexity = "S"
 objective = "Routine tests must be fast, deterministic and never depend on a real model. A fake client with the same methods lets the whole app run without Ollama."
-behaviour = "FAKE_NOTES_JSON (the pricing example: Priya, Friday, no decisions) and FakeOllamaClient(responses=None, broken=False) in meeting_notes/fake_client.py: list_models() -> ['fake-model']; chat_json(model, system, user, schema=None) records (model, system, user) in self.calls and returns the next queued response, 'this is not json' when broken, else FAKE_NOTES_JSON."
-hint = "FAKE_NOTES_JSON = json.dumps({...}) with summary, decisions [], one action item {'task': 'Check the pricing page', 'owner': 'Priya', 'deadline': 'Friday', 'quote': \"I'll check the pricing page by Friday.\"} and an open question about the redesign with the quote 'Maybe we should redesign the website.'. Keep responses as a list and pop(0)."
+behaviour = "FAKE_NOTES_JSON (valid MeetingNotes for the sample 'Pricing check-in': Priya, Friday, no decisions, one open question, quotes copied from the sample) and FakeOllamaClient(responses=None, broken=False) in meeting_notes/fake_client.py: list_models() -> ['fake-model']; chat_json(model, system, user, schema=None) records (model, system, user) in self.calls and returns the next queued response, 'this is not json' when broken, else FAKE_NOTES_JSON."
+hint = "FAKE_NOTES_JSON = json.dumps({...}) with summary, decisions [], one action item {'task': 'Check the pricing page', 'owner': 'Priya', 'deadline': 'Friday', 'quote': \"I'll check the pricing page by Friday.\"} and one open question {'text': 'Should the website be redesigned?', 'quote': 'Maybe we should redesign the website.'}. These are exactly the field names of the models: the words of an open question stand under 'text'. Keep responses as a list and pop(0)."
+needs = ["T0120-01", "T0122-06"]
 files = ["meeting_notes/fake_client.py", "tests/test_fake_client.py"]
 test = "tests/test_fake_client.py"
 check = '''
@@ -175,6 +176,12 @@ import json
 from meeting_notes.fake_client import FakeOllamaClient, FAKE_NOTES_JSON
 data = json.loads(FAKE_NOTES_JSON)
 assert data["action_items"][0]["owner"] == "Priya" and data["action_items"][0]["deadline"] == "Friday" and data["decisions"] == []
+from meeting_notes.models import MeetingNotes
+from meeting_notes.samples import SAMPLES
+notes = MeetingNotes.model_validate(data)  # the app reads the answer with this model
+assert notes.summary and [("redesign" in q.text.lower()) for q in notes.open_questions] == [True], notes.open_questions
+for quote in (notes.action_items[0].quote, notes.open_questions[0].quote):
+    assert quote and quote in SAMPLES["Pricing check-in"], f"this quote is not in the sample 'Pricing check-in': {quote!r}"
 f = FakeOllamaClient()
 assert f.list_models() == ["fake-model"] and f.chat_json("fake-model", "s", "u") == FAKE_NOTES_JSON
 seq = FakeOllamaClient(responses=["a", "b"])
