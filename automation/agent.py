@@ -385,9 +385,11 @@ def next_function(order):
 
 
 def in_parts(path, text):
-    """Long existing code: rewriting it whole is slow on a CPU, and small models lose or double lines. Below 100 lines
-    they do better with the whole file: tried side by side, that needed fewer attempts and mostly fewer tokens."""
-    return bool(text) and text.count("\n") >= 100 and bool(re.match(r"(app|(meeting_notes|evaluation)/\w+)\.py$", path))
+    """Long existing code: rewriting it whole is slow on a CPU, and small models lose or double lines. Modules below
+    100 lines do better with the whole file (tried side by side). In app.py, one long script, whole answers kept
+    dropping lines that had nothing to do with the task, so there changed places are asked for much earlier."""
+    least = 40 if path == "app.py" else 100
+    return bool(text) and text.count("\n") >= least and bool(re.match(r"(app|(meeting_notes|evaluation)/\w+)\.py$", path))
 
 
 def read(path):

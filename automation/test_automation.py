@@ -368,6 +368,12 @@ def test_develop_asks_only_for_the_changed_parts_of_a_long_file(repo, monkeypatc
     assert files["meeting_notes/calc.py"] == rest + "\n\ndef double(x):\n    return 2 * x\n"
 
 
+def test_the_page_is_changed_in_places_much_earlier_than_a_module():
+    asked = lambda path, lines: agent.in_parts(path, "x = 1\n" * lines)  # noqa: E731
+    assert [asked("app.py", n) for n in (39, 40)] == [asked("meeting_notes/a.py", n) for n in (99, 100)] == [False, True]
+    assert not asked("tests/test_a.py", 300) and not agent.in_parts("app.py", None)
+
+
 def test_develop_does_not_ask_for_lines_the_model_replaced_on_purpose(repo, monkeypatch):
     rest = "".join(f"VALUE_{i} = {i}\n" for i in range(100))
     make_commit(repo, "meeting_notes/calc.py", rest + "\n\ndef double(x):\n    return x\n", "old", author=("O", "o@x"), committer=("O", "o@x"))
