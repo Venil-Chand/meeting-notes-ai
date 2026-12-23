@@ -61,8 +61,8 @@ id = "T0214-04"
 title = "Add a release check command"
 complexity = "M"
 objective = "Before tagging, one command should confirm the basics: version format, pinned requirements, guides present, every sample has an example."
-behaviour = "meeting_notes/release_check.py, runnable as 'python -m meeting_notes.release_check', prints each check and 'Release check passed' (exit 0) or the failures (exit 1); it reads requirements.txt and checks each line pins with '==', and checks that docs/ exists."
-hint = "Collect failures in a list; sys.exit(1 if failures else 0). Keep imports light."
+behaviour = "meeting_notes/release_check.py, runnable as 'python -m meeting_notes.release_check', prints each check and 'Release check passed' (exit 0) or the failures (exit 1); it reads requirements.txt in the current folder, checks that each line pins with '==' and names each line that does not, and checks that the folder docs exists."
+hint = "Use Path('requirements.txt') and Path('docs'), relative to the current folder. Skip empty lines and comments. Collect the failures in a list, print each one; sys.exit(1 if failures else 0). Keep imports light. End the file with: if __name__ == '__main__': main()."
 files = ["meeting_notes/release_check.py", "tests/test_release_check.py"]
 test = "tests/test_release_check.py"
 needs = ["T0214-01"]
@@ -72,6 +72,13 @@ p = subprocess.run([sys.executable, "-m", "meeting_notes.release_check"], captur
 assert p.returncode == 0 and "Release check passed" in p.stdout, p.stdout + p.stderr
 src = open("meeting_notes/release_check.py", encoding="utf-8").read()
 assert "requirements.txt" in src and "==" in src and "docs" in src
+import os, tempfile
+with tempfile.TemporaryDirectory() as d:
+    with open(os.path.join(d, "requirements.txt"), "w", encoding="utf-8") as f:
+        f.write("streamlit==1.0\n\n# a comment\npydantic\n")
+    os.mkdir(os.path.join(d, "docs"))
+    p = subprocess.run([sys.executable, "-m", "meeting_notes.release_check"], capture_output=True, text=True, timeout=120, cwd=d, env={**os.environ, "PYTHONPATH": os.getcwd()})
+    assert p.returncode == 1 and "pydantic" in p.stdout + p.stderr and "passed" not in p.stdout and "a comment" not in p.stdout, "a line without == must fail the release check and be named, comments must not: " + p.stdout + p.stderr
 '''
 
 [[tasks]]
@@ -80,7 +87,7 @@ title = "Add a release smoke test for the whole app"
 complexity = "M"
 objective = "A final automated pass over every sample, an edit and both downloads guards the release against last-minute breakage."
 behaviour = "tests/test_release_smoke.py runs, for every sample, the AppTest flow with the fake model, edits the summary and checks notes_to_markdown and action_items_to_csv produce non-empty output."
-hint = "Reuse the journey-test patterns; one parametrised test over sample_names()."
+hint = "One test function with @pytest.mark.parametrize('name', sample_names()) and the parameters name and monkeypatch, and a helper def find(widgets, label): return [w for w in widgets if w.label == label][0]. Call find again after every .run(timeout=60), because the page has new widgets then.\n1. monkeypatch.setenv('MEETING_NOTES_FAKE_MODEL', '1'); at = AppTest.from_file(os.path.abspath('app.py')); at.session_state['transcript'] = SAMPLES[name]; at.run(timeout=60). SAMPLES and sample_names come from meeting_notes.samples.\n2. find(at.button, 'Generate notes').click().run(timeout=60).\n3. find(at.text_area, 'Summary').input('Checked for the release').run(timeout=60).\n4. notes = at.session_state['notes']; assert 'Checked for the release' in notes_to_markdown(notes) from meeting_notes.export_md; assert action_items_to_csv(notes.action_items).startswith('Task') from meeting_notes.export_csv. Last line: assert not at.exception."
 files = ["tests/test_release_smoke.py"]
 test = "tests/test_release_smoke.py"
 context = ["app.py", "meeting_notes/ui_edit.py"]
@@ -170,7 +177,7 @@ title = "Check that the documentation index has no broken links"
 complexity = "S"
 objective = "A release with broken guide links looks unfinished."
 behaviour = "release_check also fails when a link in docs/index.md points to a file that does not exist."
-hint = "re.findall(r'\\]\\(([^)]+\\.md)\\)', index_text); check (Path('docs') / link).exists()."
+hint = "re.findall(r'\\]\\(([^)]+\\.md)\\)', index_text); check (Path('docs') / link).exists(). Do this only when docs/index.md exists; a folder without it is no failure here."
 files = ["meeting_notes/release_check.py", "tests/test_release_check_links.py"]
 test = "tests/test_release_check_links.py"
 needs = ["T0214-04", "T0214-03"]

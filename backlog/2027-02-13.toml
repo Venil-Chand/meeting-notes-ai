@@ -79,8 +79,8 @@ id = "T0213-05"
 title = "Add a self-check command"
 complexity = "S"
 objective = "One command that reports Python, the key packages and whether Ollama answers makes setup problems easy to diagnose, including on Windows."
-behaviour = "meeting_notes/selfcheck.py, runnable as 'python -m meeting_notes.selfcheck', prints 'Python 3.x', streamlit and pydantic versions and 'Ollama: reachable, N models' or 'Ollama: not reachable at <url>', always exiting 0."
-hint = "Use OllamaClient(base_url from MEETING_NOTES_OLLAMA_URL or DEFAULT_URL, timeout=5).list_models() inside try/except Exception."
+behaviour = "meeting_notes/selfcheck.py, runnable as 'python -m meeting_notes.selfcheck', prints 'Python 3.x', streamlit and pydantic versions and 'Ollama: reachable, models installed: N' or 'Ollama: not reachable at <url>', always exiting 0."
+hint = "Write everything into def main() and end the file with: if __name__ == '__main__': main(). url = os.environ.get('MEETING_NOTES_OLLAMA_URL') or DEFAULT_URL. try: models = OllamaClient(base_url=url, timeout=5).list_models(); print(f'Ollama: reachable, models installed: {len(models)}') except Exception: print(f'Ollama: not reachable at {url}')."
 files = ["meeting_notes/selfcheck.py", "tests/test_selfcheck.py"]
 test = "tests/test_selfcheck.py"
 context = ["meeting_notes/ollama_client.py"]
@@ -92,6 +92,22 @@ p = subprocess.run([sys.executable, "-m", "meeting_notes.selfcheck"], capture_ou
 assert p.returncode == 0, p.stderr
 for needle in ("Python 3.", "streamlit", "pydantic", "Ollama: not reachable at http://127.0.0.1:9"):
     assert needle in p.stdout, (needle, p.stdout)
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+class Ollama(BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = b'{"models": [{"name": "gemma4:e4b"}]}'
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+    def log_message(self, *args): pass
+server = HTTPServer(("127.0.0.1", 0), Ollama)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+env["MEETING_NOTES_OLLAMA_URL"] = f"http://127.0.0.1:{server.server_port}"
+p = subprocess.run([sys.executable, "-m", "meeting_notes.selfcheck"], capture_output=True, text=True, env=env, timeout=120)
+server.shutdown()
+assert p.returncode == 0 and "Ollama: reachable, models installed: 1" in p.stdout, "with a running Ollama: " + p.stdout + p.stderr
 '''
 
 [[tasks]]
@@ -127,6 +143,15 @@ os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
 at = AppTest.from_file(os.path.abspath("app.py")).run(timeout=60)
 assert not (errors := [e.message for e in at.exception]), errors
 assert any("ollama pull gemma4:e4b" in c.value for c in at.sidebar.caption)
+def page():
+    from meeting_notes.ui_sidebar import render_sidebar
+    class Client:
+        def list_models(self):
+            return ["gemma4:e4b", "other:1b"]
+    render_sidebar(Client())
+at = AppTest.from_function(page).run(timeout=60)
+assert not (errors := [e.message for e in at.exception]), errors
+assert not any("ollama pull" in c.value for c in at.sidebar.caption), "Gemma 4 is installed here, so there must be no tip"
 '''
 
 [[tasks]]
