@@ -354,7 +354,8 @@ def merge(path, old, new):
 
 PLACES = """How to answer for {0}: it is a long file, so never repeat it. Its block holds only the changed places in this form.
 The lines under SEARCH are copied exactly from the file above, only the ones you change and one next to a new line; the
-lines under ======= take their place. Everything else stays as it is, so do not repeat it. Example with a new import, one changed
+lines under ======= take their place. Everything else stays as it is, so do not repeat it. To delete
+lines, leave the part under ======= empty. Example with a new import, one changed
 line and one new function:
 
 FILE: {0}
@@ -388,7 +389,7 @@ def in_parts(path, text):
     """Long existing code: rewriting it whole is slow on a CPU, and small models lose or double lines. Modules below
     100 lines do better with the whole file (tried side by side). In app.py, one long script, whole answers kept
     dropping lines that had nothing to do with the task, so there changed places are asked for much earlier."""
-    least = 40 if path == "app.py" else 100
+    least = 30 if path == "app.py" else 100
     return bool(text) and text.count("\n") >= least and bool(re.match(r"(app|(meeting_notes|evaluation)/\w+)\.py$", path))
 
 
@@ -492,6 +493,14 @@ def summarize(problem, limit=25):
                   "says; if only your own test does, use the exact label from the app code."
                   for kind, label in dict.fromkeys(re.findall(
                       r"^>.*at\.(\w+) if \w+\.label == [\"']([^\"']+)[\"']\]\[0\]", problem, flags=re.M))]
+    if re.search(r"There are multiple .{0,20}elements with the same", problem):  # Streamlit does not say where
+        drawn = {}
+        for path in ["app.py", *sorted(f"meeting_notes/{f.name}" for f in (ROOT / "meeting_notes").glob("*.py"))]:
+            for n, line in enumerate((read(path) or "").splitlines(), 1):
+                for call in re.findall(r"""st\.(?:sidebar\.)?(\w+)\(\s*(f?(?:'[^']*'|"[^"]*"))""", line):
+                    drawn.setdefault(call, []).append(f"{path}, line {n}: {line.strip()}")
+        hints += ["Hint: these lines draw the same element twice. Keep one of them, and delete the other one together with the "
+                  "lines that belong to it:\n" + "\n".join(places) for places in drawn.values() if len(places) > 1][:3]
     return "\n".join([lines[0], *app_errors, *(key or lines[1:])[:limit], *hints])
 
 

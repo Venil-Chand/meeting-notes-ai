@@ -370,7 +370,7 @@ def test_develop_asks_only_for_the_changed_parts_of_a_long_file(repo, monkeypatc
 
 def test_the_page_is_changed_in_places_much_earlier_than_a_module():
     asked = lambda path, lines: agent.in_parts(path, "x = 1\n" * lines)  # noqa: E731
-    assert [asked("app.py", n) for n in (39, 40)] == [asked("meeting_notes/a.py", n) for n in (99, 100)] == [False, True]
+    assert [asked("app.py", n) for n in (29, 30)] == [asked("meeting_notes/a.py", n) for n in (99, 100)] == [False, True]
     assert not asked("tests/test_a.py", 300) and not agent.in_parts("app.py", None)
 
 
@@ -586,6 +586,16 @@ def test_summarize_reads_the_output_of_a_check_that_runs_pytest_itself():
     text = agent.summarize(outer)
     assert "IndexError: list index out of range" in text and "assert 1 == 2" in text and "ScriptRunContext" not in text
     assert "the app shows no button labelled 'Create'" in text
+
+
+def test_summarize_names_the_lines_that_draw_an_element_twice(repo):
+    agent.write_all({"app.py": "import streamlit as st\nst.button('Go')\nst.button('Stop')\n",
+                     "meeting_notes/ui_edit.py": "def page(st, i):\n    down = st.button(f'Down {i}', key=f'd{i}')\n"
+                     "    if i and st.button(f'Down {i}', key=f'd{i}'):\n        pass\n"})
+    text = agent.summarize("The acceptance check failed:\nE   the page shows an error: ['There are multiple elements with the same `key=...")
+    assert "meeting_notes/ui_edit.py, line 2: down = st.button(f'Down {i}', key=f'd{i}')" in text
+    assert "meeting_notes/ui_edit.py, line 3: if i and" in text and "'Go'" not in text
+    assert "twice" not in agent.summarize("The acceptance check failed:\nE   assert 1 == 2")
 
 
 def test_summarize_names_the_missing_import_and_its_file(repo):
