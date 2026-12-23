@@ -292,7 +292,7 @@ title = "Remember that the notes were edited"
 complexity = "S"
 objective = "Later steps (regenerating, exporting) need to know the notes contain human edits."
 behaviour = "render_editor sets st.session_state['edited'] = True whenever it saves a change; app.py sets it to False after a new generation."
-hint = "One line directly above every line in which render_editor stores st.session_state['notes']; below it the line would never run, because st.rerun() comes first."
+hint = "One line directly above every line in which render_editor stores st.session_state['notes'], with the same indentation and so inside the same if block; below it the line would never run, because st.rerun() comes first."
 files = ["meeting_notes/ui_edit.py", "app.py", "tests/test_app_edited_flag.py"]
 test = "tests/test_app_edited_flag.py"
 needs = ["T0202-04"]

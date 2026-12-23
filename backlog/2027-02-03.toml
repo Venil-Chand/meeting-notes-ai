@@ -170,8 +170,8 @@ id = "T0203-08"
 title = "Protect edits from an accidental regeneration"
 complexity = "M"
 objective = "Pressing Generate notes again would throw away careful edits. The app asks for confirmation first."
-behaviour = "When st.session_state['edited'] is True, 'Generate notes' shows st.warning mentioning 'Replace my edits' and keeps the notes unless the 'Replace my edits' checkbox is ticked; render_editor sets 'edited' to True on any saved change."
-hint = "Draw the checkbox BEFORE the button and outside its if block; inside it, Streamlit removes the checkbox on the next rerun and the tick is lost. In app.py, on the line above if st.button('Generate notes'): write replace = st.checkbox('Replace my edits') if st.session_state.get('edited') else True. Then inside the button's block: if not replace: st.warning(\"Your edits would be lost. Tick 'Replace my edits' to generate again.\") else: generate as before and set st.session_state['edited'] = False. In render_editor put st.session_state['edited'] = True directly above every line that stores st.session_state['notes']; below it the line would never run, because st.rerun() comes first."
+behaviour = "When st.session_state['edited'] is True, 'Generate notes' shows st.warning mentioning 'Replace my edits' and keeps the notes unless the 'Replace my edits' checkbox is ticked; render_editor sets 'edited' to True on any saved change, but not by only showing the notes."
+hint = "Draw the checkbox BEFORE the button and outside its if block; inside it, Streamlit removes the checkbox on the next rerun and the tick is lost. In app.py, on the line above if st.button('Generate notes'): write replace = st.checkbox('Replace my edits') if st.session_state.get('edited') else True. Then inside the button's block: if not replace: st.warning(\"Your edits would be lost. Tick 'Replace my edits' to generate again.\") else: generate as before and set st.session_state['edited'] = False. In render_editor put st.session_state['edited'] = True directly above every line that stores st.session_state['notes'], with the same indentation, so that it stands inside the same if block and runs only when something has changed; below that line it would never run, because st.rerun() comes first."
 files = ["app.py", "meeting_notes/ui_edit.py", "tests/test_app_regenerate_guard.py"]
 test = "tests/test_app_regenerate_guard.py"
 needs = ["T0202-04", "T0124-08"]
@@ -184,6 +184,9 @@ at = AppTest.from_file(os.path.abspath("app.py"))
 at.session_state["transcript"] = "Priya: I'll check the pricing page by Friday."
 at.session_state["notes"] = MeetingNotes(summary="Draft.")
 at.run(timeout=60)
+def unedited():
+    return not ("edited" in at.session_state and at.session_state["edited"]) and not [c for c in at.checkbox if c.label == "Replace my edits"]
+assert unedited(), "showing the editor is no edit: set the mark inside the if block that stores a change"
 [t for t in at.text_area if t.label == "Summary"][0].input("My careful edit.").run()
 [b for b in at.button if b.label == "Generate notes"][0].click().run()
 assert not (errors := [e.message for e in at.exception]), errors
@@ -192,6 +195,8 @@ assert any("Replace my edits" in w.value for w in at.warning)
 [c for c in at.checkbox if c.label == "Replace my edits"][0].check().run()
 [b for b in at.button if b.label == "Generate notes"][0].click().run()
 assert at.session_state["notes"].summary != "My careful edit."
+at.run(timeout=60)
+assert unedited(), "freshly generated notes are not edited"
 '''
 
 [[tasks]]
