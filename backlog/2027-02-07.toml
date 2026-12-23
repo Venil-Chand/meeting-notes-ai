@@ -62,8 +62,8 @@ id = "T0207-04"
 title = "Turn every failure into a plain message with a next step"
 complexity = "S"
 objective = "People need to know what to do: start Ollama, pull the model, wait longer, or try another model."
-behaviour = "friendly_error(exc) in meeting_notes/errors.py says in full sentences what happened and what to do next: OllamaUnavailable -> contains 'Start Ollama'; ModelNotFound -> its own message (contains 'ollama pull'); OllamaTimeout -> contains 'longer timeout' and 'smaller model'; GenerationError -> its own message, then 'Try again or choose another model.'; anything else -> 'Something went wrong: <error>.' and a next step."
-hint = "Import OllamaUnavailable, ModelNotFound and OllamaTimeout from meeting_notes.ollama_client and GenerationError from meeting_notes.pipeline at the top. isinstance checks in that order, ModelNotFound before the general OllamaError. Never only two or three words, for example: 'The app cannot reach Ollama. Start Ollama on this computer and then generate the notes again.', 'The model did not answer in time. Set a longer timeout in the sidebar or choose a smaller model.', f'{exc} Try again or choose another model.', f'Something went wrong: {exc}. Try again, or restart the app if it happens again.'"
+behaviour = "friendly_error(exc) in meeting_notes/errors.py says in full sentences what happened and what to do next: OllamaUnavailable -> contains 'Start Ollama'; ModelNotFound -> its own message (contains 'ollama pull'); OllamaTimeout -> contains 'longer timeout' and 'smaller model'; GenerationError -> its own message, then 'Try again or choose another model.' unless the message says 'Try again' already; anything else -> 'Something went wrong: <error>.' and a next step."
+hint = "Import OllamaUnavailable, ModelNotFound and OllamaTimeout from meeting_notes.ollama_client and GenerationError from meeting_notes.pipeline at the top. isinstance checks in that order, ModelNotFound before the general OllamaError. Never only two or three words, for example: 'The app cannot reach Ollama. Start Ollama on this computer and then generate the notes again.', 'The model did not answer in time. Set a longer timeout in the sidebar or choose a smaller model.', f'Something went wrong: {exc}. Try again, or restart the app if it happens again.' For a GenerationError: text = str(exc); return text if 'Try again' in text else text + ' Try again or choose another model.'"
 files = ["meeting_notes/errors.py", "tests/test_errors_friendly.py"]
 test = "tests/test_errors_friendly.py"
 context = ["meeting_notes/ollama_client.py", "meeting_notes/pipeline.py"]
@@ -78,6 +78,8 @@ for exc, words in [(OllamaUnavailable("down"), "Start Ollama"), (OllamaTimeout("
     text = friendly_error(exc)
     assert words in text, (words, text)
     assert len(text.split()) >= 8, f"say what happened and what to do next, not only: {text}"
+told = "The answer could not be read. Try again or choose another model."
+assert friendly_error(GenerationError(told)) == told, "the advice must not stand there twice"
 assert "ollama pull tiny" in friendly_error(ModelNotFound("Run: ollama pull tiny"))
 assert friendly_error(RuntimeError("boom")).startswith("Something went wrong")
 '''
@@ -178,7 +180,7 @@ title = "Keep the message of a failed generation on the page"
 complexity = "S"
 objective = "The message about a failure disappears with the next click. It should stay until a generation succeeds."
 behaviour = "When a generation fails, app.py stores the message in st.session_state['last_error'] and shows it once with st.error, above the notes. The message stays there when the page runs again and disappears after the next successful generation."
-hint = "Three small changes in app.py; write no new function and keep every other line.\n1. The except line of the generation is except Exception as exc:, and the one line in its block stores the message instead of showing it: st.session_state['last_error'] = friendly_error(exc)\n2. In the try block, directly below the last line that stores the new notes and with the same indentation: st.session_state['last_error'] = None\n3. Directly above the line if st.session_state.get('notes'): a new block without indentation:\nif st.session_state.get('last_error'):\n    st.error(st.session_state['last_error'])"
+hint = "Three small changes in app.py; write no new function and keep every other line.\n1. The except line of the generation is except Exception as exc:, and its block has exactly one line, which stores the message: st.session_state['last_error'] = friendly_error(exc). No st.error remains there, because step 3 shows the message.\n2. In the try block, directly below the last line that stores the new notes and with the same indentation: st.session_state['last_error'] = None\n3. Directly above the line if st.session_state.get('notes'): a new block without indentation:\nif st.session_state.get('last_error'):\n    st.error(st.session_state['last_error'])"
 files = ["app.py", "tests/test_app_last_error.py"]
 test = "tests/test_app_last_error.py"
 needs = ["T0207-06"]

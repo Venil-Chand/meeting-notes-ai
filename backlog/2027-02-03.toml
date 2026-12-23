@@ -185,6 +185,38 @@ assert at.session_state["notes"].summary != "My careful edit."
 '''
 
 [[tasks]]
+id = "T0203-09"
+title = "Protect added, deleted and moved items like changed fields"
+complexity = "S"
+objective = "Only a changed field counted as an edit. An added, deleted or moved item could be overwritten by a new generation without a question."
+behaviour = "app.py keeps a copy of the generated notes in st.session_state['generated_notes']. Whenever the page runs and there is such a copy, st.session_state['edited'] is True if the current notes differ from it and False if they are the same."
+hint = "Two places in app.py; every other line stays.\n1. Directly below the line that stores the new notes in st.session_state['notes'], with the same indentation (in place of an older line that sets generated_notes, if there is one): st.session_state['generated_notes'] = st.session_state['notes'].model_copy(deep=True)\n2. Directly above the line that starts with replace = st.checkbox('Replace my edits'): two new lines without indentation:\nif st.session_state.get('generated_notes'):\n    st.session_state['edited'] = st.session_state.get('notes') != st.session_state['generated_notes']"
+files = ["app.py", "tests/test_app_every_edit.py"]
+test = "tests/test_app_every_edit.py"
+needs = ["T0203-08", "T0203-05"]
+check = '''
+import os
+from streamlit.testing.v1 import AppTest
+os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
+at = AppTest.from_file(os.path.abspath("app.py"))
+at.session_state["transcript"] = "Priya: I'll check the pricing page by Friday."
+at.run(timeout=60)
+press = lambda label: [b for b in at.button if b.label == label][0].click().run(timeout=60)
+tick = lambda: [c for c in at.checkbox if c.label == "Replace my edits"]
+press("Generate notes")
+assert "generated_notes" in at.session_state and at.session_state["generated_notes"] == at.session_state["notes"], "keep a copy of the generated notes"
+assert not tick(), "nothing has been edited yet"
+press("Add action item")
+assert at.session_state["edited"] is True and tick(), "an added item is an edit"
+kept = at.session_state["notes"]
+press("Generate notes")
+assert at.session_state["notes"] == kept, "a new generation must not overwrite the added item without the tick"
+at.session_state["notes"] = at.session_state["generated_notes"].model_copy(deep=True)
+at.run(timeout=60)
+assert at.session_state["edited"] is False and not tick(), "the same notes as generated are not edited"
+'''
+
+[[tasks]]
 id = "T0203-R1"
 reserve = true
 title = "Undo the last deletion"
@@ -216,8 +248,8 @@ reserve = true
 title = "Move action items with buttons"
 complexity = "M"
 objective = "Reordering should not require deleting and re-adding."
-behaviour = "render_editor shows 'Move action item n up' buttons (not for the first item) using move_action_item."
-hint = "if i > 0 and st.button(f'Move action item {i + 1} up', key=f'up_{item.id}'): st.session_state['notes'] = move_action_item(..., item.id, -1); st.rerun()."
+behaviour = "render_editor shows 'Move action item n up' (not for the first item) and 'Move action item n down' (not for the last item), using move_action_item."
+hint = "Inside the loop over the items, below the other fields of an item:\nif i > 0 and st.button(f'Move action item {i + 1} up', key=f'up_{item.id}'):\n    st.session_state['notes'] = move_action_item(st.session_state['notes'], item.id, -1)\n    st.rerun()\nif i < len(notes.action_items) - 1 and st.button(f'Move action item {i + 1} down', key=f'down_{item.id}'):\n    the same with step 1"
 files = ["meeting_notes/ui_edit.py", "tests/test_app_move_item.py"]
 test = "tests/test_app_move_item.py"
 context = ["meeting_notes/editing.py"]
@@ -231,7 +263,10 @@ at = AppTest.from_file(os.path.abspath("app.py"))
 at.session_state["transcript"] = "Alex: hi"
 at.session_state["notes"] = MeetingNotes(action_items=[{"task": "a"}, {"task": "b"}])
 at.run(timeout=60)
-assert not [b for b in at.button if b.label == "Move action item 1 up"]
+moves = lambda: sorted(b.label for b in at.button if b.label.startswith("Move action item"))
+assert moves() == ["Move action item 1 down", "Move action item 2 up"], moves()
 [b for b in at.button if b.label == "Move action item 2 up"][0].click().run()
 assert [a.task for a in at.session_state["notes"].action_items] == ["b", "a"]
+[b for b in at.button if b.label == "Move action item 1 down"][0].click().run()
+assert [a.task for a in at.session_state["notes"].action_items] == ["a", "b"]
 '''
