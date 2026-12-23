@@ -230,7 +230,7 @@ title = "Show a progress bar for long meetings"
 complexity = "M"
 objective = "People should see how far a long generation has got."
 behaviour = "app.py passes on_progress to generate_notes and updates an st.progress bar with progress_text."
-hint = "bar = st.progress(0.0); on_progress=lambda d, t: bar.progress(d / t, text=progress_text(d, t))."
+hint = "bar = st.progress(0.0); on_progress=lambda d, t: bar.progress(d / t, text=progress_text(d, t)).\nThe test generates notes from a long transcript with the stand-in model, asserts that st.session_state['notes'].action_items is not empty and that 'on_progress' stands in the text of app.py. It does not look for the bar on the page: the page may show it only while it works."
 files = ["app.py", "tests/test_app_progress.py"]
 test = "tests/test_app_progress.py"
 context = ["meeting_notes/render.py"]

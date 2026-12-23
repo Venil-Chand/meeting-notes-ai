@@ -212,7 +212,7 @@ title = "Add a fictional sample where plans change mid-meeting"
 complexity = "M"
 objective = "A reference meeting with a correction, a reassignment and a withdrawn task lets people see reconciliation work and gives the evaluation a hard case."
 behaviour = "A 'Change of plans' sample in meeting_notes/samples.py with 'I meant', 'instead' and 'never mind' (or 'no need to'), and its example result in meeting_notes/examples.py with quotes copied from it."
-hint = "Write a short invented meeting; the example's action items are the final state after the changes."
+hint = "Write a short invented meeting; the example's action items are the final state after the changes. Decisions and open questions are dicts with exactly the keys text and quote; action items have task, owner, deadline and quote. The owner is 'Unassigned' when nobody took the task, the deadline 'Not specified' when no time was named; never None."
 files = ["meeting_notes/samples.py", "meeting_notes/examples.py", "tests/test_sample_change_of_plans.py"]
 test = "tests/test_sample_change_of_plans.py"
 needs = ["T0120-01", "T0120-04"]
@@ -224,4 +224,7 @@ low = t.lower()
 assert "i meant" in low and "instead" in low and ("never mind" in low or "no need to" in low)
 r = example_result("Change of plans")
 assert r["action_items"] and all(a["quote"] in t for a in r["action_items"] if a["quote"])
+assert all(set(x) == {"text", "quote"} for x in r["decisions"] + r["open_questions"]), f"every decision and open question has exactly the keys text and quote: {r}"
+assert all(set(x) == {"task", "owner", "deadline", "quote"} for x in r["action_items"]), f"every action item has exactly the keys task, owner, deadline and quote: {r}"
+assert all(x["task"] and x["owner"] and x["deadline"] for x in r["action_items"]), f"write 'Unassigned' for a missing owner and 'Not specified' for a missing deadline, never None: {r}"
 '''

@@ -46,7 +46,7 @@ title = "Find requests that someone accepted"
 complexity = "M"
 objective = "'Sam, can you update the FAQ?' followed by Sam saying 'Sure' is an action item owned by Sam. A declined request is not."
 behaviour = "find_accepted_requests(transcript) in meeting_notes/commitments.py: a sentence '<Name>, can/could/would you <task>?' whose next turn is by that Name and starts with sure, yes, yeah, ok, okay, will do, of course or no problem gives {task, owner: Name, quote: the request sentence}."
-hint = "Work on turns = split_turns(transcript) by index. m = re.search(r'([A-Z][a-z]+), (?:can|could|would) you (.+?)\\?', text). Accepted means turns[i + 1][0] == name and re.match(r'(sure|yes|yeah|ok|okay|will do|of course|no problem)\\b', turns[i + 1][1].lower().strip(' \"')) finds something; the \\b is needed, because Yesterday is not yes. Capitalise the task."
+hint = "Work on turns = split_turns(transcript) by index. m = re.search(r'([A-Z][a-z]+), (?:can|could|would) you (.+?)\\?', text). Accepted means turns[i + 1][0] == name and re.match(r'(sure|yes|yeah|ok|okay|will do|of course|no problem)\\b', turns[i + 1][1].lower().strip(' \"')) finds something; the \\b is needed, because Yesterday is not yes. The task gets a large first letter with task = task[0].upper() + task[1:]; .capitalize() would turn Monday into monday."
 files = ["meeting_notes/commitments.py", "tests/test_commitments_requests.py"]
 test = "tests/test_commitments_requests.py"
 context = ["meeting_notes/speakers.py"]
@@ -65,7 +65,7 @@ title = "Find tasks assigned directly to someone"
 complexity = "S"
 objective = "'Priya, please send the invoice' and 'Jordan will draft the plan' assign work even when the owner did not speak."
 behaviour = "find_assignments(transcript) in meeting_notes/commitments.py returns {task, owner, quote} for sentences '<Name>, please <task>.' and '<Name> will <task>.' where Name is one of the speakers of the transcript. Tasks that start with be, not or never are skipped."
-hint = "names = {speaker for speaker, _ in split_turns(transcript)}. Two regexes over each sentence: r'^([A-Z][a-z]+), please (.+?)[.!]?$' and r'^([A-Z][a-z]+) will (.+?)[.!]?$'. Skip the sentence when the name is not in names, so 'Friday will be fine' and 'Everyone will join' give nothing, or when re.match(r'(be|not|never)\\b', task) finds something. Capitalise the task."
+hint = "names = {speaker for speaker, _ in split_turns(transcript)}. Two regexes over each sentence: r'^([A-Z][a-z]+), please (.+?)[.!]?$' and r'^([A-Z][a-z]+) will (.+?)[.!]?$'. Skip the sentence when the name is not in names, so 'Friday will be fine' and 'Everyone will join' give nothing, or when re.match(r'(be|not|never)\\b', task) finds something. The task gets a large first letter with task = task[0].upper() + task[1:]; .capitalize() would turn Monday into monday."
 files = ["meeting_notes/commitments.py", "tests/test_commitments_assignments.py"]
 test = "tests/test_commitments_assignments.py"
 needs = ["T0121-03"]
@@ -181,7 +181,7 @@ title = "Split two commitments made in one sentence"
 complexity = "S"
 objective = "'I'll draft the agenda and book the room' is two tasks. Splitting them keeps each owner-task pair clear."
 behaviour = "find_commitments splits a task on ' and ' followed by a verb from a small list (book, send, draft, check, update, write, call, email, share, prepare) into separate items with the same owner and quote."
-hint = "parts = re.split(r' and (?=(?:book|send|draft|check|update|write|call|email|share|prepare)\\b)', task); emit one item per part, capitalised."
+hint = "parts = re.split(r' and (?=(?:book|send|draft|check|update|write|call|email|share|prepare)\\b)', task); one item per part, each with a large first letter: part[0].upper() + part[1:]."
 files = ["meeting_notes/commitments.py", "tests/test_commitments_split.py"]
 test = "tests/test_commitments_split.py"
 needs = ["T0127-01"]

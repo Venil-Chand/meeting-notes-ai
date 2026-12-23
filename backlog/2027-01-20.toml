@@ -241,7 +241,7 @@ title = "Give every sample a hand-written example result"
 complexity = "M"
 objective = "Every sample offered in the app should have a reference answer, so the example flow works whichever sample is chosen."
 behaviour = "EXAMPLE_RESULTS in meeting_notes/examples.py has an entry for every name in sample_names(), each with the four keys and quotes copied word for word from its sample."
-hint = "Use exactly the sample names that are the keys of SAMPLES in meeting_notes/samples.py (shown above); do not invent new ones. For each, write the expected summary, decisions, action items and open questions, copying quotes exactly; use [] for empty sections."
+hint = "Use exactly the sample names that are the keys of SAMPLES in meeting_notes/samples.py (shown above); do not invent new ones. For each, write the expected summary, decisions, action items and open questions, copying quotes exactly; use [] for empty sections. Decisions and open questions are dicts with exactly the keys text and quote; action items have task, owner, deadline and quote. The owner is 'Unassigned' when nobody took the task, the deadline 'Not specified' when no time was named; never None."
 files = ["meeting_notes/examples.py", "tests/test_examples_all.py"]
 test = "tests/test_examples_all.py"
 context = ["meeting_notes/samples.py"]
@@ -256,6 +256,9 @@ for name in sample_names():
     quotes = [x["quote"] for key in ("decisions", "action_items", "open_questions") for x in r[key] if x["quote"]]
     wrong = [q for q in quotes if q not in SAMPLES[name]]
     assert not wrong, f"{name}: these quotes are not copied word for word from the sample: {wrong}"
+    assert all(set(x) == {"text", "quote"} for x in r["decisions"] + r["open_questions"]), f"{name}: every decision and open question has exactly the keys text and quote: {r}"
+    assert all(set(x) == {"task", "owner", "deadline", "quote"} for x in r["action_items"]), f"{name}: every action item has exactly the keys task, owner, deadline and quote: {r}"
+    assert all(x["task"] and x["owner"] and x["deadline"] for x in r["action_items"]), f"{name}: write 'Unassigned' for a missing owner and 'Not specified' for a missing deadline, never None: {r}"
 '''
 
 [[tasks]]
@@ -281,7 +284,7 @@ title = "Add a sample with a confirmed decision"
 complexity = "S"
 objective = "The pricing sample has no confirmed decision. A reference meeting with one agreed decision gives later decision work something real to check against."
 behaviour = "An 'Office move' sample in meeting_notes/samples.py and its example result in meeting_notes/examples.py with exactly one decision whose quote contains 'agreed' and appears in the transcript."
-hint = "Write a short fictional meeting of three or four lines. One of its lines is exactly Sarah: \"We agreed to move to the Harbour Street office in March.\" The quote of the decision is exactly this sentence without the name: We agreed to move to the Harbour Street office in March."
+hint = "Write a short fictional meeting of three or four lines. One of its lines is exactly Sarah: \"We agreed to move to the Harbour Street office in March.\" The quote of the decision is exactly this sentence without the name: We agreed to move to the Harbour Street office in March. Decisions and open questions are dicts with exactly the keys text and quote; action items have task, owner, deadline and quote. The owner is 'Unassigned' when nobody took the task, the deadline 'Not specified' when no time was named; never None."
 files = ["meeting_notes/samples.py", "meeting_notes/examples.py", "tests/test_sample_office_move.py"]
 test = "tests/test_sample_office_move.py"
 needs = ["T0120-01", "T0120-04"]
@@ -292,4 +295,7 @@ t = SAMPLES["Office move"]
 r = example_result("Office move")
 assert len(r["decisions"]) == 1 and r["decisions"][0]["quote"] in t
 assert "agreed" in r["decisions"][0]["quote"].lower()
+assert all(set(x) == {"text", "quote"} for x in r["decisions"] + r["open_questions"]), f"every decision and open question has exactly the keys text and quote: {r}"
+assert all(set(x) == {"task", "owner", "deadline", "quote"} for x in r["action_items"]), f"every action item has exactly the keys task, owner, deadline and quote: {r}"
+assert all(x["task"] and x["owner"] and x["deadline"] for x in r["action_items"]), f"write 'Unassigned' for a missing owner and 'Not specified' for a missing deadline, never None: {r}"
 '''

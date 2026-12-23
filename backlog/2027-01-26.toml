@@ -251,7 +251,7 @@ title = "Keep a confirmed decision that mentions a later date"
 complexity = "S"
 objective = "'We agreed to launch next week' is a decision with a date, not a postponed decision. Treating it as postponed hides real decisions."
 behaviour = "classify_statement(text) in meeting_notes/decisions.py returns 'decision' for a confirmed decision that mentions next week, after or later. It returns 'deferred' when the deciding itself is postponed (decide, revisit, park it, come back to) and when the sentence says that nothing was decided or agreed (not decided, never agreed, nothing was agreed, no decision)."
-hint = "Change only classify_statement. After the is_rejection line and before the is_deferral line add three steps. 1: low = text.lower(). 2: when re.search(r\"\\b(not|no|nothing|never|haven't|hasn't|didn't)(\\s+\\w+)?\\s+(decide|decided|decision|agree|agreed)\\b\", low) finds something, return 'deferred'. 3: when is_confirmed_decision(text) is True, is_suggestion(text) is False and re.search(r'\\b(decide|revisit|park it|come back to)\\b', low) finds nothing, return 'decision'. Keep the lines below and all other functions as they are."
+hint = "Change only classify_statement; all other functions stay. Two new questions go directly below the lines for is_rejection and above the line if is_deferral(text):, so the function begins like this:\n    if is_rejection(text): return 'rejected'   (as before)\n    low = text.lower()\n    if NOTHING_DECIDED finds something in low: return 'deferred'\n    if is_confirmed_decision(text) and not is_suggestion(text) and POSTPONED finds nothing in low: return 'decision'\n    if is_deferral(text): return 'deferred'   (as before, and all lines below it stay)\nThe order matters: is_deferral takes 'after the holidays' for a postponed decision, so the question for a confirmed decision has to come first.\nTwo constants above the function: NOTHING_DECIDED = re.compile(r\"\\b(not|no|nothing|never|haven't|hasn't|didn't)(\\s+\\w+)?\\s+(decide|decided|decision|agree|agreed)\\b\") and POSTPONED = re.compile(r'\\b(decide|revisit|park it|come back to)\\b'); use them with .search(low)."
 files = ["meeting_notes/decisions.py", "tests/test_decisions_dates.py"]
 test = "tests/test_decisions_dates.py"
 needs = ["T0126-05"]
@@ -259,7 +259,7 @@ check = '''
 from meeting_notes.decisions import classify_statement
 for t in ("We agreed to launch next week.", "We decided to move the launch until after the holidays.", "Approved: the new prices start next month.",
           "We agreed not to print the report.", "No, we agreed on Monday."):
-    assert classify_statement(t) == "decision", (t, classify_statement(t))
+    assert classify_statement(t) == "decision", f"{t!r} is {classify_statement(t)!r}: the new question for a confirmed decision must stand above if is_deferral(text):"
 for t in ("Let's decide about the redesign after that.", "We agreed to decide about the budget next week.", "We'll revisit pricing next week.",
           "We haven't agreed on the budget yet.", "We have not decided about the venue.", "Nothing was agreed about the colour.", "We never agreed on a date."):
     assert classify_statement(t) == "deferred", (t, classify_statement(t))
