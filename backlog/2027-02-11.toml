@@ -92,10 +92,10 @@ title = "Offer Undo, Reset and Move only when they can do something"
 complexity = "M"
 objective = "Buttons that do nothing make people doubt the app, and a deleted or added item has to count as an edit so that a new generation cannot silently overwrite it."
 behaviour = "In render_editor 'Undo delete' appears only after a deletion, 'Reset to generated notes' only when the notes differ from st.session_state['generated_notes'], and 'Move action item n down' not for the last item."
-hint = "Three places in render_editor; everything else stays. Each of these buttons is drawn once: copy all old lines of a place under SEARCH, so that none of them remains.\n1. The lines around st.button('Undo delete') become one block. It starts with if st.session_state.get('last_deleted') and st.button('Undo delete'): and its body holds the existing lines that put the item back.\n2. The lines around st.button('Reset to generated notes') become one block. It starts with if st.session_state.get('generated_notes') not in (None, st.session_state['notes']) and st.button('Reset to generated notes'): and its body is st.session_state['notes'] = st.session_state['generated_notes'].model_copy(deep=True) and st.rerun().\n3. If there is a button 'Move action item n down': draw it only if i < len(notes.action_items) - 1.\nIf the Undo delete or Reset button does not exist yet, add it below the loop as described; deleting an item then first stores (i, item) in st.session_state['last_deleted'], and Undo puts it back with insert(i, item) into a copied list and removes last_deleted."
+hint = "Change two single lines of render_editor; every other line stays as it is, and no block is added. In each line a condition and the word and go directly in front of st.button, so Python draws the button only if the condition holds:\n1. the line with st.button('Undo delete') gets st.session_state.get('last_deleted') and st.button('Undo delete')\n2. the line with st.button('Reset to generated notes') gets st.session_state.get('generated_notes') not in (None, st.session_state['notes']) and st.button('Reset to generated notes')\nWhat stands in front of st.button in these lines (if, or a name and =) stays in front of the condition."
 files = ["meeting_notes/ui_edit.py", "tests/test_app_useful_buttons.py"]
 test = "tests/test_app_useful_buttons.py"
-needs = ["T0211-11", "T0203-07", "T0203-09"]
+needs = ["T0211-11", "T0203-07", "T0203-09", "T0202-09", "T0203-10", "T0203-11"]
 check = '''
 import os
 from streamlit.testing.v1 import AppTest
@@ -265,10 +265,10 @@ title = "Explain what is happening while notes are generated"
 complexity = "S"
 objective = "On a laptop CPU generation takes a while. Naming the model and, for long meetings, the part being processed reassures people."
 behaviour = "progress_message(model, done=None, total=None) in meeting_notes/render.py returns the texts in the check. app.py uses it as the spinner text and shows a progress bar, with the same function for its text, only for meetings that are processed in parts."
-hint = "In render.py: if done is None: return f'Generating notes with {model}. This can take a minute on a laptop.'; otherwise f'Generating notes with {model}: part {done} of {total}.'. In app.py, where generate_notes is called: st.spinner(progress_message(model)); replace bar = st.progress(0.0) by area = st.empty(), and let on_progress(done, total) call area.progress(done / total, text=progress_message(model, done, total)) only if total > 1. A short meeting then leaves no empty bar behind. Keep everything else in app.py."
+hint = "render.py: if done is None: return f'Generating notes with {model}. This can take a minute on a laptop.'; otherwise return f'Generating notes with {model}: part {done} of {total}.'\napp.py, only around the call of generate_notes; everything else stays:\n1. These lines go directly above the line that starts with with st.spinner(, with the same indentation. If there are older lines there that make a progress bar or an on_progress function, these take their place:\narea = st.empty()\ndef on_progress(done, total):\n    if total > 1:\n        area.progress(done / total, text=progress_message(MODEL, done, total))\nMODEL stands for the chosen model, written as in the call of generate_notes.\n2. The spinner gets the text progress_message(MODEL).\n3. The call of generate_notes gets on_progress=on_progress, if it does not have it yet.\nA short meeting then leaves no empty bar behind."
 files = ["meeting_notes/render.py", "app.py", "tests/test_render_progress_message.py"]
 test = "tests/test_render_progress_message.py"
-needs = ["T0124-08"]
+needs = ["T0124-08", "T0206-07"]
 check = '''
 import os
 from streamlit.testing.v1 import AppTest
@@ -278,11 +278,17 @@ assert progress_message("gemma4:e4b", 2, 3) == "Generating notes with gemma4:e4b
 assert "progress_message(" in open("app.py", encoding="utf-8").read(), "use progress_message in app.py"
 os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
 at = AppTest.from_file(os.path.abspath("app.py"))
-at.session_state["transcript"] = "Priya: I'll check the pricing page by Friday."
-at.run(timeout=60)
-[b for b in at.button if b.label == "Generate notes"][0].click().run(timeout=60)
-assert not (errors := [e.message for e in at.exception]), errors
-assert at.session_state["notes"].action_items and len(at.get("progress")) == 0, "a short meeting leaves no progress bar"
+def progress_after(transcript):
+    at.session_state["transcript"] = transcript
+    at.run(timeout=60)
+    [b for b in at.button if b.label == "Generate notes"][0].click().run(timeout=60)
+    assert not (errors := [e.message for e in at.exception]), errors
+    assert at.session_state["notes"].action_items
+    return [p.proto.text for p in at.get("progress")]
+promise = "Priya: I'll check the pricing page by Friday."
+assert progress_after(promise) == [], "a short meeting leaves no progress bar"
+shown = progress_after("Alex: We looked at the numbers of the last month together.\n" * 300 + promise)
+assert len(shown) == 1 and shown[0].startswith("Generating notes with fake-model: part "), f"a long meeting shows which part is being processed: {shown}"
 '''
 
 [[tasks]]

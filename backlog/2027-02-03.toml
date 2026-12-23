@@ -217,8 +217,7 @@ assert at.session_state["edited"] is False and not tick(), "the same notes as ge
 '''
 
 [[tasks]]
-id = "T0203-R1"
-reserve = true
+id = "T0203-10"
 title = "Undo the last deletion"
 complexity = "M"
 objective = "Deleting the wrong item should be easy to reverse within the session."
@@ -243,8 +242,7 @@ assert [a.task for a in at.session_state["notes"].action_items] == ["a", "b"]
 '''
 
 [[tasks]]
-id = "T0203-R2"
-reserve = true
+id = "T0203-11"
 title = "Move action items with buttons"
 complexity = "M"
 objective = "Reordering should not require deleting and re-adding."
@@ -252,8 +250,8 @@ behaviour = "render_editor shows 'Move action item n up' (not for the first item
 hint = "Inside the loop over the items, below the other fields of an item:\nif i > 0 and st.button(f'Move action item {i + 1} up', key=f'up_{item.id}'):\n    st.session_state['notes'] = move_action_item(st.session_state['notes'], item.id, -1)\n    st.rerun()\nif i < len(notes.action_items) - 1 and st.button(f'Move action item {i + 1} down', key=f'down_{item.id}'):\n    the same with step 1"
 files = ["meeting_notes/ui_edit.py", "tests/test_app_move_item.py"]
 test = "tests/test_app_move_item.py"
-context = ["meeting_notes/editing.py"]
 needs = ["T0203-04", "T0202-07"]
+context = ["meeting_notes/editing.py"]
 check = '''
 import os
 from streamlit.testing.v1 import AppTest

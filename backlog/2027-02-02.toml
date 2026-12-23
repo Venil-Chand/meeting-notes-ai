@@ -204,8 +204,7 @@ assert at.session_state["notes"].action_items[0].task == "Check the pricing page
 '''
 
 [[tasks]]
-id = "T0202-R1"
-reserve = true
+id = "T0202-09"
 title = "Reset edits to the generated notes"
 complexity = "M"
 objective = "After heavy editing people sometimes want to start again from what the model produced."
