@@ -86,7 +86,7 @@ title = "Summarise what was read from a transcript"
 complexity = "S"
 objective = "A line such as '14 words, 3 lines, 2 speakers' confirms the right text was read before a slow model run starts."
 behaviour = "transcript_stats(text) in meeting_notes/inputs.py returns {'words', 'lines', 'speakers'} counting words in turn texts only (not speaker labels), non-empty lines and distinct speakers; describe_transcript(text) returns 'Transcript ready: W words, L lines, S speakers.'."
-hint = "turns = split_turns(text); words = sum(len(t.split()) for _, t in turns); lines = number of non-empty lines; speakers = len({s for s, _ in turns}). Create the file if it does not exist; keep any existing functions in it."
+hint = "Import the existing function: from meeting_notes.speakers import split_turns. turns = split_turns(text); words = sum(len(t.split()) for _, t in turns); lines = number of non-empty lines; speakers = len({s for s, _ in turns}). Create the file if it does not exist; keep any existing functions in it."
 files = ["meeting_notes/inputs.py", "tests/test_inputs_stats.py"]
 test = "tests/test_inputs_stats.py"
 context = ["meeting_notes/speakers.py"]
@@ -134,7 +134,7 @@ title = "Upload a UTF-8 text file"
 complexity = "M"
 objective = "Many meeting tools export transcripts as text files. Uploading avoids copy-paste mistakes, and the same validation applies."
 behaviour = "read_upload(file) in meeting_notes/ui_input.py returns validate_transcript(decode_upload(file.getvalue())); the 'Upload a file' option shows st.file_uploader('Upload a UTF-8 .txt file', type=['txt']) and stores an uploaded file's text as the transcript."
-hint = "uploaded = st.file_uploader(...); if uploaded is not None: try: st.session_state['transcript'] = read_upload(uploaded) ... except ValueError as e: st.error(str(e)). In a test choose 'Upload a file' in the radio, then at.file_uploader[0].set_value(('meeting.txt', b'Alex: Hi', 'text/plain')).run() uploads a file; read at.session_state['transcript'] afterwards."
+hint = "Only ui_input.py and the new test change:\n1. Import decode_upload, validate_transcript and describe_transcript from meeting_notes.inputs and add the function read_upload(file).\n2. In render_input add a part after the Paste part: elif source == 'Upload a file': uploaded = st.file_uploader('Upload a UTF-8 .txt file', type=['txt']); if uploaded is not None: inside try: text = read_upload(uploaded), store text in st.session_state['transcript'] and show st.success(describe_transcript(text)); except ValueError as e: st.error(str(e)).\n3. Write nothing for 'Try a sample': its picker already stands in app.py.\nIn a test choose 'Upload a file' in the radio, then at.file_uploader[0].set_value(('meeting.txt', b'Alex: Hi', 'text/plain')).run() uploads a file; read at.session_state['transcript'] afterwards."
 files = ["meeting_notes/ui_input.py", "tests/test_app_upload.py"]
 test = "tests/test_app_upload.py"
 context = ["meeting_notes/inputs.py"]

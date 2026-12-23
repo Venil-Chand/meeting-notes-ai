@@ -131,7 +131,7 @@ title = "Explain what to do when no model is installed"
 complexity = "M"
 objective = "A new user has Ollama but no model yet. The app must say which command to run instead of offering a model that does not exist."
 behaviour = "When Ollama answers but lists no models, render_sidebar shows st.sidebar.warning(no_models_message()). Without models, also when Ollama is not running, the 'Ollama model' select box is empty and the returned model is None; no made-up model name is offered."
-hint = "from meeting_notes.model_choice import choose_model, no_models_message (add no_models_message there if it is missing: a sentence containing 'ollama pull gemma4:e4b'). Exactly one warning may appear, so use try / except / else in render_sidebar: try: models = client.list_models(); except Exception as e: keep the existing warning and set models = []; else: if not models: st.sidebar.warning(no_models_message()). The else part runs only when Ollama answered, so an Ollama that is not running gives its own warning only. Then if models: the select box as now; otherwise st.sidebar.selectbox('Ollama model', [], index=None, placeholder='No model available') and None as the model, without 'fake-model'. Keep help texts, the timeout field, anything else in the sidebar and the returned dictionary."
+hint = "1. Import from meeting_notes.model_choice both choose_model and no_models_message. If no_models_message is missing there, add it: it returns a sentence containing 'ollama pull gemma4:e4b'.\n2. render_sidebar starts with try / except / else around client.list_models(): the except part keeps its existing warning and sets models = []; the else part shows st.sidebar.warning(no_models_message()) if the list is empty. This is the only place for the new warning: an if after the whole try statement would also run when Ollama is not running, and then two warnings appear.\n3. With models the select box stays as it is. Without models it is st.sidebar.selectbox('Ollama model', [], index=None, placeholder='No model available') and the returned model is None; the name 'fake-model' disappears from this file.\nKeep help texts, the timeout field, anything else in the sidebar and the returned dictionary."
 files = ["meeting_notes/ui_sidebar.py", "meeting_notes/model_choice.py", "tests/test_sidebar_no_models.py"]
 test = "tests/test_sidebar_no_models.py"
 needs = ["T0123-09", "T0207-06"]
@@ -156,7 +156,7 @@ for page, words in ((empty, "ollama pull gemma4:e4b"), (offline, "Start Ollama")
     at = AppTest.from_function(page).run(timeout=60)
     assert not (errors := [e.message for e in at.exception]), errors
     shown = [w.value for w in at.sidebar.warning]
-    assert len(shown) == 1 and words in shown[0], shown
+    assert len(shown) == 1 and words in shown[0], f"page {page.__name__}(): exactly one warning, with the words '{words}', not {shown}"
     offered = [o for s in at.sidebar.selectbox for o in s.options]
     assert offered == [] and at.session_state["settings"]["model"] is None, offered
 '''
@@ -167,18 +167,19 @@ title = "Write every error as a full sentence with a next step"
 complexity = "S"
 objective = "'Start Ollama' or 'Try again' on its own does not tell people what went wrong."
 behaviour = "friendly_error in meeting_notes/errors.py says what happened and what to do next in complete sentences for every kind of error. A GenerationError keeps its own message, so a transcript that is too long is reported as too long."
-hint = "Every message has one sentence for what happened and one for the next step, never only two or three words. OllamaUnavailable: 'The app cannot reach Ollama. Start Ollama on this computer and then generate the notes again.' OllamaTimeout: 'The model did not answer in time. Set a longer timeout in the sidebar or choose a smaller model.' ModelNotFound: keep its own message with the ollama pull command, and the installed models if the function lists them. A message about memory, if there is one, gets the same two sentences and keeps its words. GenerationError: text = str(exc); add ' Try again or choose another model.' unless 'Try again' is already in text. Any other error: 'Something went wrong: <error>. Try again, or restart the app if it happens again.' Keep the order of the isinstance checks and the installed parameter if there is one."
+hint = "Every message has one sentence for what happened and one for the next step, never only two or three words. OllamaUnavailable: 'The app cannot reach Ollama. Start Ollama on this computer and then generate the notes again.' OllamaTimeout: 'The model did not answer in time. Set a longer timeout in the sidebar or choose a smaller model.' ModelNotFound: keep its own message with the ollama pull command, and the installed models if the function lists them. The check for the word memory stays where it is and keeps its text. GenerationError: text = str(exc); add ' Try again or choose another model.' unless 'Try again' is already in text. Any other error: 'Something went wrong: <error>. Try again, or restart the app if it happens again.' Keep the order of the isinstance checks and the installed parameter if there is one."
 files = ["meeting_notes/errors.py", "tests/test_errors_sentences.py"]
 test = "tests/test_errors_sentences.py"
 needs = ["T0207-04"]
 context = ["meeting_notes/ollama_client.py"]
 check = '''
 from meeting_notes.errors import friendly_error
-from meeting_notes.ollama_client import OllamaUnavailable, ModelNotFound, OllamaTimeout
+from meeting_notes.ollama_client import OllamaUnavailable, ModelNotFound, OllamaTimeout, OllamaError
 from meeting_notes.pipeline import GenerationError
 cases = [(OllamaUnavailable("down"), "Start Ollama"), (OllamaTimeout("slow"), "longer timeout"), (OllamaTimeout("slow"), "smaller model"),
          (GenerationError("The answer was not valid."), "Try again"), (GenerationError("This transcript is too long to process on this computer."), "too long"),
-         (ModelNotFound("Model tiny is not installed. Run: ollama pull tiny"), "ollama pull tiny"), (RuntimeError("boom"), "Something went wrong")]
+         (ModelNotFound("Model tiny is not installed. Run: ollama pull tiny"), "ollama pull tiny"), (RuntimeError("boom"), "Something went wrong"),
+         (OllamaError("model requires more system memory (8.0 GiB) than is available (4.1 GiB)"), "smaller model")]
 for exc, words in cases:
     text = friendly_error(exc)
     assert words in text, (words, text)
@@ -235,8 +236,8 @@ id = "T0211-18"
 title = "Make Generate notes the main button"
 complexity = "S"
 objective = "All buttons look the same and Clear sits directly above Generate, so people can wipe their notes by mistake. The next step should stand out."
-behaviour = "In app.py the 'Generate notes' button is drawn with type='primary'. 'Clear transcript and results' appears only when st.session_state holds a transcript or notes, and is drawn below the transcript input, so it appears as soon as a transcript is chosen."
-hint = "Add type='primary' to the existing st.button('Generate notes', ...) call and keep its other arguments. Move the whole existing 'Clear transcript and results' block to the line directly above the first line that belongs to generating (the 'Replace my edits' checkbox or the check for a transcript), and change its condition to: if (st.session_state.get('transcript') or st.session_state.get('notes')) and st.button('Clear transcript and results'):. There must be only one such button. Keep everything else in app.py."
+behaviour = "In app.py the 'Generate notes' button is drawn with type='primary', so it stands out as the next step. 'Clear transcript and results' still appears only when there is a transcript or notes."
+hint = "Add the argument type='primary' to the existing st.button('Generate notes', ...) call in app.py and keep its other arguments. Change nothing else in app.py."
 files = ["app.py", "tests/test_app_main_button.py"]
 test = "tests/test_app_main_button.py"
 needs = ["T0211-02", "T0211-09", "T0208-02"]
