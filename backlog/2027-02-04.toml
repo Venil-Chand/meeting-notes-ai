@@ -128,12 +128,19 @@ from meeting_notes.models import MeetingNotes
 text, name = markdown_download(MeetingNotes(summary="Edited."), "Meeting notes", datetime.date(2027, 2, 4))
 assert "Edited." in text and name == "meeting-notes-2027-02-04.md"
 os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
-at = AppTest.from_file(os.path.abspath("app.py"))
-at.session_state["transcript"] = "Alex: hi"
-at.session_state["notes"] = MeetingNotes(summary="Edited.")
-at.run(timeout=60)
-assert not (errors := [e.message for e in at.exception]), errors
-assert any(b.proto.label == "Download notes (Markdown)" for b in at.get("download_button"))
+def page(summary):
+    at = AppTest.from_file(os.path.abspath("app.py"))
+    at.session_state["transcript"] = "Alex: hi"
+    at.session_state["notes"] = MeetingNotes(summary=summary)
+    at.run(timeout=60)
+    assert not (errors := [e.message for e in at.exception]), errors
+    return at
+def link(at):  # the address of the file changes with its content
+    return [b.proto.url for b in at.get("download_button") if b.proto.label == "Download notes (Markdown)"]
+at = page("First.")
+assert link(at) and link(at)[0].endswith(".md"), link(at)
+[t for t in at.text_area if t.label == "Summary"][0].input("Edited.").run()
+assert link(at) == link(page("Edited.")) != link(page("First.")), "the file must hold the notes with the latest edit"
 '''
 
 [[tasks]]
@@ -142,7 +149,7 @@ title = "Add a meeting title and date to the export"
 complexity = "M"
 objective = "Exported notes need context: which meeting and when."
 behaviour = "notes_to_markdown(notes, title, day=None) writes '_Date: 4 February 2027_' under the title when day is given; render_editor shows a 'Meeting title' text input (default 'Meeting notes') and a 'Meeting date' date input used for the download."
-hint = "day must be the third parameter: def notes_to_markdown(notes, title='Meeting notes', day=None, ...); if another optional parameter such as model is already there, keep it after day and pass it by name in every call. Keep the title line and the empty string after it as they are; directly after that empty string add: if day is not None: lines += [f'_Date: {day.day} {day:%B %Y}_', '']. st.date_input('Meeting date', datetime.date.today())."
+hint = "day must be the third parameter: def notes_to_markdown(notes, title='Meeting notes', day=None, ...); if another optional parameter such as model is already there, keep it after day and pass it by name in every call. Keep the title line and the empty string after it as they are; directly after that empty string add: if day is not None: lines += [f'_Date: {day.day} {day:%B %Y}_', '']. In render_editor: title = st.text_input('Meeting title', 'Meeting notes') and day = st.date_input('Meeting date', datetime.date.today()), both always with this fixed start value. Never take the start value from st.session_state: then every second change of the title is lost."
 files = ["meeting_notes/export_md.py", "meeting_notes/ui_edit.py", "tests/test_export_md_title_date.py"]
 test = "tests/test_export_md_title_date.py"
 needs = ["T0204-07"]
@@ -159,6 +166,14 @@ at.session_state["notes"] = MeetingNotes(summary="x")
 at.run(timeout=60)
 assert [t for t in at.text_input if t.label == "Meeting title"][0].value == "Meeting notes"
 assert len([d for d in at.date_input if d.label == "Meeting date"]) == 1
+title = lambda: [t for t in at.text_input if t.label == "Meeting title"][0]
+link = lambda: [b.proto.url for b in at.get("download_button") if b.proto.label == "Download notes (Markdown)"]  # changes with the content
+seen = [link()]
+for text in ("Pricing sync", "Launch plan", "Budget"):
+    title().input(text).run()
+    assert not (errors := [e.message for e in at.exception]), errors
+    assert title().value == text and link() not in seen, f"the title '{text}' does not reach the download: use the text the field returns, and always the same start value"
+    seen.append(link())
 '''
 
 [[tasks]]

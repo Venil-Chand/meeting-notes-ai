@@ -44,7 +44,7 @@ title = "Update one action item with validation"
 complexity = "S"
 objective = "Edits follow the same rules as generated items, and a blank task is refused with a clear message."
 behaviour = "update_action_item(notes, index, task, owner, deadline) in meeting_notes/editing.py returns new MeetingNotes (quote kept; blank owner -> Unassigned; blank deadline -> Not specified); a blank task raises ValueError('Task <n> cannot be empty.') with n = index + 1."
-hint = "if not task.strip(): raise ValueError(f'Task {index + 1} cannot be empty.'); notes = notes.model_copy(deep=True); item = notes.action_items[index]; build ActionItem(task=..., owner=..., deadline=..., quote=item.quote) so the validators apply."
+hint = "if not task.strip(): raise ValueError(f'Task {index + 1} cannot be empty.'); notes = notes.model_copy(deep=True); item = notes.action_items[index]; notes.action_items[index] = ActionItem(**{**item.model_dump(), 'task': task, 'owner': owner, 'deadline': deadline}); return notes. Built this way the validators apply, and the quote and every other field of the item stay."
 files = ["meeting_notes/editing.py", "tests/test_editing_update.py"]
 test = "tests/test_editing_update.py"
 context = ["meeting_notes/models.py"]
@@ -56,6 +56,7 @@ n = MeetingNotes(action_items=[{"task": "Check the pricing page", "owner": "Priy
 m = update_action_item(n, 0, "Check the FAQ page", "  ", "")
 assert (m.action_items[0].task, m.action_items[0].owner, m.action_items[0].deadline, m.action_items[0].quote) == ("Check the FAQ page", "Unassigned", "Not specified", "q")
 assert n.action_items[0].task == "Check the pricing page"
+assert update_action_item(m, 0, "Check the FAQ page", "", " ") == m, "the same values must give equal notes"
 try:
     update_action_item(n, 0, "  ", "Priya", "Friday")
 except ValueError as e:
@@ -69,8 +70,8 @@ id = "T0202-04"
 title = "Edit the summary"
 complexity = "M"
 objective = "Generated summaries are drafts. People must be able to correct them, and the correction must be what gets exported."
-behaviour = "render_editor() in meeting_notes/ui_edit.py, called by app.py when notes exist, shows a 'Summary' text area whose changes are saved into st.session_state['notes'].summary."
-hint = "notes = st.session_state['notes']; new = st.text_area('Summary', notes.summary); if new != notes.summary: st.session_state['notes'] = notes.model_copy(update={'summary': new.strip()})."
+behaviour = "render_editor() in meeting_notes/ui_edit.py, called by app.py when notes exist, shows a 'Summary' text area whose changes are saved into st.session_state['notes'].summary. Several changes in a row are all kept."
+hint = "notes = st.session_state['notes']; text = st.text_area('Summary', notes.summary); new = notes.model_copy(update={'summary': text.strip()}); if new != notes: st.session_state['notes'] = new, and directly below it st.rerun(). Both parts are needed. Without st.rerun() Streamlit loses every second change, because the field still starts with the old text. Without the comparison of the notes the page redraws itself without end."
 files = ["meeting_notes/ui_edit.py", "app.py", "tests/test_app_edit_summary.py"]
 test = "tests/test_app_edit_summary.py"
 context = ["meeting_notes/models.py"]
@@ -84,11 +85,16 @@ at = AppTest.from_file(os.path.abspath("app.py"))
 at.session_state["transcript"] = "Priya: I'll check the pricing page by Friday."
 at.session_state["notes"] = MeetingNotes(summary="Draft summary.")
 at.run(timeout=60)
-box = [t for t in at.text_area if t.label == "Summary"][0]
-assert box.value == "Draft summary."
-box.input("Edited summary.").run()
-assert not (errors := [e.message for e in at.exception]), errors
-assert at.session_state["notes"].summary == "Edited summary."
+def change(field, text):
+    field().input(text).run(timeout=20)
+    assert not (errors := [e.message for e in at.exception]), errors
+box = lambda: [t for t in at.text_area if t.label == "Summary"][0]
+assert box().value == "Draft summary."
+for text in ("Edited summary.", "Edited twice.", "Edited a third time."):
+    change(box, text)
+    assert at.session_state["notes"].summary == text, f"the change to '{text}' was lost: Streamlit loses every second change unless st.rerun() follows directly after storing"
+change(box, "Edited a third time.  ")
+assert at.session_state["notes"].summary == "Edited a third time."
 '''
 
 [[tasks]]
@@ -96,8 +102,8 @@ id = "T0202-05"
 title = "Edit the decisions"
 complexity = "S"
 objective = "A decision may be worded badly or missing. Editing one per line fixes the list quickly."
-behaviour = "render_editor shows a 'Decisions (one per line)' text area saved with lines_to_decisions."
-hint = "st.text_area('Decisions (one per line)', items_to_lines(notes.decisions)); save when the text changes."
+behaviour = "render_editor shows a 'Decisions (one per line)' text area saved with lines_to_decisions. Several changes in a row are all kept."
+hint = "The same pattern as for the summary: text = st.text_area('Decisions (one per line)', items_to_lines(notes.decisions)); new = notes.model_copy(update={'decisions': lines_to_decisions(text, notes.decisions)}); if new != notes: st.session_state['notes'] = new, and directly below it st.rerun(). Compare the notes and not the text: an empty line in the text changes nothing."
 files = ["meeting_notes/ui_edit.py", "tests/test_app_edit_decisions.py"]
 test = "tests/test_app_edit_decisions.py"
 context = ["meeting_notes/editing.py"]
@@ -111,10 +117,15 @@ at = AppTest.from_file(os.path.abspath("app.py"))
 at.session_state["transcript"] = "Alex: We agreed to launch on Tuesday."
 at.session_state["notes"] = MeetingNotes(decisions=[{"text": "Launch on Tuesday", "quote": "We agreed to launch on Tuesday."}])
 at.run(timeout=60)
-box = [t for t in at.text_area if t.label == "Decisions (one per line)"][0]
-assert box.value == "Launch on Tuesday"
-box.input("Launch on Tuesday\nKeep the logo").run()
-assert not (errors := [e.message for e in at.exception]), errors
+def change(field, text):
+    field().input(text).run(timeout=20)
+    assert not (errors := [e.message for e in at.exception]), errors
+box = lambda: [t for t in at.text_area if t.label == "Decisions (one per line)"][0]
+assert box().value == "Launch on Tuesday"
+change(box, "Launch on Tuesday\nKeep the old logo")
+change(box, "Launch on Tuesday\nKeep the logo\n\n")
+assert [d.text for d in at.session_state["notes"].decisions] == ["Launch on Tuesday", "Keep the logo"], "the second change was lost: Streamlit loses every second change unless st.rerun() follows directly after storing"
+change(box, "\nLaunch on Tuesday\nKeep the logo")
 assert [(d.text, d.quote) for d in at.session_state["notes"].decisions] == [("Launch on Tuesday", "We agreed to launch on Tuesday."), ("Keep the logo", "")]
 '''
 
@@ -123,8 +134,8 @@ id = "T0202-06"
 title = "Edit the open questions"
 complexity = "S"
 objective = "People often answer an open question right after the meeting. Removing or rewording it keeps the notes current."
-behaviour = "render_editor shows an 'Open questions (one per line)' text area saved with lines_to_questions."
-hint = "Same pattern as the decisions editor."
+behaviour = "render_editor shows an 'Open questions (one per line)' text area saved with lines_to_questions. Several changes in a row are all kept."
+hint = "The same pattern as for the decisions, with items_to_lines(notes.open_questions), lines_to_questions and 'open_questions': build new, and only if new != notes store it and call st.rerun() directly below."
 files = ["meeting_notes/ui_edit.py", "tests/test_app_edit_questions.py"]
 test = "tests/test_app_edit_questions.py"
 context = ["meeting_notes/editing.py"]
@@ -138,9 +149,15 @@ at = AppTest.from_file(os.path.abspath("app.py"))
 at.session_state["transcript"] = "Sam: Who owns QA?"
 at.session_state["notes"] = MeetingNotes(open_questions=[{"text": "Who owns QA?", "quote": "Who owns QA?"}])
 at.run(timeout=60)
-[t for t in at.text_area if t.label == "Open questions (one per line)"][0].input("").run()
-assert not (errors := [e.message for e in at.exception]), errors
-assert at.session_state["notes"].open_questions == []
+def change(field, text):
+    field().input(text).run(timeout=20)
+    assert not (errors := [e.message for e in at.exception]), errors
+box = lambda: [t for t in at.text_area if t.label == "Open questions (one per line)"][0]
+assert box().value == "Who owns QA?"
+change(box, "Who owns QA?\nWhen do we launch?")
+assert [(q.text, q.quote) for q in at.session_state["notes"].open_questions] == [("Who owns QA?", "Who owns QA?"), ("When do we launch?", "")]
+change(box, "")
+assert at.session_state["notes"].open_questions == [], "the second change was lost: Streamlit loses every second change unless st.rerun() follows directly after storing"
 '''
 
 [[tasks]]
@@ -148,8 +165,8 @@ id = "T0202-07"
 title = "Edit each action item's task, owner and deadline"
 complexity = "M"
 objective = "Owners and deadlines are the details most often wrong. Separate fields per item, with the quote underneath, make corrections precise."
-behaviour = "render_editor shows text inputs 'Task n', 'Owner n' and 'Deadline n' (n from 1) and the quote as st.caption for each action item, saved with update_action_item."
-hint = "for i, item in enumerate(notes.action_items): t = st.text_input(f'Task {i + 1}', item.task) ... ; if anything changed, st.session_state['notes'] = update_action_item(st.session_state['notes'], i, t, o, d). Draw fields only for action items here: decisions, open questions and undecided proposals already have, or do not need, a field, and two fields with the same label and text crash Streamlit."
+behaviour = "render_editor shows text inputs 'Task n', 'Owner n' and 'Deadline n' (n from 1) and the quote as st.caption for each action item, saved with update_action_item. Several changes in a row are all kept."
+hint = "for i, item in enumerate(notes.action_items): t = st.text_input(f'Task {i + 1}', item.task), o and d in the same way for 'Owner' with item.owner and 'Deadline' with item.deadline, without key; if item.quote: st.caption(item.quote). Then the same pattern as for the summary, inside the loop: new = update_action_item(notes, i, t, o, d); if new != notes: st.session_state['notes'] = new, and directly below it st.rerun(). Draw fields only for action items here: decisions, open questions and undecided proposals already have, or do not need, a field, and two fields with the same label and text crash Streamlit."
 files = ["meeting_notes/ui_edit.py", "tests/test_app_edit_action_items.py"]
 test = "tests/test_app_edit_action_items.py"
 context = ["meeting_notes/editing.py"]
@@ -165,10 +182,16 @@ at.session_state["notes"] = MeetingNotes(action_items=[{"task": "Check the prici
 at.run(timeout=60)
 field = lambda label: [t for t in at.text_input if t.label == label][0]
 assert field("Task 1").value == "Check the pricing page"
-field("Owner 1").input("Sam").run(); field("Deadline 1").input("Monday").run()
-assert not (errors := [e.message for e in at.exception]), errors
-item = at.session_state["notes"].action_items[0]
-assert (item.owner, item.deadline, item.quote) == ("Sam", "Monday", "I'll check the pricing page by Friday.")
+def change(field, text):
+    field().input(text).run(timeout=20)
+    assert not (errors := [e.message for e in at.exception]), errors
+for label, text, stored in (("Owner 1", "Ana", "Ana"), ("Owner 1", "Sam", "Sam"), ("Owner 1", "Sam ", "Sam"), ("Deadline 1", "", "Not specified"),
+                            ("Deadline 1", "", "Not specified"), ("Deadline 1", "Tuesday", "Tuesday"), ("Deadline 1", "Monday", "Monday")):
+    change(lambda: field(label), text)
+    item = at.session_state["notes"].action_items[0]
+    value = item.owner if label == "Owner 1" else item.deadline
+    assert value == stored, f"'{label}' was changed to '{text}', but '{value}' is stored: Streamlit loses every second change unless st.rerun() follows directly after storing"
+assert (item.task, item.quote) == ("Check the pricing page", "I'll check the pricing page by Friday.")
 def editor():
     import streamlit as st
     from meeting_notes.ui_edit import render_editor
@@ -191,7 +214,7 @@ title = "Refuse empty tasks with a clear message"
 complexity = "S"
 objective = "Clearing a task by accident should not silently produce an empty action item."
 behaviour = "When a task field is cleared, render_editor shows st.error('Task n cannot be empty.') and keeps the stored task."
-hint = "Wrap update_action_item in try/except ValueError as e: st.error(str(e))."
+hint = "In the loop over the items put only the line new = update_action_item(notes, i, t, o, d) under try:, add except ValueError as e: st.error(str(e)), and put the existing block that starts with if new != notes: under else:, so that an empty task is neither stored nor drawn again. Every other line stays."
 files = ["meeting_notes/ui_edit.py", "tests/test_app_edit_empty_task.py"]
 test = "tests/test_app_edit_empty_task.py"
 needs = ["T0202-07"]
@@ -233,6 +256,7 @@ at.run(timeout=60)
 [b for b in at.button if b.label == "Reset to generated notes"][0].click().run()
 assert not (errors := [e.message for e in at.exception]), errors
 assert at.session_state["notes"].summary == "Original."
+assert [t.value for t in at.text_area if t.label == "Summary"] == ["Original."], "the field shows the generated text again"
 '''
 
 [[tasks]]
@@ -264,7 +288,7 @@ title = "Remember that the notes were edited"
 complexity = "S"
 objective = "Later steps (regenerating, exporting) need to know the notes contain human edits."
 behaviour = "render_editor sets st.session_state['edited'] = True whenever it saves a change; app.py sets it to False after a new generation."
-hint = "One line next to every place render_editor writes st.session_state['notes']."
+hint = "One line directly above every line in which render_editor stores st.session_state['notes']; below it the line would never run, because st.rerun() comes first."
 files = ["meeting_notes/ui_edit.py", "app.py", "tests/test_app_edited_flag.py"]
 test = "tests/test_app_edited_flag.py"
 needs = ["T0202-04"]

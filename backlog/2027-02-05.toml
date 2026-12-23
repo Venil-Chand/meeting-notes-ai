@@ -127,12 +127,21 @@ import os
 from streamlit.testing.v1 import AppTest
 from meeting_notes.models import MeetingNotes
 os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
-at = AppTest.from_file(os.path.abspath("app.py"))
-at.session_state["transcript"] = "Alex: hi"
-at.session_state["notes"] = MeetingNotes(action_items=[{"task": "a"}])
-at.run(timeout=60)
-assert not (errors := [e.message for e in at.exception]), errors
-assert "Download action items (CSV)" in [b.proto.label for b in at.get("download_button")]
+def page(task):
+    at = AppTest.from_file(os.path.abspath("app.py"))
+    at.session_state["transcript"] = "Alex: hi"
+    at.session_state["notes"] = MeetingNotes(action_items=[{"task": task}])
+    at.run(timeout=60)
+    assert not (errors := [e.message for e in at.exception]), errors
+    return at
+def link(at):  # the address of the file changes with its content
+    return [b.proto.url for b in at.get("download_button") if b.proto.label == "Download action items (CSV)"]
+at = page("First")
+assert link(at) and link(at)[0].endswith(".csv"), link(at)
+for field in [t for t in at.text_input if t.label == "Task 1"]:
+    field.input("Edited").run()
+    assert link(at) == link(page("Edited")), "the file must hold the action items with the latest edit"
+assert link(page("Edited")) != link(page("First")), "the file must hold the action items of these notes"
 '''
 
 [[tasks]]

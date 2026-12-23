@@ -33,8 +33,8 @@ id = "T0211-10"
 title = "Show the notes before the editing fields"
 complexity = "M"
 objective = "People want to read the result first. Today they have to scroll past every editing field to reach it."
-behaviour = "When notes exist, app.py shows two tabs: 'Notes' with render_results(notes, transcript) and 'Edit and download' with render_editor. The Notes tab shows the latest edits and the warnings about the summary."
-hint = "Replace only the last block of app.py by these steps in this order: if st.session_state.get('notes'): create notes_tab, edit_tab = st.tabs(['Notes', 'Edit and download']); FIRST the block with edit_tab: calling render_editor(st.session_state['notes']); AFTER it the block with notes_tab: calling render_results with st.session_state['notes'] read again from the session state and st.session_state.get('transcript') or '' as second argument. If the notes_tab block comes first it shows the notes from before the edit and the check fails. The order of the with blocks does not change the order of the tabs on the page. Without the transcript argument the summary warnings never appear."
+behaviour = "When notes exist, app.py shows two tabs: 'Notes' with render_results(notes, transcript) and 'Edit and download' with render_editor. The Notes tab shows the latest edits and the warnings about the summary. The open tab stays open when an edit draws the page again."
+hint = "Replace only the last block of app.py by these steps in this order: if st.session_state.get('notes'): create notes_tab, edit_tab = st.tabs(['Notes', 'Edit and download'], key='view', on_change='rerun'), so that Streamlit remembers the open tab; FIRST the block with edit_tab: calling render_editor(st.session_state['notes']); AFTER it the block with notes_tab: calling render_results with st.session_state['notes'] read again from the session state and st.session_state.get('transcript') or '' as second argument. If the notes_tab block comes first it shows the notes from before the edit and the check fails. The order of the with blocks does not change the order of the tabs on the page. Without the transcript argument the summary warnings never appear."
 files = ["app.py", "tests/test_app_tabs.py"]
 test = "tests/test_app_tabs.py"
 needs = ["T0202-04", "T0125-08"]
@@ -52,8 +52,12 @@ assert not (errors := [e.message for e in at.exception]), errors
 assert [t.label for t in at.tabs] == ["Notes", "Edit and download"], [t.label for t in at.tabs]
 assert "Decisions" in [h.value for h in at.tabs[0].subheader] and len(at.tabs[0].text_area) == 0
 assert any("certain" in w.value.lower() for w in at.tabs[0].warning), "pass the transcript to render_results"
+assert "view" in at.session_state and at.session_state["view"] == "Notes", "st.tabs needs key='view' and on_change='rerun'; otherwise the page jumps back to the first tab after an edit"
+at.session_state["view"] = "Edit and download"
+at.run(timeout=60)
 [t for t in at.tabs[1].text_area if t.label == "Summary"][0].input("Maybe a redesign.").run()
 assert any("Maybe a redesign." in m.value for m in at.tabs[0].markdown), "the Notes tab must show the edit"
+assert at.session_state["view"] == "Edit and download", "the open tab must stay open after an edit"
 '''
 
 [[tasks]]
@@ -335,11 +339,13 @@ def page():
     render_results(MeetingNotes(summary="Small talk only."))
 at = AppTest.from_function(page).run(timeout=60)
 assert any(i.value == "No decisions, action items or open questions were found in this transcript." for i in at.info)
-def full():
+def full(notes):
     from meeting_notes.models import MeetingNotes
     from meeting_notes.ui_results import render_results
-    render_results(MeetingNotes(action_items=[{"task": "a"}]))
-assert not any("were found" in i.value for i in AppTest.from_function(full).run(timeout=60).info)
+    render_results(MeetingNotes(**notes))
+for notes in ({"action_items": [{"task": "a"}]}, {"decisions": [{"text": "a"}]}, {"open_questions": [{"text": "a"}]}):
+    at = AppTest.from_function(full, args=(notes,)).run(timeout=60)
+    assert not any("were found" in i.value for i in at.info), f"something was found here: {notes}"
 '''
 
 [[tasks]]
@@ -399,7 +405,8 @@ def page():
     render_results(MeetingNotes(summary="x"))
 at = AppTest.from_function(page).run(timeout=60)
 helps = {h.value: h.proto.help for h in at.subheader}
-assert helps["Decisions"] == SECTION_HELP["Decisions"] and helps["Open questions"] == SECTION_HELP["Open questions"]
+for title in ("Decisions", "Action items", "Open questions"):
+    assert helps[title] == SECTION_HELP[title], f"the heading {title} needs its explanation"
 '''
 
 [[tasks]]

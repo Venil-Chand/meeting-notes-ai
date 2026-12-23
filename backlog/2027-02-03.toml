@@ -6,9 +6,9 @@ id = "T0203-01"
 title = "Give every action item a stable ID"
 complexity = "S"
 objective = "Streamlit reruns the page on every click. Widget keys based on list positions shift when items are added or deleted, scrambling edits. A stable ID per item fixes that."
-behaviour = "ActionItem.id: 8 lower-case hex characters from uuid4 by default, kept through model_dump/model_validate, not required in input."
-hint = "id: str = Field(default_factory=lambda: uuid.uuid4().hex[:8]) with from pydantic import Field."
-files = ["meeting_notes/models.py", "tests/test_models_item_id.py"]
+behaviour = "ActionItem.id: 8 lower-case hex characters from uuid4 by default, kept through model_dump/model_validate and when update_action_item changes the item, not required in input."
+hint = "id: str = Field(default_factory=lambda: uuid.uuid4().hex[:8]) with from pydantic import Field. In meeting_notes/editing.py update_action_item keeps the ID if it builds the new item from item.model_dump(); change it only if it does not, by passing id=item.id."
+files = ["meeting_notes/models.py", "meeting_notes/editing.py", "tests/test_models_item_id.py"]
 test = "tests/test_models_item_id.py"
 needs = ["T0122-01"]
 check = '''
@@ -18,6 +18,10 @@ a, b = ActionItem(task="x"), ActionItem(task="x")
 assert a.id != b.id and re.fullmatch(r"[0-9a-f]{8}", a.id)
 assert ActionItem.model_validate(a.model_dump()).id == a.id and ActionItem(task="y", id="abc12345").id == "abc12345"
 assert len(MeetingNotes.model_validate({"action_items": [{"task": "t"}]}).action_items[0].id) == 8
+import meeting_notes.editing as editing
+if hasattr(editing, "update_action_item"):
+    notes = MeetingNotes(action_items=[{"task": "t", "id": "abc12345"}])
+    assert editing.update_action_item(notes, 0, "u", "", "").action_items[0].id == "abc12345", "update_action_item must keep the ID of the item"
 '''
 
 [[tasks]]
@@ -133,8 +137,8 @@ id = "T0203-07"
 title = "Keep edits with their item when others are added or deleted"
 complexity = "M"
 objective = "An edit to one item must survive adding or deleting another. Keying widgets by item ID keeps each edit with its item across reruns."
-behaviour = "The task, owner and deadline inputs in render_editor use keys built from ActionItem.id (for example f'owner_{item.id}')."
-hint = "Pass key=f'task_{item.id}' etc. to st.text_input; read the value from the widget, not from the list position."
+behaviour = "The task, owner and deadline fields in render_editor show and save the values of their own item, also after other items were added or deleted and after a reset to the generated notes."
+hint = "Streamlit keeps the typed text of a field that has a key, even when the stored value changes; after a reset the old edit would come back. So the three st.text_input calls get no key: their label and start value identify them, and st.rerun() after storing draws them again. Remove key=... from these three calls if it is there. The buttons keep their keys with item.id."
 files = ["meeting_notes/ui_edit.py", "tests/test_app_edits_persist.py"]
 test = "tests/test_app_edits_persist.py"
 needs = ["T0203-05", "T0203-06"]
@@ -146,6 +150,7 @@ os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
 at = AppTest.from_file(os.path.abspath("app.py"))
 at.session_state["transcript"] = "Alex: hi"
 at.session_state["notes"] = MeetingNotes(action_items=[{"task": "a", "id": "aaaaaaaa"}, {"task": "b", "id": "bbbbbbbb"}])
+at.session_state["generated_notes"] = MeetingNotes(action_items=[{"task": "b", "id": "bbbbbbbb"}])
 at.run(timeout=60)
 [t for t in at.text_input if t.label == "Owner 2"][0].input("Priya").run()
 [b for b in at.button if b.label == "Add action item"][0].click().run()
@@ -153,6 +158,11 @@ at.run(timeout=60)
 assert not (errors := [e.message for e in at.exception]), errors
 assert [(a.task, a.owner) for a in at.session_state["notes"].action_items] == [("b", "Priya"), ("New action item", "Unassigned")]
 assert [t.value for t in at.text_input if t.label.startswith("Owner ")] == ["Priya", "Unassigned"]
+if [b for b in at.button if b.label == "Reset to generated notes"]:
+    [b for b in at.button if b.label == "Reset to generated notes"][0].click().run()
+    assert not (errors := [e.message for e in at.exception]), errors
+    assert [t.value for t in at.text_input if t.label.startswith("Owner ")] == ["Unassigned"], "after a reset the fields show the generated values"
+    assert [a.owner for a in at.session_state["notes"].action_items] == ["Unassigned"], "after a reset the old edit must not come back"
 '''
 
 [[tasks]]
@@ -161,7 +171,7 @@ title = "Protect edits from an accidental regeneration"
 complexity = "M"
 objective = "Pressing Generate notes again would throw away careful edits. The app asks for confirmation first."
 behaviour = "When st.session_state['edited'] is True, 'Generate notes' shows st.warning mentioning 'Replace my edits' and keeps the notes unless the 'Replace my edits' checkbox is ticked; render_editor sets 'edited' to True on any saved change."
-hint = "Draw the checkbox BEFORE the button and outside its if block; inside it, Streamlit removes the checkbox on the next rerun and the tick is lost. In app.py, on the line above if st.button('Generate notes'): write replace = st.checkbox('Replace my edits') if st.session_state.get('edited') else True. Then inside the button's block: if not replace: st.warning(\"Your edits would be lost. Tick 'Replace my edits' to generate again.\") else: generate as before and set st.session_state['edited'] = False."
+hint = "Draw the checkbox BEFORE the button and outside its if block; inside it, Streamlit removes the checkbox on the next rerun and the tick is lost. In app.py, on the line above if st.button('Generate notes'): write replace = st.checkbox('Replace my edits') if st.session_state.get('edited') else True. Then inside the button's block: if not replace: st.warning(\"Your edits would be lost. Tick 'Replace my edits' to generate again.\") else: generate as before and set st.session_state['edited'] = False. In render_editor put st.session_state['edited'] = True directly above every line that stores st.session_state['notes']; below it the line would never run, because st.rerun() comes first."
 files = ["app.py", "meeting_notes/ui_edit.py", "tests/test_app_regenerate_guard.py"]
 test = "tests/test_app_regenerate_guard.py"
 needs = ["T0202-04", "T0124-08"]
@@ -233,12 +243,12 @@ from meeting_notes.models import MeetingNotes
 os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
 at = AppTest.from_file(os.path.abspath("app.py"))
 at.session_state["transcript"] = "Alex: hi"
-at.session_state["notes"] = MeetingNotes(action_items=[{"task": "a"}, {"task": "b"}])
+at.session_state["notes"] = MeetingNotes(action_items=[{"task": "a"}, {"task": "b"}, {"task": "c"}])
 at.run(timeout=60)
-[b for b in at.button if b.label == "Delete action item 1"][0].click().run()
+[b for b in at.button if b.label == "Delete action item 2"][0].click().run()
 [b for b in at.button if b.label == "Undo delete"][0].click().run()
 assert not (errors := [e.message for e in at.exception]), errors
-assert [a.task for a in at.session_state["notes"].action_items] == ["a", "b"]
+assert [a.task for a in at.session_state["notes"].action_items] == ["a", "b", "c"], "the item goes back to its old position"
 '''
 
 [[tasks]]

@@ -232,6 +232,16 @@ box = [s for s in at.sidebar.selectbox if s.label == "Ollama model"][0]
 assert list(box.options) == ["fake-model"] and box.value == "fake-model"
 t = [n for n in at.sidebar.number_input if n.label == "Timeout (seconds)"][0]
 assert t.value >= 120 and t.min == 10 and t.max == 900
+def page():
+    import streamlit as st
+    from meeting_notes.ui_sidebar import render_sidebar
+    class Client:
+        def list_models(self):
+            return ["all-minilm:latest", "gemma4:e4b", "other:1b"]
+    st.session_state["settings"] = render_sidebar(Client())
+at = AppTest.from_function(page).run(timeout=60)
+box = [s for s in at.sidebar.selectbox if s.label == "Ollama model"][0]
+assert box.value == "gemma4:e4b" == at.session_state["settings"]["model"], f"an installed Gemma 4 is chosen wherever it stands in the list, not {box.value}"
 del os.environ["MEETING_NOTES_FAKE_MODEL"]
 os.environ["MEETING_NOTES_OLLAMA_URL"] = "http://127.0.0.1:9"
 at = AppTest.from_file(os.path.abspath("app.py")).run(timeout=60)
