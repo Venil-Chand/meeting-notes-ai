@@ -133,7 +133,7 @@ title = "Upload a UTF-8 text file"
 complexity = "M"
 objective = "Many meeting tools export transcripts as text files. Uploading avoids copy-paste mistakes, and the same validation applies."
 behaviour = "read_upload(file) in meeting_notes/ui_input.py returns validate_transcript(decode_upload(file.getvalue())); the 'Upload a file' option shows st.file_uploader('Upload a UTF-8 .txt file', type=['txt']) and stores an uploaded file's text as the transcript."
-hint = "uploaded = st.file_uploader(...); if uploaded is not None: try: st.session_state['transcript'] = read_upload(uploaded) ... except ValueError as e: st.error(str(e)). AppTest cannot upload files: test read_upload with a small class that has getvalue(), and in AppTest only check that choosing 'Upload a file' shows no error and that at.get('file_uploader') is not empty."
+hint = "uploaded = st.file_uploader(...); if uploaded is not None: try: st.session_state['transcript'] = read_upload(uploaded) ... except ValueError as e: st.error(str(e)). In a test choose 'Upload a file' in the radio, then at.file_uploader[0].set_value(('meeting.txt', b'Alex: Hi', 'text/plain')).run() uploads a file; read at.session_state['transcript'] afterwards."
 files = ["meeting_notes/ui_input.py", "tests/test_app_upload.py"]
 test = "tests/test_app_upload.py"
 context = ["meeting_notes/inputs.py"]
@@ -157,6 +157,10 @@ at = AppTest.from_file(os.path.abspath("app.py")).run(timeout=60)
 assert not (errors := [e.message for e in at.exception]), errors
 up = at.get("file_uploader")
 assert len(up) == 1 and up[0].proto.label == "Upload a UTF-8 .txt file"
+up[0].set_value(("meeting.txt", "Alex: Hi\r\nPriya: Hello".encode(), "text/plain")).run(timeout=60)
+assert at.session_state["transcript"] == "Alex: Hi\nPriya: Hello", "the uploaded text becomes the transcript"
+at.file_uploader[0].set_value(("broken.txt", b"\xff\xfe", "text/plain")).run(timeout=60)
+assert at.error and "UTF-8" in at.error[0].value, "a file that is not UTF-8 must show the message"
 '''
 
 [[tasks]]
@@ -210,7 +214,7 @@ title = "Ignore times next to speaker names"
 complexity = "S"
 objective = "Meeting tools often export lines such as '[10:02] Alex: Hi' or 'Alex (10:02): Hi'. The time must never become the speaker or part of the name."
 behaviour = "clean_line(line) in meeting_notes/speakers.py returns a transcript line without the time directly before or behind the speaker name, with or without brackets, seconds and AM/PM: '[10:02] Alex: Hi', '00:01:23 Alex: Hi', 'Alex (10:02): Hi' and 'Alex 10:02 AM: Hi' all give 'Alex: Hi'. Every other line only loses its outer spaces, so times inside the words stay. split_turns uses clean_line for every line."
-hint = "Above the functions: TIME = r'[\\[(]?\\d{1,2}:\\d{2}(?::\\d{2})?(?: ?[AaPp][Mm])?[\\])]?'. New function clean_line(line): text = line.strip(). Time in front: rest = re.sub(rf'^{TIME}[\\s-]*', '', text); when ':' in rest and looks_like_name(rest.split(':')[0]) is True, text = rest. Time behind the name: m = re.match(rf'([^:]+?)\\s+{TIME}\\s*:\\s*(.*)$', text); when m is found and looks_like_name(m[1]) is True, text = f'{m[1]}: {m[2]}'. Return text. In split_turns add only one line, as the first line inside the loop over the lines: line = clean_line(line). Keep the rest of split_turns as it is."
+hint = "Above the functions add this line, with the closing quote:\nTIME = r'[\\[(]?\\d{1,2}(?::\\d{2}){1,2}(?: ?[AaPp][Mm])?[\\])]?'  # 10:02, [00:01:23] or (10:02 AM)\nNew function clean_line(line): text = line.strip(). Time in front: rest = re.sub(rf'^{TIME}[\\s-]*', '', text); when ':' in rest and looks_like_name(rest.split(':')[0]) is True, text = rest. Time behind the name: m = re.match(rf'([^:]+?)\\s+{TIME}\\s*:\\s*(.*)$', text); when m is found and looks_like_name(m[1]) is True, text = f'{m[1]}: {m[2]}'. Return text.\nIn split_turns add only one line, as the first line inside the loop over the lines: line = clean_line(line). Keep the rest of split_turns as it is."
 files = ["meeting_notes/speakers.py", "tests/test_speakers_times.py"]
 test = "tests/test_speakers_times.py"
 needs = ["T0121-09"]

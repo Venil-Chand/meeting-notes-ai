@@ -166,7 +166,7 @@ title = "Score decisions and questions too"
 complexity = "S"
 objective = "A full score also counts expected decisions found, false decisions and open questions found."
 behaviour = "score_case(case, notes) in evaluation/scoring.py returns score_action_items(...) plus decisions_expected, decisions_found, false_decisions and open_questions_expected, open_questions_found."
-hint = "An expected decision or question is found when all its keywords appear in some generated text; Count false_decisions in a loop of its own over notes.decisions, not inside the loop over case.decisions: every generated decision for which no expected decision has all its keywords in the text counts as one. The case in the check expects no decision at all and the notes contain one, so false_decisions is 1 there; a loop over the empty case.decisions would give 0."
+hint = "case.decisions and case.open_questions are lists of keyword lists such as [['launch', 'tuesday']], not objects: every entry is a list of words. An entry is found when all its words, in lower case, appear in the lower-cased text of one generated item. Count false_decisions in a loop of its own over notes.decisions, not inside the loop over case.decisions: every generated decision for which no entry of case.decisions has all its words in the text counts as one. The first case in the check expects no decision at all and the notes contain one, so false_decisions is 1 there; a loop over the empty case.decisions would give 0."
 files = ["evaluation/scoring.py", "tests/test_eval_scoring.py"]
 test = "tests/test_eval_scoring.py"
 needs = ["T0209-06"]
@@ -180,6 +180,10 @@ s = score_case(case, MeetingNotes(action_items=[{"task": "Check the pricing page
                                   open_questions=[{"text": "Redesign the website?"}], decisions=[{"text": "Redesign the site"}]))
 assert (s["decisions_expected"], s["decisions_found"], s["false_decisions"], s["open_questions_expected"], s["open_questions_found"]) == (0, 0, 1, 1, 1)
 assert s["owner_correct"] == 1
+case = EvalCase.model_validate({"name": "q", "transcript": "Alex: Hi", "action_items": [], "open_questions": [["budget"]], "decisions": [["launch", "tuesday"], ["budget", "approved"]]})
+s = score_case(case, MeetingNotes(decisions=[{"text": "The Launch is on Tuesday"}, {"text": "Hire a designer"}]))
+got = (s["decisions_expected"], s["decisions_found"], s["false_decisions"], s["open_questions_expected"], s["open_questions_found"])
+assert got == (2, 1, 1, 1, 0), f"two decisions are expected, one of them is found and 'Hire a designer' is false: {got}"
 '''
 
 [[tasks]]

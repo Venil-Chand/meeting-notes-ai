@@ -575,7 +575,7 @@ FINISHED = set()  # ids of the tasks done so far; filled in main()
 MAX_EXTRA_TESTS = 2
 # When one of these came back unchanged, only 5 of 223 recorded further attempts solved the task: the next task is a
 # better use of the time, and a later run tries this one again with other seeds.
-STUCK = ("The acceptance check failed", "The full test suite failed. Your change broke", "Your change breaks")
+STUCK = re.compile(r"The acceptance check failed|The full test suite failed\. Your change broke|Your change breaks|\S+ is not valid Python")
 FAILED_TEST = re.compile(r"^(?:FAILED|ERROR) (tests/[\w/.-]+\.py)", re.M)
 
 
@@ -750,7 +750,7 @@ def develop(task, model, stats):
         stats["log"].append(f"attempt {attempt}: {error}")
         stats["last_problem"] = problem[:2000]
         error = re.sub(r"\b(0x)?[0-9a-f]{8,}\b", "", error)  # addresses and ids differ every time
-        if error == last_error and error.startswith(STUCK):
+        if error == last_error and STUCK.match(error):
             break
         last_error = error
         if newly_writable:

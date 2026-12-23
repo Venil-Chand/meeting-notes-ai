@@ -122,6 +122,7 @@ assert s[0][1] == ["Priya will review pricing."] and s[1][1] == ["None recorded.
 assert s[2][1] == ["Check the pricing page — Owner: Priya; Deadline: Friday"]
 assert s[3][1] == ["Should the website be redesigned?"]
 assert results_sections({"summary": "", "decisions": [], "action_items": [], "open_questions": []})[0][1] == ["None recorded."]
+assert dict(results_sections({**notes, "decisions": [{"text": "Launch on Tuesday", "quote": "q"}]}))["Decisions"] == ["Launch on Tuesday"]
 '''
 
 [[tasks]]

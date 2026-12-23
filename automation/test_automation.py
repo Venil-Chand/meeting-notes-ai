@@ -427,6 +427,7 @@ def test_develop_stops_when_the_same_error_comes_back(repo, monkeypatch):
 
     assert attempts("Hey", "Hey", "Hi", "Hi") == ("blocked", 2, "still failing after 2 attempts")
     assert attempts("Hey", "Yo", "Yo", "Hi") == ("blocked", 3, "still failing after 3 attempts")
+    assert attempts("it's", "it's", "Hi") == ("blocked", 2, "still failing after 2 attempts")  # not valid Python, twice
     assert attempts("Hey", "Yo", "Hey", "Yo") == ("blocked", 4, "still failing after 4 attempts")  # new errors: keep trying
 
 
