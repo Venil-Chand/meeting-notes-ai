@@ -84,14 +84,17 @@ title = "Record shared 'we will' tasks as unassigned"
 complexity = "S"
 objective = "'We'll send the recap' is a task with no single owner. It should still be captured, marked Unassigned, so someone picks it up."
 behaviour = "find_shared_commitments(transcript) in meeting_notes/commitments.py returns {task, owner: 'Unassigned', quote} for sentences starting with We'll or We will that are not questions and whose task does not start with see, think or try."
-hint = "Same sentence loop as find_commitments with the pattern r\"(We'll|We will)\\s+(.*)\"."
+hint = "Only add the new function at the end of meeting_notes/commitments.py; every existing line stays word for word. Use the same two loops as find_commitments: over split_turns(transcript), then over the sentences of the text. Steps for each sentence:\n1. Skip it when it ends with '?'.\n2. m = re.match(r\"(We'll|We will)\\s+(.+)\", sentence). Skip the sentence without a match.\n3. task = m.group(2).rstrip('.!').strip(). Skip the sentence when nothing is left of the task.\n4. The task still has its original letters here. Skip it when task.split()[0].lower() is one of see, think, try.\n5. Only now write its first letter large, task[0].upper() + task[1:], and append the dict with task, owner 'Unassigned' and the sentence as quote.\nExample: 'We will see.' and 'We will ...' give nothing."
 files = ["meeting_notes/commitments.py", "tests/test_commitments_shared.py"]
 test = "tests/test_commitments_shared.py"
 needs = ["T0121-03"]
 check = '''
 from meeting_notes.commitments import find_shared_commitments
 t = "Alex: We'll send the recap to the client. We will see.\nPriya: Will we need a room?"
-assert find_shared_commitments(t) == [{"task": "Send the recap to the client", "owner": "Unassigned", "quote": "We'll send the recap to the client."}]
+got = find_shared_commitments(t)
+assert [c["task"] for c in got] == ["Send the recap to the client"], ("only this one is a task; 'We will see' is none", [c["task"] for c in got])
+assert got == [{"task": "Send the recap to the client", "owner": "Unassigned", "quote": "We'll send the recap to the client."}], got
+assert find_shared_commitments("Sam: We will ... We'll think about it.") == []
 '''
 
 [[tasks]]

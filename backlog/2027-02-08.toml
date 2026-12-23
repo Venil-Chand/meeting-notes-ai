@@ -262,7 +262,7 @@ behaviour = "After generate_notes, notes.warnings contains the warnings of every
 hint = "Look in drop_injected_items in meeting_notes/injection.py: it must return a copy whose warnings are the existing notes.warnings followed by the new messages, for example filtered.warnings = list(notes.warnings) + new_warnings. If clean_notes or generate_notes in meeting_notes/pipeline.py builds new MeetingNotes objects, pass the warnings on there too. Keep everything else."
 files = ["meeting_notes/injection.py", "meeting_notes/pipeline.py", "tests/test_pipeline_all_warnings.py"]
 test = "tests/test_pipeline_all_warnings.py"
-needs = ["T0208-07", "T0126-11", "T0130-08"]
+needs = ["T0208-07", "T0130-11", "T0130-08"]
 check = '''
 import json
 from meeting_notes.fake_client import FakeOllamaClient

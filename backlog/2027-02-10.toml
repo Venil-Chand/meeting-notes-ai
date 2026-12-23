@@ -225,7 +225,7 @@ behaviour = "tests/test_pipeline_keeps_good_answers.py passes a correct model an
 hint = "One test function. Copy the transcript, the answer, the line n = generate_notes(...) and the four assert lines about n from the acceptance check into it; leave out the lines with src and subprocess. Imports: json, FakeOllamaClient from meeting_notes.fake_client, generate_notes from meeting_notes.pipeline."
 files = ["tests/test_pipeline_keeps_good_answers.py"]
 test = "tests/test_pipeline_keeps_good_answers.py"
-needs = ["T0126-11", "T0127-09", "T0128-09", "T0131-10", "T0210-03", "T0210-05", "T0210-07", "T0208-09", "T0210-11", "T0210-12", "T0210-13", "T0210-14"]
+needs = ["T0130-11", "T0127-09", "T0128-09", "T0131-10", "T0210-03", "T0210-05", "T0210-07", "T0208-09", "T0210-11", "T0210-12", "T0210-13", "T0210-14"]
 context = ["meeting_notes/fake_client.py"]
 check = '''
 import json, subprocess, sys

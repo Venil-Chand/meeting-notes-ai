@@ -374,3 +374,27 @@ p = preview("word " * 200, limit=50)
 head = p.split(" (")[0]
 assert len(head) <= 50 and p.endswith("more characters)") and not head.endswith("wor")
 '''
+
+[[tasks]]
+id = "T0121-13"
+title = "Read curly quotation marks like straight ones"
+complexity = "S"
+objective = "Word, Teams and phones write curly apostrophes. The rules that look for I'll, We'll or let's would find nothing in such a text."
+behaviour = "validate_transcript(text) in meeting_notes/inputs.py also turns curly apostrophes and curly quotation marks into straight ones. Every other character stays as it is, and all other rules of the function stay."
+hint = "Change only validate_transcript in meeting_notes/inputs.py; every other line of the file stays word for word. Directly after the line that normalises the line endings, replace four characters: \\u2018 and \\u2019 become ' and \\u201c and \\u201d become \". Write them in the code as escapes such as '\\u2019', never as the curly characters themselves. Use the same escapes in your test."
+files = ["meeting_notes/inputs.py", "tests/test_inputs_curly_quotes.py"]
+test = "tests/test_inputs_curly_quotes.py"
+needs = ["T0121-02"]
+check = '''
+from meeting_notes.inputs import validate_transcript
+got = validate_transcript("Priya: I\u2019ll book the \u201cblue\u201d room.\r\nSam: The \u2018old\u2019 plan.")
+assert got == 'Priya: I\'ll book the "blue" room.\nSam: The \'old\' plan.', ascii(got)
+same = "Zo\u00eb: The caf\u00e9 \u2013 at 5 o'clock."
+assert validate_transcript(same) == same, ascii(validate_transcript(same))
+try:
+    validate_transcript("   ")
+except ValueError as e:
+    assert "Paste or upload a transcript first." in str(e)
+else:
+    raise AssertionError("blank text must still raise ValueError")
+'''
