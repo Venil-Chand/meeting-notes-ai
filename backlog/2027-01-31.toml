@@ -251,3 +251,26 @@ out = [q.text for q in reconcile_questions(MeetingNotes(), t).open_questions]
 assert "One more thing, should we invite the sales team?" in out, ("only the first turn by another person counts, here 'Not sure yet.'", out)
 assert not any("login page" in q for q in out), out
 '''
+
+[[tasks]]
+id = "T0131-11"
+title = "List a postponed topic only once"
+complexity = "S"
+objective = "When the notes already ask 'Should we redesign the website?', the sentence 'Let's decide about the redesign after that' is the same open point."
+behaviour = "reconcile_questions in meeting_notes/questions.py no longer adds a found sentence without a question mark when a listed question already names its topic. The topic words of the sentence are its lower-case words of five or more letters without the general words about, after, again, before, decide, decided, decision, first, later, let's, meeting, still, there, those, today, tomorrow, until and would. One common topic word is enough. Found questions with a question mark are treated as before."
+hint = "Change only meeting_notes/questions.py; every other line stays word for word.\n1. Add a helper same_topic(found, questions) above reconcile_questions: topic = set(re.findall(r'[a-z]{5,}', text of found in lower case)) minus the set of general words; return True when topic and the words of the text or the quote of any listed question, taken with the same re.findall, have a word in common; otherwise False.\n2. In reconcile_questions, in the loop that adds the found questions, also skip found when its text does not end with '?' and same_topic(found, questions) is True. Each question is an OpenQuestion object: read q.text and q.quote."
+files = ["meeting_notes/questions.py", "tests/test_questions_topic.py"]
+test = "tests/test_questions_topic.py"
+needs = ["T0131-07", "T0131-10"]
+check = '''
+from meeting_notes.questions import reconcile_questions
+from meeting_notes.models import MeetingNotes
+t = "Alex: Maybe we should redesign the website.\nPriya: I'll check the pricing page by Friday.\nAlex: Let's decide about the redesign after that."
+n = MeetingNotes(open_questions=[{"text": "Should we redesign the website?", "quote": "Maybe we should redesign the website."}])
+out = [q.text for q in reconcile_questions(n, t).open_questions]
+assert out == ["Should we redesign the website?"], ("the postponed redesign is listed already", out)
+out = [q.text for q in reconcile_questions(MeetingNotes(), t).open_questions]
+assert len(out) == 1 and "redesign" in out[0], ("nobody listed it, so it is added", out)
+out = [q.text for q in reconcile_questions(n, t + "\nSam: Let's decide about the venue next week.").open_questions]
+assert len(out) == 2 and "venue" in out[1], ("another topic is still added", out)
+'''

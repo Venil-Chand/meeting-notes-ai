@@ -241,3 +241,25 @@ two = MeetingNotes(action_items=[{"task": "Call the customers in Auckland", "own
 owners = [a.owner for a in add_missing_commitments(two, "Priya: I'll call the customers in Auckland.\nSam: I'll call the customers in Wellington.").action_items]
 assert owners == ["Priya", "Sam"], ("Sam promised another task", owners)
 '''
+
+[[tasks]]
+id = "T0127-10"
+title = "Find promises that start with OK or Sure"
+complexity = "S"
+objective = "People say 'OK, I'll call the bank' or 'Sure, I'll write to them'. If the model misses such a promise, the rules must find it. A task 'Do that' helps nobody."
+behaviour = "find_commitments in meeting_notes/commitments.py also finds a promise behind one opening word and a comma: ok, okay, yes, yeah, sure, right, fine, alright, great, no problem or of course. The quote stays the whole sentence. find_commitments and find_accepted_requests skip a task that only points back to something said before, such as 'Do that', 'Do it by Friday' or 'Take care of it'."
+hint = "Two changes in meeting_notes/commitments.py; every other line stays word for word.\n1. In find_commitments, in the loop over the sentences, directly above the line that calls re.match with the pattern for I'll, I will, I'm going to and I can take: set start = re.sub(r\"^(?:ok|okay|yes|yeah|sure|right|fine|alright|great|no problem|of course),\\s+\", '', sentence, flags=re.IGNORECASE), and give start instead of the sentence to this one re.match. The quote is still the original sentence.\n2. Below the imports add the constant POINTS_BACK = r\"(?:do|handle|sort|look into|take care of) (?:that|it|this)\\b\". In find_commitments and in find_accepted_requests, directly after the task has got its large first letter, skip the sentence or the turn with continue when re.match(POINTS_BACK, task, re.IGNORECASE) finds something."
+files = ["meeting_notes/commitments.py", "tests/test_commitments_openers.py"]
+test = "tests/test_commitments_openers.py"
+needs = ["T0127-02", "T0127-03"]
+check = '''
+from meeting_notes.commitments import find_accepted_requests, find_commitments
+t = ("Lucy: Sure, I'll write to the parents by Monday.\nSam: OK, I'll call the bank. No problem, I can take the slides.\nMia: Yes, I will book the hall.")
+got = [(c["owner"], c["task"], c["quote"]) for c in find_commitments(t)]
+assert got == [("Lucy", "Write to the parents by Monday", "Sure, I'll write to the parents by Monday."), ("Sam", "Call the bank", "OK, I'll call the bank."),
+               ("Sam", "Take the slides", "No problem, I can take the slides."), ("Mia", "Book the hall", "Yes, I will book the hall.")], got
+assert find_commitments("Sam: OK, I'll do that.\nMia: I'll take care of it by Friday.") == [], "these tasks only point back"
+assert find_commitments("Sam: OK, I'll think about it. OK, will I?") == []
+assert find_accepted_requests("Alex: Sam, can you do that?\nSam: Sure.") == [], "Do that is no task"
+assert [c["task"] for c in find_accepted_requests("Alex: Sam, can you print the menu?\nSam: Sure.")] == ["Print the menu"]
+'''
