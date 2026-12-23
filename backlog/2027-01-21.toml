@@ -192,12 +192,13 @@ id = "T0121-09"
 title = "Keep sentences with a colon in the turn of their speaker"
 complexity = "S"
 objective = "A sentence such as 'The first is simple: we ship.' contains a colon but is no speaker label. Reading it as a new speaker would give tasks to the wrong person."
-behaviour = "split_turns in meeting_notes/speakers.py starts a new turn only when the words before the first colon look like a name. A name contains a letter and is either one word, also in small letters such as 'alex', or two to four words that all start with a capital letter or a digit. Small words such as van, de and von are allowed there, and words in brackets are ignored. Any other line with a colon is joined to the previous turn like a line without a colon."
-hint = "Add the function looks_like_name(label): words = re.sub(r'\\(.*?\\)', '', label).split(); small = ('van', 'von', 'der', 'den', 'de', 'da', 'la', 'bin', 'al'). Return False when label has no letter (any(c.isalpha() for c in label)) or when len(words) is not 1, 2, 3 or 4. When len(words) == 1, return True; do not look at capital letters there, because 'alex' is a name too. Otherwise return all(w[0].isupper() or w[0].isdigit() or w in small for w in words). In split_turns a line starts a new turn only when it has a colon and looks_like_name(the part before the first colon) is True. Every other line that is not empty is joined to the previous turn with one space; without a previous turn it is left out. Import re at the top."
-files = ["meeting_notes/speakers.py", "tests/test_speakers_labels.py"]
+behaviour = "looks_like_name(label) in the new file meeting_notes/labels.py says whether the words before a colon are a speaker name. A name contains a letter and is either one word, also in small letters such as 'alex', or two to four words that all start with a capital letter or a digit. Small words such as van, de and von are allowed there, and words in brackets are ignored. split_turns in meeting_notes/speakers.py starts a new turn only for a line whose words before the first colon look like a name. Any other line with a colon is joined to the previous turn like a line without a colon."
+hint = "New file meeting_notes/labels.py with import re and only the function looks_like_name(label): words = re.sub(r'\\(.*?\\)', '', label).split(); small = ('van', 'von', 'der', 'den', 'de', 'da', 'la', 'bin', 'al'). Return False when label has no letter (any(c.isalpha() for c in label)) or when len(words) is not 1, 2, 3 or 4. When len(words) == 1, return True; do not look at capital letters there, because 'alex' is a name too. Otherwise return all(w[0].isupper() or w[0].isdigit() or w in small for w in words). In meeting_notes/speakers.py add from meeting_notes.labels import looks_like_name. In split_turns a line starts a new turn only when it has a colon and looks_like_name(the part before the first colon) is True. Every other line that is not empty is joined to the previous turn with one space; without a previous turn it is left out."
+files = ["meeting_notes/labels.py", "meeting_notes/speakers.py", "tests/test_speakers_labels.py"]
 test = "tests/test_speakers_labels.py"
 needs = ["T0121-04"]
 check = '''
+from meeting_notes.labels import looks_like_name
 from meeting_notes.speakers import split_turns
 t = "Alex: We have two points.\nThe first is simple: we ship on Monday.\nPriya: OK.\nMy question: who tells the customers?\nMaria van Dam: I'll tell them.\nSpeaker 2: Thanks."
 turns = split_turns(t)
@@ -206,6 +207,7 @@ assert turns[0][1] == "We have two points. The first is simple: we ship on Monda
 assert turns[1][1] == "OK. My question: who tells the customers?", turns[1]
 two = split_turns("alex: hi\nPriya (Finance team): yes")
 assert [words for _, words in two] == ["hi", "yes"], f"one word in small letters and a name with brackets are names too: {two}"
+assert looks_like_name("Dr. Lee") and not looks_like_name("The first is simple") and not looks_like_name("10"), "'Dr. Lee' is a name; 'The first is simple' and '10' are none"
 '''
 
 [[tasks]]
@@ -213,13 +215,14 @@ id = "T0121-10"
 title = "Ignore times next to speaker names"
 complexity = "S"
 objective = "Meeting tools often export lines such as '[10:02] Alex: Hi' or 'Alex (10:02): Hi'. The time must never become the speaker or part of the name."
-behaviour = "clean_line(line) in meeting_notes/speakers.py returns a transcript line without the time directly before or behind the speaker name, with or without brackets, seconds and AM/PM: '[10:02] Alex: Hi', '00:01:23 Alex: Hi', 'Alex (10:02): Hi' and 'Alex 10:02 AM: Hi' all give 'Alex: Hi'. Every other line only loses its outer spaces, so times inside the words stay. split_turns uses clean_line for every line."
-hint = "Above the functions add this line, with the closing quote:\nTIME = r'[\\[(]?\\d{1,2}(?::\\d{2}){1,2}(?: ?[AaPp][Mm])?[\\])]?'  # 10:02, [00:01:23] or (10:02 AM)\nNew function clean_line(line): text = line.strip(). Time in front: rest = re.sub(rf'^{TIME}[\\s-]*', '', text); when ':' in rest and looks_like_name(rest.split(':')[0]) is True, text = rest. Time behind the name: m = re.match(rf'([^:]+?)\\s+{TIME}\\s*:\\s*(.*)$', text); when m is found and looks_like_name(m[1]) is True, text = f'{m[1]}: {m[2]}'. Return text.\nIn split_turns add only one line, as the first line inside the loop over the lines: line = clean_line(line). Keep the rest of split_turns as it is."
-files = ["meeting_notes/speakers.py", "tests/test_speakers_times.py"]
+behaviour = "clean_line(line) in meeting_notes/labels.py returns a transcript line without the time directly before or behind the speaker name, with or without brackets, seconds and AM/PM: '[10:02] Alex: Hi', '00:01:23 Alex: Hi', 'Alex (10:02): Hi' and 'Alex 10:02 AM: Hi' all give 'Alex: Hi'. Every other line only loses its outer spaces, so times inside the words stay. split_turns in meeting_notes/speakers.py uses clean_line for every line."
+hint = "In meeting_notes/labels.py, below import re, add this line with the closing quote:\nTIME = r'[\\[(]?\\d{1,2}(?::\\d{2}){1,2}(?: ?[AaPp][Mm])?[\\])]?'  # 10:02, [00:01:23] or (10:02 AM)\nKeep looks_like_name as it is. Below it add the new function clean_line(line), in exactly this order:\nStep 1: text = line.strip()\nStep 2, time behind the name: m = re.match(rf'([^:]+?)\\s+{TIME}\\s*:\\s*(.*)$', text); when m is found and looks_like_name(m[1]) is True, return f'{m[1]}: {m[2]}'\nStep 3, time in front: rest = re.sub(rf'^{TIME}[\\s-]*', '', text); when ':' in rest and looks_like_name(rest.split(':')[0]) is True, return rest\nStep 4: return text\nIn meeting_notes/speakers.py change only two lines: import both functions, from meeting_notes.labels import clean_line, looks_like_name, and in split_turns add line = clean_line(line) as the first line inside the loop over the lines."
+files = ["meeting_notes/labels.py", "meeting_notes/speakers.py", "tests/test_speakers_times.py"]
 test = "tests/test_speakers_times.py"
 needs = ["T0121-09"]
 check = '''
-from meeting_notes.speakers import split_turns, clean_line
+from meeting_notes.labels import clean_line
+from meeting_notes.speakers import split_turns
 for line in ("[10:02] Alex: Hi", "00:01:23 Alex: Hi", "10:02 AM - Alex: Hi", "Alex (10:02): Hi", "Alex 10:02 AM: Hi", "Alex [00:01:23]: Hi", " Alex: Hi "):
     assert clean_line(line) == "Alex: Hi", (line, clean_line(line))
     assert split_turns(line) == [("Alex", "Hi")], (line, split_turns(line))
@@ -233,9 +236,9 @@ id = "T0121-11"
 title = "Read exports with the name on its own line"
 complexity = "S"
 objective = "Some meeting tools write the name and the time on one line and the words below it, and subtitle files add numbers and time ranges. All of these should give the same clean turns."
-behaviour = "clean_line in meeting_notes/speakers.py turns a line that holds only a speaker name and a time, such as 'Alex 10:02', into 'Alex:', and a line that only holds a number or contains '-->' into ''. So split_turns starts a turn for the name alone, and the words follow on the next lines."
-hint = "Two new steps in clean_line, directly after text = line.strip(). Step 1: when '-->' in text or text.isdigit(): return ''. Step 2: m = re.match(rf'([^:]+?)\\s+{TIME}$', text); when m is found and looks_like_name(m[1]) is True: return f'{m[1]}:'. In split_turns a wrapped line can now follow an empty text: where the line is joined to the text of the turn, strip the result, (old text + ' ' + line.strip()).strip(), so that it does not start with a space. Keep everything else in the file."
-files = ["meeting_notes/speakers.py", "tests/test_speakers_exports.py"]
+behaviour = "clean_line in meeting_notes/labels.py turns a line that holds only a speaker name and a time, such as 'Alex 10:02', into 'Alex:', and a line that only holds a number or contains '-->' into ''. So split_turns in meeting_notes/speakers.py starts a turn for the name alone, and the words follow on the next lines."
+hint = "Two new steps in clean_line in meeting_notes/labels.py, directly after text = line.strip() and before the existing steps. First: when '-->' in text or text.isdigit(): return ''. Second: m = re.match(rf'([^:]+?)\\s+{TIME}$', text); when m is found and looks_like_name(m[1]) is True: return f'{m[1]}:'. In split_turns in meeting_notes/speakers.py a wrapped line can now follow an empty text: where the line is joined to the text of the turn, strip the result, (old text + ' ' + line.strip()).strip(), so that it does not start with a space. Keep everything else in both files."
+files = ["meeting_notes/labels.py", "meeting_notes/speakers.py", "tests/test_speakers_exports.py"]
 test = "tests/test_speakers_exports.py"
 needs = ["T0121-10"]
 check = '''
