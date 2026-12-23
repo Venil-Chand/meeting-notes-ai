@@ -109,6 +109,7 @@ from meeting_notes.export_csv import csv_filename
 d = datetime.date(2027, 2, 5)
 assert csv_filename("Meeting notes", d) == "meeting-notes-action-items-2027-02-05.csv"
 assert csv_filename("Réunion", d) == "reunion-action-items-2027-02-05.csv" and csv_filename("", d) == "meeting-notes-action-items-2027-02-05.csv"
+assert csv_filename("Q1: plan / review?", d) == "q1-plan-review-action-items-2027-02-05.csv", csv_filename("Q1: plan / review?", d)
 '''
 
 [[tasks]]

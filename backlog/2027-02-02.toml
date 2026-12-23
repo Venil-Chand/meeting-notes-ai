@@ -103,7 +103,7 @@ title = "Edit the decisions"
 complexity = "S"
 objective = "A decision may be worded badly or missing. Editing one per line fixes the list quickly."
 behaviour = "render_editor shows a 'Decisions (one per line)' text area saved with lines_to_decisions. Several changes in a row are all kept."
-hint = "The same pattern as for the summary: text = st.text_area('Decisions (one per line)', items_to_lines(notes.decisions)); new = notes.model_copy(update={'decisions': lines_to_decisions(text, notes.decisions)}); if new != notes: st.session_state['notes'] = new, and directly below it st.rerun(). Compare the notes and not the text: an empty line in the text changes nothing."
+hint = "Add one field, for the decisions, at the end of render_editor and nothing else: action items and open questions get their own fields in later tasks. The same pattern as for the summary: text = st.text_area('Decisions (one per line)', items_to_lines(notes.decisions)); new = notes.model_copy(update={'decisions': lines_to_decisions(text, notes.decisions)}); if new != notes: st.session_state['notes'] = new, and directly below it st.rerun(). Compare the notes and not the text: an empty line in the text changes nothing."
 files = ["meeting_notes/ui_edit.py", "tests/test_app_edit_decisions.py"]
 test = "tests/test_app_edit_decisions.py"
 context = ["meeting_notes/editing.py"]
@@ -117,6 +117,8 @@ at = AppTest.from_file(os.path.abspath("app.py"))
 at.session_state["transcript"] = "Alex: We agreed to launch on Tuesday."
 at.session_state["notes"] = MeetingNotes(decisions=[{"text": "Launch on Tuesday", "quote": "We agreed to launch on Tuesday."}])
 at.run(timeout=60)
+fields = [t.label for t in at.text_area if "per line" in t.label.lower()]
+assert set(fields) <= {"Decisions (one per line)", "Open questions (one per line)"}, f"add only the one field this task names; the page shows {fields}"
 def change(field, text):
     field().input(text).run(timeout=20)
     assert not (errors := [e.message for e in at.exception]), errors
@@ -135,7 +137,7 @@ title = "Edit the open questions"
 complexity = "S"
 objective = "People often answer an open question right after the meeting. Removing or rewording it keeps the notes current."
 behaviour = "render_editor shows an 'Open questions (one per line)' text area saved with lines_to_questions. Several changes in a row are all kept."
-hint = "The same pattern as for the decisions, with items_to_lines(notes.open_questions), lines_to_questions and 'open_questions': build new, and only if new != notes store it and call st.rerun() directly below."
+hint = "Add one field, for the open questions, at the end of render_editor and nothing else: action items get their own fields in a later task. The same pattern as for the decisions, with items_to_lines(notes.open_questions), lines_to_questions and 'open_questions': build new, and only if new != notes store it and call st.rerun() directly below."
 files = ["meeting_notes/ui_edit.py", "tests/test_app_edit_questions.py"]
 test = "tests/test_app_edit_questions.py"
 context = ["meeting_notes/editing.py"]
@@ -149,6 +151,8 @@ at = AppTest.from_file(os.path.abspath("app.py"))
 at.session_state["transcript"] = "Sam: Who owns QA?"
 at.session_state["notes"] = MeetingNotes(open_questions=[{"text": "Who owns QA?", "quote": "Who owns QA?"}])
 at.run(timeout=60)
+fields = [t.label for t in at.text_area if "per line" in t.label.lower()]
+assert set(fields) <= {"Decisions (one per line)", "Open questions (one per line)"}, f"add only the one field this task names; the page shows {fields}"
 def change(field, text):
     field().input(text).run(timeout=20)
     assert not (errors := [e.message for e in at.exception]), errors

@@ -85,8 +85,8 @@ id = "T0121-05"
 title = "Summarise what was read from a transcript"
 complexity = "S"
 objective = "A line such as '14 words, 3 lines, 2 speakers' confirms the right text was read before a slow model run starts."
-behaviour = "transcript_stats(text) in meeting_notes/inputs.py returns {'words', 'lines', 'speakers'} counting words in turn texts only (not speaker labels), non-empty lines and distinct speakers; describe_transcript(text) returns 'Transcript ready: W words, L lines, S speakers.'."
-hint = "Import the existing function: from meeting_notes.speakers import split_turns. turns = split_turns(text); words = sum(len(t.split()) for _, t in turns); lines = sum(1 for line in text.splitlines() if line.strip()), so it counts lines of the text and not turns; speakers = len({s for s, _ in turns}). Create the file if it does not exist; keep any existing functions in it."
+behaviour = "transcript_stats(text) in meeting_notes/inputs.py returns {'words', 'lines', 'speakers'} counting words in turn texts only (not speaker labels), non-empty lines and distinct speakers; describe_transcript(text) returns 'Transcript ready: W words, L lines, S speakers.', with word, line or speaker in the singular for exactly 1."
+hint = "Import the existing function: from meeting_notes.speakers import split_turns. turns = split_turns(text); words = sum(len(t.split()) for _, t in turns); lines = sum(1 for line in text.splitlines() if line.strip()), so it counts lines of the text and not turns; speakers = len({s for s, _ in turns}). For the message a small function in the same file helps: def count(n, word): return f'{n} {word}' if n == 1 else f'{n} {word}s'. Create the file if it does not exist; keep any existing functions in it."
 files = ["meeting_notes/inputs.py", "tests/test_inputs_stats.py"]
 test = "tests/test_inputs_stats.py"
 context = ["meeting_notes/speakers.py"]
@@ -99,6 +99,7 @@ assert describe_transcript(t) == "Transcript ready: 14 words, 3 lines, 2 speaker
 assert transcript_stats("") == {"words": 0, "lines": 0, "speakers": 0}
 wrapped = transcript_stats("Alex: We ship on Monday,\nif the tests pass.\n\nPriya: OK.")
 assert (wrapped["lines"], wrapped["speakers"]) == (3, 2), f"three lines are not empty, two people speak: {wrapped}"
+assert describe_transcript("Priya: OK.") == "Transcript ready: 1 word, 1 line, 1 speaker.", describe_transcript("Priya: OK.")
 '''
 
 [[tasks]]

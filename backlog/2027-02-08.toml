@@ -32,11 +32,11 @@ id = "T0208-02"
 title = "Clear the transcript and results in one click"
 complexity = "M"
 objective = "On a shared computer people should be able to remove a sensitive meeting from the session immediately."
-behaviour = "As soon as st.session_state holds a transcript or notes, app.py shows the button 'Clear transcript and results' below the transcript input. It removes transcript, notes, generated_notes, edited and last_error from st.session_state."
-hint = "Add exactly one new block to app.py, directly above the first line that belongs to generating (the 'Replace my edits' checkbox if there is one, otherwise the 'Generate notes' button). It starts with if (st.session_state.get('transcript') or st.session_state.get('notes')) and st.button('Clear transcript and results'): and has two steps inside: a loop over ('transcript', 'notes', 'generated_notes', 'edited', 'last_error') with st.session_state.pop(key, None), and after the loop st.rerun(). Two buttons with the same label crash the app. Keep everything else in app.py."
-files = ["app.py", "tests/test_app_clear.py"]
+behaviour = "As soon as st.session_state holds a transcript or notes, app.py shows the button 'Clear transcript and results' below the transcript input. It removes transcript, notes, generated_notes, edited and last_error from st.session_state and empties the paste field and the file field, so that nothing of the old meeting comes back."
+hint = "Two files change.\n1. meeting_notes/ui_input.py: Streamlit keeps what is in a field, so after clearing the page would read the old file again. A new key draws a new, empty field. Give two calls one more argument: st.text_area('Meeting transcript', ...) gets key=f\"paste_{st.session_state.get('clearings', 0)}\" and st.file_uploader(...) gets key=f\"upload_{st.session_state.get('clearings', 0)}\". Everything else in this file stays.\n2. app.py: add exactly one new block, directly above the first line that belongs to generating (the 'Replace my edits' checkbox if there is one, otherwise the 'Generate notes' button). It starts with if (st.session_state.get('transcript') or st.session_state.get('notes')) and st.button('Clear transcript and results'): and has three steps inside: a loop over ('transcript', 'notes', 'generated_notes', 'edited', 'last_error') with st.session_state.pop(key, None); after the loop st.session_state['clearings'] = st.session_state.get('clearings', 0) + 1; and then st.rerun(). Two buttons with the same label crash the app. Keep everything else in app.py."
+files = ["app.py", "meeting_notes/ui_input.py", "tests/test_app_clear.py"]
 test = "tests/test_app_clear.py"
-needs = ["T0124-08", "T0121-08"]
+needs = ["T0124-08", "T0121-08", "T0121-07"]
 check = '''
 import os
 from streamlit.testing.v1 import AppTest
@@ -55,6 +55,22 @@ assert not (errors := [e.message for e in at.exception]), errors
 for key in ("transcript", "notes", "generated_notes", "last_error"):
     assert key not in at.session_state or not at.session_state[key], key
 assert not clear(), "nothing to clear any more"
+gone = lambda: "transcript" not in at.session_state or not at.session_state["transcript"]
+at = AppTest.from_file(os.path.abspath("app.py")).run(timeout=60)
+[r for r in at.radio if r.label == "Transcript source"][0].set_value("Upload a file").run(timeout=60)
+at.file_uploader[0].set_value(("secret.txt", b"Priya: secret plans", "text/plain")).run(timeout=60)
+assert at.session_state["transcript"] == "Priya: secret plans"
+clear()[0].click().run(timeout=60)
+assert gone(), "the uploaded file is read again after clearing: st.file_uploader needs a new key"
+at = AppTest.from_file(os.path.abspath("app.py")).run(timeout=60)
+[r for r in at.radio if r.label == "Transcript source"][0].set_value("Paste").run(timeout=60)
+box = lambda: [t for t in at.text_area if t.label == "Meeting transcript"][0]
+box().input("Priya: secret plans")
+[b for b in at.button if b.label == "Use this transcript"][0].click().run(timeout=60)
+assert at.session_state["transcript"] == "Priya: secret plans"
+clear()[0].click().run(timeout=60)
+assert not (errors := [e.message for e in at.exception]), errors
+assert gone() and not box().value, "the pasted text still stands in its field after clearing: st.text_area needs a new key"
 '''
 
 [[tasks]]
