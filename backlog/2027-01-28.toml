@@ -75,8 +75,8 @@ id = "T0128-05"
 title = "Work out 'I' and 'me' from who said the quote"
 complexity = "S"
 objective = "Models sometimes copy 'I' as the owner. The supporting quote shows who said it, so Priya's 'I'll check the pricing page' belongs to Priya."
-behaviour = "owner_from_quote(owner, quote, transcript) in meeting_notes/owners.py: for owner I, me, myself or Unassigned and a quote starting with I'll or I will, returns the speaker of the first turn containing the quote; otherwise returns owner unchanged ('Unassigned' when the quote is not found)."
-hint = "Use split_turns(transcript); for speaker, text in turns: if quote in text: return speaker. Only do this when owner.lower() in {'i', 'me', 'myself', 'unassigned'}."
+behaviour = "owner_from_quote(owner, quote, transcript) in meeting_notes/owners.py finds the person behind an owner such as 'me'. A real name is returned unchanged. For the owners I, me, myself and Unassigned, in any case, it returns the speaker of the first turn that contains the quote when the quote starts with I'll or I will. In every other case these four become 'Unassigned', because nobody knows who 'me' is."
+hint = "In this order: (1) when owner.lower() is not in {'i', 'me', 'myself', 'unassigned'}, return owner. (2) When the quote in small letters starts with i'll or i will: for speaker, text in split_turns(transcript), return the first speaker whose text contains the quote. (3) Return 'Unassigned' at the end, also for the owner 'me'."
 files = ["meeting_notes/owners.py", "tests/test_owners_from_quote.py"]
 test = "tests/test_owners_from_quote.py"
 context = ["meeting_notes/speakers.py"]
@@ -217,7 +217,7 @@ title = "Leave a task for 'someone' without an owner"
 complexity = "S"
 objective = "'Someone should update the help page' names nobody. Giving the task to the person who said it invents an owner."
 behaviour = "owner_from_quote in meeting_notes/owners.py returns the speaker only when the quote is a first-person commitment (starts with I'll, I will, I can, I'm going to or let me, also after a short word such as Sure, or Then); for any other quote an Unassigned owner stays 'Unassigned'."
-hint = "The existing docstring of owner_from_quote already promises this, but its code never looks at how the quote starts: that is the missing part. Write owner_from_quote with these steps. (1) Keep the early return for owners that are not I, me, myself or Unassigned. (2) NEW, before the turns are searched: first_person = re.match(r\"^\\W*(?:(?:sure|yes|ok|okay|then|and|so|actually|fine|great)\\W+)?(?:i'll|i will|i can|i'm going to|let me)\\b\", quote.strip().lower()); if first_person is None: return 'Unassigned'. (3) Keep the search for the turn that contains the quote and the final return. Every other function in the file stays the same."
+hint = "Change only owner_from_quote; every other function in the file stays the same. Its steps are then: (1) owners that are not I, me, myself or Unassigned are returned at once, as now. (2) A wider test of the quote takes the place of the old test for i'll and i will: first_person = re.match(r\"^\\W*(?:(?:sure|yes|ok|okay|then|and|so|actually|fine|great)\\W+)?(?:i'll|i will|i can|i'm going to|let me)\\b\", quote.strip().lower()); when first_person is None, return 'Unassigned' before any turn is searched. (3) The search for the turn that contains the quote stays, and so does the final return 'Unassigned'."
 files = ["meeting_notes/owners.py", "tests/test_owners_someone.py"]
 test = "tests/test_owners_someone.py"
 needs = ["T0128-05", "T0128-06"]

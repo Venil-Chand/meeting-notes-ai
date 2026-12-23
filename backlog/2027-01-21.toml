@@ -237,14 +237,14 @@ title = "Read exports with the name on its own line"
 complexity = "S"
 objective = "Some meeting tools write the name and the time on one line and the words below it, and subtitle files add numbers and time ranges. All of these should give the same clean turns."
 behaviour = "clean_line in meeting_notes/labels.py turns a line that holds only a speaker name and a time, such as 'Alex 10:02', into 'Alex:', and a line that only holds a number or contains '-->' into ''. So split_turns in meeting_notes/speakers.py starts a turn for the name alone, and the words follow on the next lines."
-hint = "Two new steps in clean_line in meeting_notes/labels.py, directly after text = line.strip() and before the existing steps. First: when '-->' in text or text.isdigit(): return ''. Second: m = re.match(rf'([^:]+?)\\s+{TIME}$', text); when m is found and looks_like_name(m[1]) is True: return f'{m[1]}:'. In split_turns in meeting_notes/speakers.py a wrapped line can now follow an empty text: where the line is joined to the text of the turn, strip the result, (old text + ' ' + line.strip()).strip(), so that it does not start with a space. Keep everything else in both files."
+hint = "Two new steps in clean_line in meeting_notes/labels.py, directly after text = line.strip() and before the existing steps. First: when '-->' in text or text.isdigit(): return ''. Second: m = re.match(rf'([^:]+?)\\s+{TIME}$', text); when m is found and looks_like_name(m[1]) is True: return f'{m[1]}:'. The words of a turn can now start with a space. So in split_turns in meeting_notes/speakers.py change only the last line, the one that returns the list of turns: return [(name, words.strip()) for name, words in turns], with the name of your list for turns. Keep everything else in both files."
 files = ["meeting_notes/labels.py", "meeting_notes/speakers.py", "tests/test_speakers_exports.py"]
 test = "tests/test_speakers_exports.py"
 needs = ["T0121-10"]
 check = '''
 from meeting_notes.speakers import split_turns
 t = "Alex 10:02\nMaybe we should redesign the website.\n\nPriya Shah (10:03 AM)\nI'll check the pricing page\nby Friday."
-assert split_turns(t) == [("Alex", "Maybe we should redesign the website."), ("Priya Shah", "I'll check the pricing page by Friday.")], split_turns(t)
+assert split_turns(t) == [("Alex", "Maybe we should redesign the website."), ("Priya Shah", "I'll check the pricing page by Friday.")], f"the words below a name belong to it, without a space in front: {split_turns(t)}"
 s = "WEBVTT\n\n1\n00:00:01.000 --> 00:00:04.000\nAlex: Hi all.\n\n2\n00:00:05.000 --> 00:00:07.000\nPriya: Hello."
 assert split_turns(s) == [("Alex", "Hi all."), ("Priya", "Hello.")], split_turns(s)
 turns = split_turns("Alex: The workshop starts at\n10:30\nPriya: OK.")

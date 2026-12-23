@@ -190,7 +190,7 @@ text = open("tests/test_integration_generate.py", encoding="utf-8").read()
 assert "pytest.mark.ollama" in text and "OLLAMA_MODEL" in text
 p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-m", "ollama",
                     "tests/test_integration_generate.py"], capture_output=True, text=True, timeout=900)
-assert p.returncode == 0 and " passed" in p.stdout and "skipped" not in p.stdout, p.stdout[-2000:]
+assert p.returncode == 0 and " passed" in p.stdout and "skipped" not in p.stdout, p.stdout
 '''
 
 [[tasks]]

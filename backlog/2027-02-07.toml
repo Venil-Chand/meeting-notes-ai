@@ -173,15 +173,46 @@ else:
 '''
 
 [[tasks]]
+id = "T0207-10"
+title = "Keep the message of a failed generation on the page"
+complexity = "S"
+objective = "The message about a failure disappears with the next click. It should stay until a generation succeeds."
+behaviour = "When a generation fails, app.py stores the message in st.session_state['last_error'] and shows it once with st.error, above the notes. The message stays there when the page runs again and disappears after the next successful generation."
+hint = "Three small changes in app.py; write no new function and keep every other line.\n1. The except line of the generation is except Exception as exc:, and the one line in its block stores the message instead of showing it: st.session_state['last_error'] = friendly_error(exc)\n2. In the try block, directly below the last line that stores the new notes and with the same indentation: st.session_state['last_error'] = None\n3. Directly above the line if st.session_state.get('notes'): a new block without indentation:\nif st.session_state.get('last_error'):\n    st.error(st.session_state['last_error'])"
+files = ["app.py", "tests/test_app_last_error.py"]
+test = "tests/test_app_last_error.py"
+needs = ["T0207-06"]
+check = '''
+import os
+from streamlit.testing.v1 import AppTest
+def generate(at):
+    [b for b in at.button if b.label == "Generate notes"][0].click().run(timeout=60)
+    assert not (errors := [e.message for e in at.exception]), errors
+    return [e.value for e in at.error]
+os.environ["MEETING_NOTES_FAKE_MODEL"] = "broken"
+at = AppTest.from_file(os.path.abspath("app.py"))
+at.session_state["transcript"] = "Priya: I'll check the pricing page by Friday."
+at.run(timeout=60)
+shown = generate(at)
+assert "last_error" in at.session_state and at.session_state["last_error"], "a failed generation must store its message in st.session_state['last_error']"
+assert shown == [at.session_state["last_error"]] and "could not be read" in shown[0], f"the stored message is shown once: {shown}"
+at.run(timeout=60)
+assert [e.value for e in at.error] == shown, "the message stays when the page runs again"
+os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
+assert generate(at) == [] and not at.session_state["last_error"], "a successful generation removes the message"
+assert at.session_state["notes"].action_items
+'''
+
+[[tasks]]
 id = "T0207-08"
 title = "Offer a Try again button after a failure"
-complexity = "M"
+complexity = "S"
 objective = "After starting Ollama or choosing another model, people should retry with one click."
-behaviour = "app.py stores the last error in st.session_state['last_error'] and shows a 'Try again' button that reruns generation, clearing the error on success."
-hint = "Five small changes in app.py; write no new function and keep every other line. 1. The line if st.button('Generate notes'): becomes if st.button('Generate notes') or st.session_state.pop('try_again', False):. 2. The except line of the generation becomes except Exception as exc:, and the line below it stores the message instead of showing it: st.session_state['last_error'] = friendly_error(exc). 3. Where the new notes are stored after a success, directly below the last st.session_state line there, add st.session_state['last_error'] = None with the same indentation. 4. Directly above the line if st.session_state.get('notes'): add a new block without indentation that starts with if st.session_state.get('last_error'): and shows st.error(st.session_state['last_error']). 5. In the same new block add the button: if st.button('Try again'): set st.session_state['try_again'] = True and then call st.rerun(). The page then runs again and change 1 starts the generation. The test needs a function def test_...(monkeypatch)."
+behaviour = "Below the message of a failed generation app.py shows a 'Try again' button. One click runs the generation again with the same transcript. After a success the message and the button are gone."
+hint = "Two small changes in app.py; write no new function and keep every other line.\n1. The line if st.button('Generate notes'): becomes if st.button('Generate notes') or st.session_state.pop('try_again', False):\n2. The block if st.session_state.get('last_error'): keeps its st.error line, which still shows the stored message. Below it, with the same indentation, add the button:\n    if st.button('Try again'):\n        st.session_state['try_again'] = True\n        st.rerun()\nThe page then runs again, and change 1 starts the generation. The test needs a function def test_...(monkeypatch)."
 files = ["app.py", "tests/test_app_try_again.py"]
 test = "tests/test_app_try_again.py"
-needs = ["T0207-06"]
+needs = ["T0207-10"]
 check = '''
 import os
 from streamlit.testing.v1 import AppTest

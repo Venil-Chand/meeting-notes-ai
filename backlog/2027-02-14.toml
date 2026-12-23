@@ -90,7 +90,7 @@ import subprocess, sys
 src = open("tests/test_release_smoke.py", encoding="utf-8").read()
 assert "sample_names" in src and "notes_to_markdown" in src and "action_items_to_csv" in src
 p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_release_smoke.py"], capture_output=True, text=True)
-assert p.returncode == 0 and " passed" in p.stdout, p.stdout[-2500:]
+assert p.returncode == 0 and " passed" in p.stdout, p.stdout
 '''
 
 [[tasks]]

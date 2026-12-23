@@ -100,7 +100,7 @@ title = "Name downloaded CSV files safely"
 complexity = "S"
 objective = "The CSV should be named after the meeting and date like the Markdown file, so the two downloads sit together."
 behaviour = "csv_filename(title, day) in meeting_notes/export_csv.py returns '<ascii-slug>-action-items-<ISO date>.csv' with 'meeting-notes' for an empty slug."
-hint = "Same slug rule as markdown_filename: NFKD to ASCII, lower case, non-alphanumerics to '-', strip '-'."
+hint = "The slug is made in the same steps as in markdown_filename in meeting_notes/export_md.py, in this order. (1) ascii = unicodedata.normalize('NFKD', title).encode('ascii', 'ignore').decode(), which turns é into e; do this before anything else. (2) slug = re.sub(r'[^a-z0-9]+', '-', ascii.lower()).strip('-'). (3) An empty slug becomes 'meeting-notes'. Then return the slug, '-action-items-', day.isoformat() and '.csv' joined together."
 files = ["meeting_notes/export_csv.py", "tests/test_export_csv_filename.py"]
 test = "tests/test_export_csv_filename.py"
 check = '''
@@ -162,7 +162,7 @@ title = "Sort exported action items by owner"
 complexity = "S"
 objective = "Sorted by owner, each person finds their tasks at a glance, with Unassigned last."
 behaviour = "action_items_to_csv(items, sort_by_owner=False) sorts rows by owner (case-insensitive, Unassigned last, stable) when asked."
-hint = "sorted(items, key=lambda a: (a.owner == 'Unassigned', a.owner.lower()))."
+hint = "Add the parameter sort_by_owner=False to action_items_to_csv. Its first line is then: if sort_by_owner: items = sorted(items, key=lambda a: (a.owner == 'Unassigned', a.owner.lower())). Every line below stays as it is, also the one that writes the header row. The function never calls itself."
 files = ["meeting_notes/export_csv.py", "tests/test_export_csv_sort.py"]
 test = "tests/test_export_csv_sort.py"
 needs = ["T0205-01"]

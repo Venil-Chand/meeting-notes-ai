@@ -175,7 +175,7 @@ title = "Remove the deadline from the task text"
 complexity = "S"
 objective = "'Check the pricing page by Friday' repeats the deadline that has its own column."
 behaviour = "task_without_deadline(task, deadline) in meeting_notes/deadlines.py removes a trailing ' by <deadline>' or ' <deadline>' (case-insensitive, whole words) from the task; 'Not specified' changes nothing."
-hint = "re.sub(r'\\s+(?:by\\s+)?' + re.escape(deadline) + r'\\.?$', '', task, flags=re.I)."
+hint = "Step 1: when deadline is 'Not specified', return task.\nStep 2, only the pattern:\npattern = r'\\s+(?:by\\s+)?' + re.escape(deadline) + r'\\.?$'\nStep 3, a separate line: return re.sub(pattern, '', task, flags=re.I)"
 files = ["meeting_notes/deadlines.py", "tests/test_deadlines_task_text.py"]
 test = "tests/test_deadlines_task_text.py"
 check = '''

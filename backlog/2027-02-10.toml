@@ -257,7 +257,7 @@ assert [q.text for q in n.open_questions] == ["Do we keep the old server?"], n.o
 src = open("tests/test_pipeline_keeps_good_answers.py", encoding="utf-8").read()
 assert "generate_notes" in src and src.count("assert") >= 3
 p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_pipeline_keeps_good_answers.py"], capture_output=True, text=True)
-assert p.returncode == 0 and " passed" in p.stdout, p.stdout[-2500:]
+assert p.returncode == 0 and " passed" in p.stdout, p.stdout
 '''
 
 [[tasks]]
@@ -309,7 +309,7 @@ text = open("tests/test_integration_eval.py", encoding="utf-8").read()
 assert "pytest.mark.ollama" in text and "run_eval" in text
 p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-s", "-p", "no:cacheprovider", "-m", "ollama", "tests/test_integration_eval.py"],
                    capture_output=True, text=True, timeout=3600)
-assert p.returncode == 0 and " passed" in p.stdout and "| pricing |" in p.stdout, p.stdout[-3000:]
+assert p.returncode == 0 and " passed" in p.stdout and "| pricing |" in p.stdout, p.stdout
 '''
 
 [[tasks]]
@@ -337,10 +337,10 @@ title = "Shorten long generated summaries"
 complexity = "S"
 objective = "When the model ignores the length rule, trimming to five sentences keeps the summary readable."
 behaviour = "clean_notes keeps only the first five sentences of the summary."
-hint = "In the function clean_notes, directly before its own return notes (generate_notes ends with similar lines, but it is the wrong place): notes.summary = limit_sentences(notes.summary, 5), imported from meeting_notes.summary_checks, if that function exists; otherwise sentences = re.split(r'(?<=[.!?])\\s+', notes.summary.strip()) and notes.summary = ' '.join(sentences[:5])."
+hint = "One new line in the function clean_notes: directly below the line that makes the copy of notes (it contains model_copy(deep=True)) add notes.summary = ' '.join(split_sentences(notes.summary)[:5]), with the name of the copy for notes. Import split_sentences from meeting_notes.summary_checks. Do not change generate_notes: it calls clean_notes."
 files = ["meeting_notes/pipeline.py", "tests/test_pipeline_summary_length.py"]
 test = "tests/test_pipeline_summary_length.py"
-needs = ["T0124-03"]
+needs = ["T0124-03", "T0125-03"]
 check = '''
 from meeting_notes.pipeline import clean_notes
 from meeting_notes.models import MeetingNotes

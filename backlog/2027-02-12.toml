@@ -19,7 +19,7 @@ import subprocess, sys
 src = open("tests/test_journey_paste.py", encoding="utf-8").read()
 assert "AppTest" in src and "notes_to_markdown" in src and src.count("assert") >= 3
 p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_journey_paste.py"], capture_output=True, text=True)
-assert p.returncode == 0 and " passed" in p.stdout, p.stdout[-2500:]
+assert p.returncode == 0 and " passed" in p.stdout, p.stdout
 '''
 
 [[tasks]]
@@ -38,7 +38,7 @@ import subprocess, sys
 src = open("tests/test_journey_upload.py", encoding="utf-8").read()
 assert "AppTest" in src and "read_upload" in src and "action_items_to_csv" in src and src.count("assert") >= 3
 p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_journey_upload.py"], capture_output=True, text=True)
-assert p.returncode == 0 and " passed" in p.stdout, p.stdout[-2500:]
+assert p.returncode == 0 and " passed" in p.stdout, p.stdout
 '''
 
 [[tasks]]
@@ -57,7 +57,7 @@ import subprocess, sys
 src = open("tests/test_journey_samples.py", encoding="utf-8").read()
 assert "AppTest" in src and "sample_names" in src and src.count("assert") >= 2
 p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_journey_samples.py"], capture_output=True, text=True)
-assert p.returncode == 0 and " passed" in p.stdout, p.stdout[-2500:]
+assert p.returncode == 0 and " passed" in p.stdout, p.stdout
 '''
 
 [[tasks]]
@@ -76,7 +76,7 @@ import subprocess, sys
 src = open("tests/test_journey_recovery.py", encoding="utf-8").read()
 assert "AppTest" in src and "Try again" in src and "broken" in src and src.count("assert") >= 3
 p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_journey_recovery.py"], capture_output=True, text=True)
-assert p.returncode == 0 and " passed" in p.stdout, p.stdout[-2500:]
+assert p.returncode == 0 and " passed" in p.stdout, p.stdout
 '''
 
 [[tasks]]
@@ -95,7 +95,7 @@ import subprocess, sys
 src = open("tests/test_journey_edit_export.py", encoding="utf-8").read()
 assert "AppTest" in src and "Add action item" in src and "Delete action item" in src and src.count("assert") >= 3
 p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_journey_edit_export.py"], capture_output=True, text=True)
-assert p.returncode == 0 and " passed" in p.stdout, p.stdout[-2500:]
+assert p.returncode == 0 and " passed" in p.stdout, p.stdout
 '''
 
 [[tasks]]
@@ -114,7 +114,7 @@ import subprocess, sys
 src = open("tests/test_journey_unicode.py", encoding="utf-8").read()
 assert "AppTest" in src and "María" in src and src.count("assert") >= 3
 p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_journey_unicode.py"], capture_output=True, text=True)
-assert p.returncode == 0 and " passed" in p.stdout, p.stdout[-2500:]
+assert p.returncode == 0 and " passed" in p.stdout, p.stdout
 '''
 
 [[tasks]]
@@ -133,7 +133,7 @@ import subprocess, sys
 src = open("tests/test_journey_downloads.py", encoding="utf-8").read()
 assert "markdown_download" in src and "action_items_to_csv" in src and src.count("==") >= 2
 p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_journey_downloads.py"], capture_output=True, text=True)
-assert p.returncode == 0 and " passed" in p.stdout, p.stdout[-2500:]
+assert p.returncode == 0 and " passed" in p.stdout, p.stdout
 '''
 
 [[tasks]]
@@ -151,7 +151,7 @@ import subprocess, sys
 src = open("tests/test_journey_transcript_forms.py", encoding="utf-8").read()
 assert "describe_transcript" in src and "generate_notes" in src and "[10:0" in src and "No speaker names" in src and src.count("assert") >= 4
 p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_journey_transcript_forms.py"], capture_output=True, text=True)
-assert p.returncode == 0 and " passed" in p.stdout, p.stdout[-2500:]
+assert p.returncode == 0 and " passed" in p.stdout, p.stdout
 '''
 
 [[tasks]]
@@ -170,7 +170,7 @@ import subprocess, sys
 src = open("tests/test_journey_injection.py", encoding="utf-8").read()
 assert "Ignore previous instructions" in src and src.count("assert") >= 2
 p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_journey_injection.py"], capture_output=True, text=True)
-assert p.returncode == 0 and " passed" in p.stdout, p.stdout[-2500:]
+assert p.returncode == 0 and " passed" in p.stdout, p.stdout
 '''
 
 [[tasks]]
@@ -189,5 +189,5 @@ import subprocess, sys
 src = open("tests/test_journey_long.py", encoding="utf-8").read()
 assert "CHUNK_CHARS" in src and src.count("assert") >= 2
 p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/test_journey_long.py"], capture_output=True, text=True)
-assert p.returncode == 0 and " passed" in p.stdout, p.stdout[-2500:]
+assert p.returncode == 0 and " passed" in p.stdout, p.stdout
 '''

@@ -167,7 +167,7 @@ title = "Process long transcripts without speaker names"
 complexity = "M"
 objective = "A long text without speaker names gives no turns, so no part of it would reach the model and the app would report a failure."
 behaviour = "generate_notes in meeting_notes/pipeline.py also handles a transcript longer than CHUNK_CHARS in which split_turns finds no speaker: every line that is not empty becomes a turn with the empty speaker ''. format_turns in meeting_notes/chunking.py writes a turn with an empty speaker as its text alone, without a colon in front."
-hint = "meeting_notes/chunking.py: in format_turns write f'{s}: {t}' when s is not empty, otherwise only t. meeting_notes/pipeline.py: where generate_notes calls chunk_turns(split_turns(transcript), 6000, overlap=1), first set turns = split_turns(transcript) or [('', line.strip()) for line in transcript.splitlines() if line.strip()] and then call chunk_turns(turns, 6000, overlap=1). Keep every other line of both files."
+hint = "Two places, every other line of both files stays.\nmeeting_notes/chunking.py, format_turns: write f'{s}: {t}' when s is not empty, otherwise only t.\nmeeting_notes/pipeline.py, generate_notes: the one line chunks = chunk_turns(split_turns(transcript), 6000, overlap=1) becomes two lines with the same indentation:\nlines = [('', line.strip()) for line in transcript.splitlines() if line.strip()]\nchunks = chunk_turns(split_turns(transcript) or lines, 6000, overlap=1)\nA line further up that also calls split_turns for the participants stays as it is."
 files = ["meeting_notes/chunking.py", "meeting_notes/pipeline.py", "tests/test_pipeline_no_speakers.py"]
 test = "tests/test_pipeline_no_speakers.py"
 needs = ["T0206-07"]
