@@ -36,6 +36,9 @@ def render_sidebar(client):
             help='No Ollama models are currently installed'
         )
 
+    if not any(m.startswith('gemma4') for m in models):
+        st.sidebar.caption('Tip: for the best results run ollama pull gemma4:e4b')
+
     timeout_value = st.sidebar.number_input(
         'Timeout (seconds)',
         min_value=10,
