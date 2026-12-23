@@ -10,11 +10,16 @@ def friendly_error(exc: Exception, installed=None) -> str:
             suffix = f" Installed models: {', '.join(installed)}."
         return exc.args[0] + suffix
     if isinstance(exc, OllamaUnavailable):
-        return "Start Ollama"
+        return "The app cannot reach Ollama. Start Ollama on this computer and then generate the notes again."
     if isinstance(exc, OllamaTimeout):
-        return "longer timeout or smaller model"
-    if str(exc).lower().find("memory") != -1:
-        return "Try a smaller model to fit in memory"
+        return "The model did not answer in time. Set a longer timeout in the sidebar or choose a smaller model."
     if isinstance(exc, GenerationError):
-        return "Try again"
-    return f"Something went wrong: {exc}"
+        text = str(exc)
+        if "Try again" not in text:
+            return text + " Try again or choose another model."
+        return text
+    if isinstance(exc, OllamaError):
+        if "memory" in str(exc).lower():
+            return "The app cannot use this model because of memory limits. Choose a smaller model that fits in memory."
+        return f"The app encountered an error: {exc}. Try again or restart the app if it happens again."
+    return f"Something went wrong: {exc}. Try again, or restart the app if it happens again."
