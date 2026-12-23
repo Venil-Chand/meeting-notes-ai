@@ -294,6 +294,20 @@ def without_old_versions(old, text):
     return "\n".join(lines).rstrip() + "\n"
 
 
+def with_needed_imports(old, text):
+    """An import that a change swept away comes back while the file still uses one of its names."""
+    try:
+        before, after = ast.parse(old).body, ast.parse(text)
+    except SyntaxError:
+        return text  # the acceptance check reports it
+    imports = (ast.Import, ast.ImportFrom)
+    names = lambda n: {(a.asname or a.name).split(".")[0] for a in n.names}  # noqa: E731
+    have = {name for n in ast.walk(after) if isinstance(n, imports) for name in names(n)}
+    used = {n.id for n in ast.walk(after) if isinstance(n, ast.Name)} - have
+    lost = [ast.unparse(n) for n in before if isinstance(n, imports) and names(n) & used]
+    return splice(text, "\n".join(lost)) if lost else text
+
+
 def merge(path, old, new):
     """(old with the changed parts of new put in, a note for the model about parts that could not be used)."""
     if not EDIT.search(new):
@@ -325,7 +339,7 @@ def merge(path, old, new):
         lines[first:last + 1], spans[first:last + 1] = text, [span] * len(text)
     note = (f"\nThese SEARCH lines are not in {path} exactly once, so that change was not made. Copy them exactly from the "
             "file above, with a neighbouring line if they occur twice:\n" + "\n---\n".join(missed)) if missed else ""
-    return without_old_versions(old, "\n".join(lines).rstrip() + "\n"), note
+    return with_needed_imports(old, without_old_versions(old, "\n".join(lines).rstrip() + "\n")), note
 
 
 PLACES = """How to answer for {0}: it is a long file, so never repeat it. Its block holds only the changed places in this form.

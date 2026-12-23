@@ -788,6 +788,16 @@ def test_a_function_repeated_in_another_place_replaces_its_old_version():
     assert "return 2" in edit("    return 3", "    return 4", twice)[0]
 
 
+def test_an_import_the_file_still_needs_comes_back():
+    old = ("import json\nimport os\nfrom pydantic import BaseModel\n\n\nclass A(BaseModel):\n    a: int\n\n\n"
+           "def load(s):\n    return json.loads(s)\n")
+    edit = lambda find, put: agent.merge("meeting_notes/a.py", old, f"<<<<<<< SEARCH\n{find}\n=======\n{put}\n>>>>>>> REPLACE")[0]  # noqa: E731
+    new_class = "class B(BaseModel):\n    b: int\n\n\nclass A(BaseModel):"
+    text = edit(old[:old.index("    a: int")].rstrip(), new_class)  # the imports were named, but not written again
+    assert text.startswith("import json\nfrom pydantic import BaseModel\n") and new_class in text
+    assert edit("import json\nimport os", "import json") == old.replace("import os\n", "")  # what nothing uses may go
+
+
 def test_the_code_list_names_every_module_but_details_only_the_ones_a_task_mentions(repo):
     make_commit(repo, "meeting_notes/render.py", "SIZE = 3\n\n\ndef count_label(n: int) -> str:\n    return str(n)\n", "a")
     make_commit(repo, "meeting_notes/zones.py", "class Zone:\n    name: str\n\n\ndef find_zone(name):\n    return Zone()\n", "b")
