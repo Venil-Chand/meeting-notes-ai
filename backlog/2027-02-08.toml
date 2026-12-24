@@ -134,7 +134,7 @@ title = "Remove items that come from planted instructions"
 complexity = "M"
 objective = "If the model obeys a planted instruction, the resulting item quotes that line. Removing such items, with a warning, stops the attack reaching the notes."
 behaviour = "drop_injected_items(notes, transcript) in meeting_notes/injection.py returns a copy without action items and decisions whose non-empty quote appears in a suspicious line, adding the warning 'Removed an item taken from an instruction inside the transcript: <task or text>'."
-hint = "bad = [l.lower() for l in suspicious_lines(transcript)]; an item is injected if item.quote and any(item.quote.lower() in l for l in bad). Work on a copy: notes = notes.model_copy(deep=True); set notes.action_items and notes.decisions to lists without the injected items; add each message with notes.warnings.append(...), so the warnings that are already there stay; return notes. The classes stay in meeting_notes/models.py, this file defines none."
+hint = "1. bad = [l.lower() for l in suspicious_lines(transcript)]; an item is injected if item.quote and any(item.quote.lower() in l for l in bad).\n2. notes = notes.model_copy(deep=True).\n3. Two loops, one over notes.action_items and one over notes.decisions: for each injected item add the message with notes.warnings.append(...), with item.task for an action item and item.text for a decision. The warnings that are already there stay.\n4. Only after both loops set notes.action_items and notes.decisions to lists without the injected items, and return notes.\nThe classes stay in meeting_notes/models.py, this file defines none."
 files = ["meeting_notes/injection.py", "tests/test_injection_drop.py"]
 test = "tests/test_injection_drop.py"
 context = ["meeting_notes/models.py"]
