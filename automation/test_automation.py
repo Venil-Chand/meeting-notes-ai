@@ -229,6 +229,7 @@ def test_merge_drops_a_copied_header_without_its_body():
     for copied in ("@cache\ndef b():", "def b():", "def c():"):
         assert agent.merge("m.py", old, edit("    return x", f"    return x + 1\n\n\n{copied}")) == (old.replace("return x", "return x + 1"), "")
     assert agent.merge("m.py", old, edit("def a(x):", "def a(x, y):")) == (old.replace("a(x)", "a(x, y)"), "")
+    assert agent.merge("m.py", "def f():\n    return 1\n", edit("def f():", "class A:\n    def f():")) == ("class A:\n    def f():\n        return 1\n", "")
     assert agent.merge("m.py", old, edit("def c():", "def d():\n    return 0\n\n\ndef c():")) == (old.replace("def c", "def d():\n    return 0\n\n\ndef c"), "")
 
 

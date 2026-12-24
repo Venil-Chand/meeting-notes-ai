@@ -354,7 +354,8 @@ def merge(path, old, new):
             continue
         first, last, text = found
         below = next((line for line in lines[last + 1:] if line.strip()), "")
-        if len(text) > 1 and re.match(r"\s*(?:async )?(?:def|class) .*:$", text[-1]) and indent(below) <= indent(text[-1]):
+        if (len(text) > 1 and re.match(r"\s*(?:async )?(?:def|class) .*:$", text[-1]) and indent(below) <= indent(text[-1])
+                and text[-1].strip() != lines[last].strip()):
             text = text[:-1]  # the header of a neighbour, copied as in the example below, but without its body
             while text and (not text[-1].strip() or text[-1].lstrip().startswith("@")):
                 text.pop()
