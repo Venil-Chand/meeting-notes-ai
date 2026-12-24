@@ -141,15 +141,17 @@ title = "Tell the model who is in the meeting"
 complexity = "S"
 objective = "A chunk may not show everyone who spoke. Listing all participants helps the model resolve names consistently."
 behaviour = "build_messages(transcript, participants=None) in meeting_notes/prompts.py adds a line 'Participants: A, B' before the transcript block when participants are given."
-hint = "prefix = f\"Participants: {', '.join(participants)}\\n\" if participants else ''; put it before '<transcript>'."
+hint = "Only build_messages changes. It gets participants=None as its last argument. prefix = f\"Participants: {', '.join(participants)}\\n\" if participants else ''. In the user message the prefix stands directly in front of the opening tag <transcript>, so the line with the participants is above the transcript block and not inside it: ...{prefix}<transcript>... Without participants the message is exactly as before."
 files = ["meeting_notes/prompts.py", "tests/test_prompts_participants.py"]
 test = "tests/test_prompts_participants.py"
 needs = ["T0124-02"]
 check = '''
 from meeting_notes.prompts import build_messages
 system, user = build_messages("Alex: hi", participants=["Alex", "Priya"])
-assert "Participants: Alex, Priya" in user and user.index("Participants:") < user.index("<transcript>")
+assert "Participants: Alex, Priya" in user, user
+assert user.index("Participants:") < user.index("<transcript>"), f"the line with the participants must stand above <transcript>, not inside the block: {user!r}"
 assert "Participants:" not in build_messages("Alex: hi")[1]
+assert build_messages("Alex: hi", participants=["Alex", "Priya"])[1].replace("Participants: Alex, Priya\n", "") == build_messages("Alex: hi")[1], "everything else in the message stays as it was"
 '''
 
 [[tasks]]
