@@ -166,7 +166,7 @@ id = "T0126-09"
 title = "Tell the model what counts as a decision"
 complexity = "S"
 objective = "Clear prompt rules reduce cleaning afterwards: only explicitly confirmed choices are decisions; suggestions, rejected ideas and postponed choices are not."
-behaviour = "SYSTEM_PROMPT in meeting_notes/prompts.py adds decision rules mentioning suggestions, rejected proposals, deferred decisions and that only explicitly confirmed choices count."
+behaviour = "SYSTEM_PROMPT in meeting_notes/prompts.py adds decision rules mentioning suggestions, rejected proposals, deferred decisions and that only explicitly confirmed choices count. They also say that an answer that settles a question or a suggestion is a decision, with the two examples 'No, we keep the old logo' and 'Good, Tuesday it is'."
 hint = "Append a 'Decision rules' paragraph to the existing constant; keep every earlier rule."
 files = ["meeting_notes/prompts.py", "tests/test_prompts_decisions.py"]
 test = "tests/test_prompts_decisions.py"
@@ -174,7 +174,7 @@ needs = ["T0124-01"]
 check = '''
 from meeting_notes.prompts import SYSTEM_PROMPT
 low = SYSTEM_PROMPT.lower()
-for phrase in ("suggestion", "rejected", "deferred", "explicitly", "unassigned"):
+for phrase in ("suggestion", "rejected", "deferred", "explicitly", "unassigned", "settles", "no, we keep the old logo", "good, tuesday it is"):
     assert phrase in low, phrase
 '''
 

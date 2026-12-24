@@ -235,7 +235,7 @@ transcript = """Omar: Quick stand-up. Lena, how is the login page?
 Lena: Nearly done. I'll finish the error messages today.
 Omar: Jon, what about the database move?
 Jon: We could do it on Saturday night, so users are not affected.
-Omar: Right, Saturday night it is. Can you write the rollback plan?
+Omar: Right, Saturday night works for all of us. Can you write the rollback plan?
 Jon: Yes, I'll do that by Friday.
 Lena: Someone should update the help page too.
 Omar: True. What about the old server, do we keep it?
@@ -243,7 +243,7 @@ Jon: I don't know yet. It depends on the hosting costs.
 Omar: We agreed to stop the weekly status email, right?
 Lena: Yes, everyone was fine with that."""
 answer = {"summary": "The team planned the database move.",
-          "decisions": [{"text": "Move the database on Saturday night", "quote": "Right, Saturday night it is."},
+          "decisions": [{"text": "Move the database on Saturday night", "quote": "Right, Saturday night works for all of us."},
                         {"text": "Stop the weekly status email", "quote": "We agreed to stop the weekly status email, right?"}],
           "action_items": [{"task": "Finish the error messages on the login page", "owner": "Lena", "deadline": "today", "quote": "I'll finish the error messages today."},
                            {"task": "Write the rollback plan", "owner": "Jon", "deadline": "Friday", "quote": "Yes, I'll do that by Friday."},
@@ -345,4 +345,55 @@ check = '''
 from meeting_notes.pipeline import clean_notes
 from meeting_notes.models import MeetingNotes
 assert clean_notes(MeetingNotes(summary="One. Two. Three. Four. Five. Six. Seven."), "").summary == "One. Two. Three. Four. Five."
+'''
+
+[[tasks]]
+id = "T0210-15"
+title = "Find decisions that are missing from the notes"
+complexity = "S"
+objective = "A small model sometimes leaves out a decision that was made in passing. Forgotten promises are added already; a forgotten decision should at least be noticed."
+behaviour = "missed_decisions(notes, transcript) in meeting_notes/decisions.py returns a list with at most three sentences of the transcript, word for word and in their order, that settle something for the group while no decision in the notes mentions it. 'I agreed to help Sam', a question and 'the plan we agreed on last week' are not returned."
+hint = "A new function at the end of meeting_notes/decisions.py; the other functions stay as they are.\n1. Above it two constants:\nGROUP = r\"(?:^|, |and |so )we(?:'ve| have)? (?:all )?(?:agreed|decided) (?:to|that|on|against)\\b|\\bapproved by\\b|\\bdecision:\"\nCOMMON = {'agreed', 'decided', 'approved', 'decision', 'settled', 'final', 'stick', 'stay', 'keep', 'going', 'with', 'that', 'this', 'then', 'good', 'okay', 'have', 'will', 'from', 'right', 'fine', 'need', 'them', 'they'}\n2. listed = ' '.join(d.text + ' ' + d.quote for d in notes.decisions).lower(); found = [].\n3. For speaker, text in split_turns(transcript) (from meeting_notes.speakers), and for each sentence in re.split(r'(?<=[.!?])\\s+', text.strip()): low = sentence.lower().replace('\\u2019', \"'\"). Skip the sentence unless classify_statement(sentence) == 'decision'. Skip it unless any(re.search(p, low) for p in (*SETTLED, GROUP)).\n4. words = [w for w in re.findall(r'[a-z0-9]{4,}', low) if w not in COMMON]. Skip the sentence when words is empty or when any of the words is in listed. Otherwise append it to found.\n5. Return found[:3]."
+files = ["meeting_notes/decisions.py", "tests/test_decisions_missed.py"]
+test = "tests/test_decisions_missed.py"
+needs = ["T0130-12"]
+check = '''
+from meeting_notes.decisions import missed_decisions
+from meeting_notes.models import MeetingNotes
+t = ("Alex: We agreed to use the blue logo.\nKim: Right. And we stick with Acme for hosting.\nAlex: Should we keep the phone line?\nKim: I agreed to help Sam with the move. The plan we agreed on last week is long.\n"
+     "Alex: The short menu, that's settled. Good, Tuesday it is.")
+none = missed_decisions(MeetingNotes(), t)
+assert none == ["We agreed to use the blue logo.", "And we stick with Acme for hosting.", "The short menu, that's settled."], none
+notes = MeetingNotes(decisions=[{"text": "Use the blue logo", "quote": ""}, {"text": "The new menu is the short one", "quote": "The short menu, that's settled."}, {"text": "Launch day", "quote": "Good, Tuesday it is."}])
+assert missed_decisions(notes, t) == ["And we stick with Acme for hosting."], missed_decisions(notes, t)
+assert missed_decisions(MeetingNotes(), "Ann: That's settled.\nBen: If Birch is cheaper, we'll go with them.\nAnn: We keep losing customers.") == []
+assert missed_decisions(MeetingNotes(), "") == []
+'''
+
+[[tasks]]
+id = "T0210-16"
+title = "Point out a decision that may be missing"
+complexity = "S"
+objective = "The user should see when something sounds like a decision and is not in the notes, and decide."
+behaviour = "render_results in meeting_notes/ui_results.py shows, below the listed decisions, one st.info for every sentence that missed_decisions(notes, transcript) returns: This sounds like a decision, but it is not in the list: “<sentence>”. Without a transcript nothing is shown."
+hint = "Import missed_decisions from meeting_notes.decisions. Directly after the loop that shows the decisions: if transcript: for sentence in missed_decisions(notes, transcript): st.info(f'This sounds like a decision, but it is not in the list: \\u201c{sentence}\\u201d'). Every other line stays word for word."
+files = ["meeting_notes/ui_results.py", "tests/test_ui_missed_decisions.py"]
+test = "tests/test_ui_missed_decisions.py"
+needs = ["T0210-15", "T0124-07", "T0125-08"]
+check = '''
+from streamlit.testing.v1 import AppTest
+def page():
+    import streamlit as st
+    from meeting_notes.models import MeetingNotes
+    from meeting_notes.ui_results import render_results
+    t = "Alex: We agreed to use the blue logo.\nKim: And we stick with Acme for hosting."
+    render_results(MeetingNotes(summary="Two choices.", decisions=[{"text": "Use the blue logo", "quote": "We agreed to use the blue logo."}]), *([t] if st.session_state.get("with_transcript") else []))
+at = AppTest.from_function(page)
+at.session_state["with_transcript"] = True
+at.run(timeout=60)
+assert not (errors := [e.message for e in at.exception]), errors
+said = [i.value for i in at.info]
+assert said == ["This sounds like a decision, but it is not in the list: \u201cAnd we stick with Acme for hosting.\u201d"], said
+quiet = AppTest.from_function(page).run(timeout=60)
+assert not quiet.exception and not quiet.info, [i.value for i in quiet.info]
 '''
