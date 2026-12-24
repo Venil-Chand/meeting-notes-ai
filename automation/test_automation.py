@@ -930,6 +930,13 @@ def test_two_endless_pages_stop_the_test_run(tmp_path):
     assert rc == 1 and "2 failed" in out and out.count("FAILED ") == 2 and "two pages never finish" in out, out
 
 
+def test_an_answer_that_repeats_the_same_lines_is_cut():
+    start, block = "FILE: meeting_notes/a.py\n```python\ndef drop(notes):\n", "    for item in notes:\n        pass\n\n"
+    assert agent.without_runaway(start + block * 7) is None
+    assert agent.without_runaway(start + block * 8 + "    for") == (start + block).rstrip() + "\n```\n"
+    assert agent.without_runaway(start + "    x = [\n" + "        0,\n" * 7 + "    ]\n") is None
+
+
 def test_chat_stops_an_answer_that_keeps_writing_tests(repo, monkeypatch):
     class Model(http.server.BaseHTTPRequestHandler):
         def do_POST(self):

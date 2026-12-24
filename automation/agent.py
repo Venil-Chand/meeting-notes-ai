@@ -141,7 +141,12 @@ TEST_START = re.compile(r"^(?:@.*\n(?:[ \t)\]].*\n)*)*def test_", re.M)  # with 
 
 
 def without_runaway(text):
-    """The answer cut before the first test too many in its last file, or None while it is not running away."""
+    """The answer cut where it runs away: after the first copy of lines it writes over and over, or before the first test
+    too many in its last file. None while it does neither."""
+    lines = text[:text.rfind("\n") + 1].splitlines()  # the last line may still grow
+    for size in range(1, 13):  # 1 of 410 recorded answers repeated three lines until num_predict
+        if len(lines) >= 8 * size and lines[-8 * size:] == lines[-size:] * 8:
+            return "\n".join(lines[:-7 * size]).rstrip() + "\n```\n"
     header = next(reversed([*TEST_FILE.finditer(text)]), None)
     if not header:
         return None
