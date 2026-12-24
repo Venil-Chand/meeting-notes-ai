@@ -176,7 +176,7 @@ title = "End a found task before a name or a reason"
 complexity = "S"
 objective = "'I'll take the training session, Nora, you have enough to do' became a task with the whole sentence as its text and was listed next to the same task from the model."
 behaviour = "add_missing_commitments in meeting_notes/commitments.py shortens the text of every commitment found in the transcript before comparing and adding it: the text ends before a comma that is followed by the name of a speaker or by you, so, since or because. Other commas stay, and the quote stays complete."
-hint = "Add a helper trim_task(task, names): build the pattern r',\\s+(?:' + '|'.join(list of re.escape(name) for all names plus 'you', 'so', 'since', 'because') + r')\\b' and return re.split(pattern, task, maxsplit=1, flags=re.I)[0].strip(). names are the speakers in split_turns(transcript). In add_missing_commitments, as the first step for each found commitment, replace its task by the trimmed text; keep its quote and owner. Everything after that stays the same."
+hint = "1. Directly above def add_missing_commitments a new function trim_task(task, names) with two lines: words = [re.escape(name) for name in names] + ['you', 'so', 'since', 'because'] and return re.split(r',\\s+(?:' + '|'.join(words) + r')\\b', task, maxsplit=1, flags=re.IGNORECASE)[0].strip(). 2. In add_missing_commitments, before its loop over the found commitments: names = {speaker for speaker, _ in split_turns(transcript)}. The first line inside this loop replaces the task of the found commitment: c['task'] = trim_task(c['task'], names), with the name this loop uses for c. Its quote and owner stay. Everything after that and every other function of the file, also find_commitments, stays word for word."
 files = ["meeting_notes/commitments.py", "tests/test_commitments_trim.py"]
 test = "tests/test_commitments_trim.py"
 needs = ["T0127-09"]
@@ -188,7 +188,7 @@ t = ("Zoe: I'll take the training session, Nora, you have enough to do.\nNora: T
      "Ana: I'll order tea, coffee and cake.")
 def tasks(notes):
     return [(a.owner, a.task) for a in add_missing_commitments(notes, t).action_items]
-assert tasks(MeetingNotes()) == [("Zoe", "Take the training session"), ("Ben", "Print the signs"), ("Ana", "Order tea, coffee and cake")], tasks(MeetingNotes())
+assert tasks(MeetingNotes()) == [("Zoe", "Take the training session"), ("Ben", "Print the signs"), ("Ana", "Order tea, coffee and cake")], f"a task ends before a comma that is followed by a speaker's name or by you, so, since or because: {tasks(MeetingNotes())}"
 listed = MeetingNotes(action_items=[{"task": "Complete the training session", "owner": "Zoe", "quote": "It has to happen before May."}])
 assert tasks(listed) == [("Zoe", "Complete the training session"), ("Ben", "Print the signs"), ("Ana", "Order tea, coffee and cake")], tasks(listed)
 assert add_missing_commitments(MeetingNotes(), t).action_items[0].quote == "I'll take the training session, Nora, you have enough to do."
