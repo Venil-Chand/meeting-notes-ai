@@ -7,8 +7,8 @@ title = "Give every action item a stable ID"
 complexity = "S"
 objective = "Streamlit reruns the page on every click. Widget keys based on list positions shift when items are added or deleted, scrambling edits. A stable ID per item fixes that."
 behaviour = "ActionItem.id: 8 lower-case hex characters from uuid4 by default, kept through model_dump/model_validate and when the editor changes the item, not required in input."
-hint = "Only meeting_notes/models.py changes: id: str = Field(default_factory=lambda: uuid.uuid4().hex[:8]) as the last field of ActionItem, with import uuid and with Field in the line from pydantic import. update_action_item in meeting_notes/editing.py builds the new item from item.model_dump(), so it keeps the ID as it is. Leave meeting_notes/ui_edit.py out of the answer unless a failed check names it."
-files = ["meeting_notes/models.py", "meeting_notes/ui_edit.py", "tests/test_models_item_id.py"]
+hint = "Only meeting_notes/models.py changes: id: str = Field(default_factory=lambda: uuid.uuid4().hex[:8]) as the last field of ActionItem, with import uuid and with Field in the line from pydantic import. update_action_item in meeting_notes/editing.py builds the new item from item.model_dump(), so it keeps the ID as it is."
+files = ["meeting_notes/models.py", "tests/test_models_item_id.py"]
 test = "tests/test_models_item_id.py"
 needs = ["T0122-01"]
 check = '''
