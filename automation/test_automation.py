@@ -1014,6 +1014,11 @@ def test_a_function_that_another_module_has_is_imported_not_copied(repo):
     assert agent.twin_function({"meeting_notes/quotes.py": copy}, {"meeting_notes/quotes.py": copy}) == ""  # it was there before
     moved = {"meeting_notes/quotes.py": copy, "meeting_notes/speakers.py": "from meeting_notes.quotes import split_turns\n"}
     assert agent.twin_function(moved, before) == "" and agent.twin_function({"tests/test_a.py": copy}, before) == ""
+    # Its own MeetingNotes, ActionItem and Decision: the next step then failed on an object that only looked like the notes.
+    agent.write_all({"meeting_notes/models.py": "class MeetingNotes:\n    pass\n\n\nclass Decision:\n    pass\n"})
+    classes = "def drop(notes):\n    return MeetingNotes()\n\n\nclass MeetingNotes:\n    pass\n\n\nclass Decision:\n    pass\n"
+    note = agent.twin_function({"meeting_notes/injection.py": classes}, {"meeting_notes/injection.py": None}).splitlines()
+    assert len(note) == 2 and "already has this class" in note[0] and note[1].endswith("from meeting_notes.models import Decision"), note
     main = "def main():\n    pass\n"  # each command has its own
     agent.write_all({"meeting_notes/__main__.py": main})
     assert agent.twin_function({"meeting_notes/selfcheck.py": main}, {"meeting_notes/selfcheck.py": None}) == ""

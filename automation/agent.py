@@ -748,19 +748,20 @@ def syntax_error(files):
 
 
 def twin_function(files, before):
-    """A new function that another module of the app already has, and the line that imports it, or ''. Copies drift apart:
-    a later correction reaches only one of them."""
+    """New functions and classes that another module of the app already has, each with the line that imports it, or ''.
+    Copies drift apart: a later correction reaches only one of them, and an object of a copied class is not the real one."""
     def defines(text, name):
-        return re.search(rf"^def {name}\b", text or "", re.M)
+        return re.search(rf"^(?:def|class) {name}\b", text or "", re.M)
+    twins = []
     for path, text in files.items():
         if re.match(r"meeting_notes/\w+\.py$", path):
-            for name in re.findall(r"^def (?!main\b)([a-z]\w*)", text, re.M):  # each command has its own main()
+            for kind, name in re.findall(r"^(def|class) (?!main\b)([A-Za-z]\w*)", text, re.M):  # each command has its own main()
                 for home in homes(name):
                     other = home.replace(".", "/") + ".py"
                     if other != path and not defines(before.get(path), name) and (other not in files or defines(files[other], name)):
-                        return (f"{path} defines {name}, but {other} already has this function. Do not write it again: remove "
-                                f"it from {path} and add the line from {home} import {name}")
-    return ""
+                        twins.append(f"{path} defines {name}, but {other} already has this {'class' if kind == 'class' else 'function'}. "
+                                     f"Do not write it again: remove it from {path} and add the line from {home} import {name}")
+    return "\n".join(dict.fromkeys(twins))
 
 
 def slipped(out, test):
