@@ -109,8 +109,8 @@ id = "T0130-07"
 title = "Remove unsupported decisions and flag unsupported action items"
 complexity = "M"
 objective = "A decision without supporting words in the transcript is an unsupported claim and is removed. Action items stay editable but missing or unfound quotes are flagged."
-behaviour = "verify_evidence(notes, transcript) in meeting_notes/quotes.py returns a copy: decisions whose quote is missing or not found are removed with warning 'Removed a decision with no support in the transcript: <text>'; action items get 'Quote not found in the transcript for action item: <task>' or 'No supporting quote for action item: <task>'. Warnings that are already in notes.warnings stay, and the new ones follow after them."
-hint = "notes = notes.model_copy(deep=True); build the kept decisions list; add every message with notes.warnings.append(...), decisions first, then action items. Do not collect the messages in a new list that replaces notes.warnings: earlier steps have already put their own warnings there."
+behaviour = "verify_evidence(notes, transcript) in meeting_notes/quotes.py returns a copy. A decision whose quote is missing or not found is removed with the warning 'Removed a decision with no support in the transcript: <text>'. Action items always stay: one without a quote gets the warning 'No supporting quote for action item: <task>', and one whose quote is not found gets 'Quote not found in the transcript for action item: <task>'. Warnings that are already in notes.warnings stay, and the new ones follow after them."
+hint = "1. notes = notes.model_copy(deep=True).\n2. Decisions: build the list of kept decisions with quote_in_transcript; for each removed one notes.warnings.append(...).\n3. Action items, two cases: if not item.quote.strip(): the message 'No supporting quote ...'; elif not quote_in_transcript(item.quote, transcript): the message 'Quote not found ...'. Both with notes.warnings.append(...).\nDo not collect the messages in a new list that replaces notes.warnings: earlier steps have already put their own warnings there."
 files = ["meeting_notes/quotes.py", "tests/test_quotes_verify.py"]
 test = "tests/test_quotes_verify.py"
 needs = ["T0130-02", "T0130-06", "T0124-10"]
@@ -127,7 +127,7 @@ assert [d.text for d in out.decisions] == ["Launch on Tuesday"]
 assert [a.task for a in out.action_items] == ["Check the pricing page", "Write the press release", "Book a room"]
 assert out.warnings == ["Removed a decision with no support in the transcript: Hire two people",
                         "Quote not found in the transcript for action item: Write the press release",
-                        "No supporting quote for action item: Book a room"]
+                        "No supporting quote for action item: Book a room"], "\n".join(out.warnings)
 earlier = verify_evidence(MeetingNotes(warnings=["Earlier warning"], action_items=[{"task": "Book a room"}]), t).warnings
 assert earlier == ["Earlier warning", "No supporting quote for action item: Book a room"], f"the warnings of earlier steps must stay, in front of the new ones: {earlier}"
 '''
