@@ -860,6 +860,17 @@ def test_a_crashed_page_fails_the_check(tmp_path):
     assert rc == 0, out
 
 
+def test_two_endless_pages_stop_the_test_run(tmp_path):
+    """Each of them costs a minute, and the list of failures must still name them."""
+    (tmp_path / "conftest.py").write_text((agent.ROOT / "tests" / "conftest.py").read_text(encoding="utf-8"), encoding="utf-8")
+    endless = "\n".join(f"def test_{n}():\n    raise RuntimeError('AppTest script run timed out after 60(s)')\n" for n in range(5))
+    (tmp_path / "test_pages.py").write_text(endless, encoding="utf-8")
+    (tmp_path / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
+    rc, out = agent.run([agent.PY, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-c", str(tmp_path / "pytest.ini"),
+                         "--rootdir", str(tmp_path), str(tmp_path)])
+    assert rc == 1 and "2 failed" in out and out.count("FAILED ") == 2 and "two pages never finish" in out, out
+
+
 def test_chat_stops_an_answer_that_keeps_writing_tests(repo, monkeypatch):
     class Model(http.server.BaseHTTPRequestHandler):
         def do_POST(self):

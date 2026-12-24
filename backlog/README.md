@@ -303,7 +303,7 @@ Support adding or deleting action items and preserve edits across Streamlit reru
 
 | ID | Task | Size | Depends on | Expected behaviour |
 |---|---|---|---|---|
-| T0203-01 | Give every action item a stable ID | S | T0122-01 | ActionItem.id: 8 lower-case hex characters from uuid4 by default, kept through model_dump/model_validate and when update_action_item changes the item, not required in input. |
+| T0203-01 | Give every action item a stable ID | S | T0122-01 | ActionItem.id: 8 lower-case hex characters from uuid4 by default, kept through model_dump/model_validate and when update_action_item changes the item, not required in input. The editor keeps the ID of an item, too. |
 | T0203-02 | Add an action item | S | T0122-06 | add_action_item(notes) in meeting_notes/editing.py returns new MeetingNotes with ActionItem(task='New action item') appended. |
 | T0203-03 | Delete an action item by its ID | S | T0203-01 | delete_action_item(notes, item_id) in meeting_notes/editing.py returns new MeetingNotes without the item with that id (unchanged for an unknown id). |
 | T0203-04 | Move an action item up or down | S | T0203-01 | move_action_item(notes, item_id, step) in meeting_notes/editing.py moves the item one place up (step -1) or down (step 1), ignoring moves past either end, and returns new MeetingNotes. |

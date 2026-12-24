@@ -62,3 +62,17 @@ def page_must_not_crash(monkeypatch):
         return page
 
     monkeypatch.setattr(testing.AppTest, "_run", checked)
+
+
+_endless = []
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport(item, call):
+    """A page that reloads without end costs a minute in every test that opens it: two of them say enough."""
+    report = yield
+    if call.excinfo and "script run timed out" in str(call.excinfo.value):
+        _endless.append(item.nodeid)
+        if len(_endless) == 2:
+            item.session.shouldfail = "two pages never finish"
+    return report

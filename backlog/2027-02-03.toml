@@ -6,9 +6,9 @@ id = "T0203-01"
 title = "Give every action item a stable ID"
 complexity = "S"
 objective = "Streamlit reruns the page on every click. Widget keys based on list positions shift when items are added or deleted, scrambling edits. A stable ID per item fixes that."
-behaviour = "ActionItem.id: 8 lower-case hex characters from uuid4 by default, kept through model_dump/model_validate and when update_action_item changes the item, not required in input."
-hint = "id: str = Field(default_factory=lambda: uuid.uuid4().hex[:8]) with from pydantic import Field. In meeting_notes/editing.py update_action_item keeps the ID if it builds the new item from item.model_dump(); change it only if it does not, by passing id=item.id."
-files = ["meeting_notes/models.py", "meeting_notes/editing.py", "tests/test_models_item_id.py"]
+behaviour = "ActionItem.id: 8 lower-case hex characters from uuid4 by default, kept through model_dump/model_validate and when update_action_item changes the item, not required in input. The editor keeps the ID of an item, too."
+hint = "id: str = Field(default_factory=lambda: uuid.uuid4().hex[:8]) with from pydantic import Field. In meeting_notes/editing.py update_action_item keeps the ID if it builds the new item from item.model_dump(); change it only if it does not, by passing id=item.id. meeting_notes/ui_edit.py changes only if render_editor builds a new ActionItem(...) itself: a new item gets another ID in every run, so the page would reload without end. Then replace that ActionItem(...) by new = update_action_item(notes, i, t, o, d) from meeting_notes.editing. When it uses update_action_item already, leave the file out of your answer."
+files = ["meeting_notes/models.py", "meeting_notes/editing.py", "meeting_notes/ui_edit.py", "tests/test_models_item_id.py"]
 test = "tests/test_models_item_id.py"
 needs = ["T0122-01"]
 check = '''
@@ -22,6 +22,23 @@ import meeting_notes.editing as editing
 if hasattr(editing, "update_action_item"):
     notes = MeetingNotes(action_items=[{"task": "t", "id": "abc12345"}])
     assert editing.update_action_item(notes, 0, "u", "", "").action_items[0].id == "abc12345", "update_action_item must keep the ID of the item"
+try:
+    from meeting_notes.ui_edit import render_editor
+except ImportError:
+    pass
+else:
+    from streamlit.testing.v1 import AppTest
+    def editor():
+        import streamlit as st
+        from meeting_notes.ui_edit import render_editor
+        render_editor(st.session_state["notes"])
+    page = AppTest.from_function(editor)
+    page.session_state["notes"] = MeetingNotes(action_items=[{"task": "Book a room", "id": "abc12345"}])
+    try:
+        page.run(timeout=20)
+    except RuntimeError as e:
+        raise AssertionError("the editor page reloads without end: render_editor in meeting_notes/ui_edit.py must save with update_action_item(notes, i, t, o, d), because a new ActionItem(...) gets another ID in every run") from e
+    assert page.session_state["notes"].action_items[0].id == "abc12345", "the editor must keep the ID of the item"
 '''
 
 [[tasks]]
