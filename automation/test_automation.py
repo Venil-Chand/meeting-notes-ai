@@ -233,6 +233,17 @@ def test_merge_drops_a_copied_header_without_its_body():
     assert agent.merge("m.py", old, edit("def c():", "def d():\n    return 0\n\n\ndef c():")) == (old.replace("def c", "def d():\n    return 0\n\n\ndef c"), "")
 
 
+def test_merge_finds_a_place_with_one_line_copied_wrong():
+    """A small model writes a comment from memory. The lines around it show the place, and the file keeps its own comment."""
+    edit = lambda find, put: f"<<<<<<< SEARCH\n{find}\n=======\n{put}\n>>>>>>> REPLACE\n"  # noqa: E731
+    old = 'def a(x):\n    """Doc.\n\n    x: the text (not used yet)\n    """\n    y = x\n    return y\n\n\ndef b(x):\n    y = x\n    return y\n'
+    find = 'def a(x):\n    """Doc.\n\n    x: the text\n    """\n    y = x'
+    assert agent.merge("m.py", old, edit(find, find + " + 1")) == (old.replace("y = x\n", "y = x + 1\n", 1), "")
+    for wrong in (find.replace("Doc.", "Text."), "    y = 0\n    return y"):  # two lines of five, or a short place: too unsure
+        text, note = agent.merge("m.py", old, edit(wrong, wrong + " + 1"))
+        assert text == old and "not in m.py exactly once" in note
+
+
 def test_splice_keeps_the_rest_of_the_file():
     old = ('"""Doc."""\nimport re\n\nLIMIT = 1\n\n\ndef a(x):\n    return x\n\n\n@cache\ndef b():\n    return 1\n\n\n'
            'if __name__ == "__main__":\n    a(1)\n')

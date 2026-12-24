@@ -249,12 +249,16 @@ def indent(line):
     return len(line) - len(line.lstrip())
 
 
-def place(lines, find, text):
-    """Where the SEARCH lines stand: (index of the first, of the last, new lines for them), or None if not exactly once."""
+def place(lines, find, text, near=False):
+    """Where the SEARCH lines stand: (index of the first, of the last, new lines for them), or None if not exactly once.
+    near: one line in five may differ, because a small model writes a comment from memory. The file keeps its own line."""
     code = [i for i, line in enumerate(lines) if line.strip()]  # empty lines do not have to match
     runs = [code[k:k + len(find)] for k in range(len(code) - len(find) + 1) if find]
     exact = [r for r in runs if [lines[i].rstrip() for i in r] == find]
     places = exact or [r for r in runs if [lines[i].strip() for i in r] == [line.strip() for line in find]]
+    if near and not places and len(find) > 4:
+        fits = [sum(lines[i].strip() == line.strip() for i, line in zip(r, find)) for r in runs]
+        places = [r for r, fit in zip(runs, fits) if fit == max(fits) >= 0.8 * len(find)]
     if len(places) != 1:
         return None
     if not exact:
@@ -270,7 +274,7 @@ def place(lines, find, text):
             if line and indent(line) < base:
                 base = shift = 0
             text.append((" " * max(indent(line) + shift, 0) + line.strip()).rstrip())
-    plain, given = [[line.strip() for line in part if line.strip()] for part in (find, text)]
+    plain, given = [[line.strip() for line in part if line.strip()] for part in ([lines[i] for i in places[0]], text)]
     kept = [m for m in difflib.SequenceMatcher(None, plain, given, False).get_matching_blocks() if m.size]
     head, tail = (kept[0].b, kept[-1].b + kept[-1].size) if kept else (len(given), 0)
     first, last = code.index(places[0][0]), code.index(places[0][-1])
@@ -349,9 +353,11 @@ def merge(path, old, new):
             at = [i for i, (x, y) in enumerate(spans) if x <= b and a <= y]
             found = (at[0], at[-1], new_lines) if at and all(a <= spans[i][0] and spans[i][1] <= b for i in at) else None
         if not found:
-            if not place(lines, [line for line in text if line], []):  # otherwise the change is already there
+            if place(lines, [line for line in text if line], []):  # the change is already there
+                continue
+            if not (found := place(lines, find, text, near=True)):
                 missed.append("\n".join(find))
-            continue
+                continue
         first, last, text = found
         below = next((line for line in lines[last + 1:] if line.strip()), "")
         if (len(text) > 1 and re.match(r"\s*(?:async )?(?:def|class) .*:$", text[-1]) and indent(below) <= indent(text[-1])
