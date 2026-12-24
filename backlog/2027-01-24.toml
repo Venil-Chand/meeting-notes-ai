@@ -148,6 +148,8 @@ for words in ("Pricing.", "Keep the logo", "Check the pricing page", "Priya", "F
     assert words in shown, f"not on the page: {words}"
 for words in ("We keep the logo.", "I'll check the pricing page by Friday.", "Who can test it?"):
     assert words in quotes, f"this quote is not shown under its item: {words}"
+source = open("meeting_notes/ui_results.py", encoding="utf-8").read()
+assert source.count("for title, key in") == 1, "show the three lists with one loop: for title, key in (('Decisions', 'decisions'), ('Action items', 'action_items'), ('Open questions', 'open_questions')): ...; other tasks build on this loop"
 '''
 
 [[tasks]]

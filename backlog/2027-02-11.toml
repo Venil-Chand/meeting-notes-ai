@@ -376,7 +376,7 @@ title = "Say clearly when nothing was found"
 complexity = "S"
 objective = "Four 'None recorded.' sections look like a failure. One clear sentence explains the transcript had nothing to extract."
 behaviour = "render_results shows st.info('No decisions, action items or open questions were found in this transcript.') when all three lists are empty."
-hint = "if not (notes.decisions or notes.action_items or notes.open_questions): st.info(...)."
+hint = "In render_results, directly before the loop for title, key in (...), add: if not (notes.decisions or notes.action_items or notes.open_questions): st.info('No decisions, action items or open questions were found in this transcript.'). Everything else stays word for word."
 files = ["meeting_notes/ui_results.py", "tests/test_ui_empty_state.py"]
 test = "tests/test_ui_empty_state.py"
 needs = ["T0124-07"]
@@ -403,7 +403,7 @@ title = "Show how many items each section holds"
 complexity = "S"
 objective = "A count under each heading ('2 action items') lets people scan the result and notice empty sections."
 behaviour = "count_label(n, singular, plural) in meeting_notes/render.py and a caption with the count under the Decisions, Action items and Open questions headings in render_results."
-hint = "count_label returns f'{n} {singular if n == 1 else plural}'. At the top of ui_results.py add from meeting_notes.render import count_label; do not define it a second time there. In render_results write st.caption(count_label(len(notes.action_items), 'action item', 'action items')) directly after the subheader, and the same for decisions and open questions. An older test may expect no captions at all; let it check only that no quote is shown. In your own test copy the pattern of the acceptance check: def page(): with the imports of MeetingNotes and render_results and the notes built INSIDE page(); a variable from outside page() does not exist there."
+hint = "count_label returns f'{n} {singular if n == 1 else plural}'. At the top of ui_results.py add from meeting_notes.render import count_label; do not define it a second time there. render_results shows the three lists with one loop: for title, key in (...). Inside this loop, directly below the line st.subheader(title), add two lines: one = key[:-1].replace('_', ' ') and st.caption(count_label(len(d[key]), one, one + 's')). For action_items this gives 'action item' and 'action items'. An older test may expect no captions at all; let it check only that no quote is shown. In your own test copy the pattern of the acceptance check: def page(): with the imports of MeetingNotes and render_results and the notes built INSIDE page(); a variable from outside page() does not exist there."
 files = ["meeting_notes/render.py", "meeting_notes/ui_results.py", "tests/test_ui_counts.py"]
 test = "tests/test_ui_counts.py"
 needs = ["T0124-07"]
@@ -441,7 +441,7 @@ title = "Show the section explanations with the results"
 complexity = "S"
 objective = "The explanations only help if they are visible next to each heading."
 behaviour = "render_results passes SECTION_HELP[title] as the help tooltip of each section subheader."
-hint = "st.subheader(title, help=SECTION_HELP[title])."
+hint = "In meeting_notes/ui_results.py import SECTION_HELP from meeting_notes.render. In the loop for title, key in (...) the line st.subheader(title) becomes st.subheader(title, help=SECTION_HELP[title]). Everything else stays word for word."
 files = ["meeting_notes/ui_results.py", "tests/test_ui_section_help.py"]
 test = "tests/test_ui_section_help.py"
 needs = ["T0211-07", "T0124-07"]
@@ -464,7 +464,7 @@ title = "Show who said each quote"
 complexity = "M"
 objective = "Knowing who said a sentence lets people check an item without searching the transcript."
 behaviour = "When render_results gets a transcript, the caption of each quote ends with ' — <speaker>' if quote_speaker(quote, transcript) finds one. Without a transcript, or for a quote that is not found, only the quote is shown."
-hint = "In meeting_notes/ui_results.py import quote_speaker from meeting_notes.quotes and add a helper: def quote_caption(quote, transcript): speaker = quote_speaker(quote, transcript) if transcript else None; return the existing caption text of the quote, plus f' — {speaker}' when speaker is set. Use it in the three places that show a quote with st.caption. Keep everything else."
+hint = "In meeting_notes/ui_results.py import quote_speaker from meeting_notes.quotes and add a helper: def quote_caption(quote, transcript): speaker = quote_speaker(quote, transcript) if transcript else None; return the text that st.caption shows for a quote now, with the same quotation marks, plus f' — {speaker}' when speaker is set. In the loop that shows the lists, the line with st.caption for item['quote'] becomes st.caption(quote_caption(item['quote'], transcript)). Keep everything else."
 files = ["meeting_notes/ui_results.py", "tests/test_ui_quote_speaker.py"]
 test = "tests/test_ui_quote_speaker.py"
 needs = ["T0124-07", "T0125-08", "T0130-05"]
@@ -601,7 +601,7 @@ title = "Give every section of the notes its own colour"
 complexity = "M"
 objective = "Decisions, action items and open questions should be easy to tell apart, in the same colours as in the marked transcript."
 behaviour = "render_results in meeting_notes/ui_results.py draws the summary, the decisions, the action items and the open questions, each with its heading, inside its own st.container with the key 'summary', 'decisions', 'action_items' or 'open_questions'. RULES in meeting_notes/look.py colours them: the heading looks like a pen stroke, every item has a bar at the left, and the quotes are set in serif."
-hint = "ui_results.py: put with st.container(key='decisions'): around the lines st.subheader('Decisions', ...) and the loop that shows the decisions, and indent these lines; the same with the other three sections. Warnings and messages stay outside. Nothing else changes.\nlook.py, after RULES = {...}: PENS = {'decisions': '#9ff0b4', 'action_items': '#ffe14d', 'open_questions': '#ffb0d0'} and a loop for key, pen in PENS.items() that adds four rules with f-strings:\nRULES[f'.st-key-{key} h3']: background in the colour pen; color #1d2450; width fit-content; padding .15em .6em; margin-bottom .6rem; font-weight 800; the same border-radius as 'mark'.\nRULES[f'.st-key-{key} ul']: margin 0; padding 0; list-style none.\nRULES[f'.st-key-{key} li']: margin 0; padding-left .9rem; border-left .45rem solid in the colour pen; font-size 1.12rem; font-weight 650.\nRULES[f'.st-key-{key} [data-testid=\"stCaptionContainer\"] p']: font-family 'Source Serif', Georgia, serif; font-size 1rem; line-height 1.6; padding-left 1.35rem.\nAnd one more: RULES['.st-key-summary p']: font-size 1.25rem; line-height 1.5."
+hint = "ui_results.py: 1. Put with st.container(key='summary'): around the two lines st.subheader('Summary') and st.markdown(...) of the summary and indent them. 2. In the loop for title, key in (...): the first line of its body becomes with st.container(key=key): and all other lines of the body stay in their order below it, indented one step further. Nothing else changes.\nlook.py, after RULES = {...}: PENS = {'decisions': '#9ff0b4', 'action_items': '#ffe14d', 'open_questions': '#ffb0d0'} and a loop for key, pen in PENS.items() that adds four rules with f-strings:\nRULES[f'.st-key-{key} h3']: background in the colour pen; color #1d2450; width fit-content; padding .15em .6em; margin-bottom .6rem; font-weight 800; the same border-radius as 'mark'.\nRULES[f'.st-key-{key} ul']: margin 0; padding 0; list-style none.\nRULES[f'.st-key-{key} li']: margin 0; padding-left .9rem; border-left .45rem solid in the colour pen; font-size 1.12rem; font-weight 650.\nRULES[f'.st-key-{key} [data-testid=\"stCaptionContainer\"] p']: font-family 'Source Serif', Georgia, serif; font-size 1rem; line-height 1.6; padding-left 1.35rem.\nAnd one more: RULES['.st-key-summary p']: font-size 1.25rem; line-height 1.5."
 files = ["meeting_notes/ui_results.py", "meeting_notes/look.py", "tests/test_ui_section_colours.py"]
 test = "tests/test_ui_section_colours.py"
 needs = ["T0211-20", "T0124-07"]
