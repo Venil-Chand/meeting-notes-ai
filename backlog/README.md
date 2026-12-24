@@ -293,7 +293,7 @@ Build editable views for the summary, decisions, action items, and open question
 | T0202-06 | Edit the open questions | S | T0202-04, T0202-02 | render_editor shows an 'Open questions (one per line)' text area saved with lines_to_questions. Several changes in a row are all kept. |
 | T0202-07 | Edit each action item's task, owner and deadline | M | T0202-04, T0202-03 | render_editor shows text inputs 'Task n', 'Owner n' and 'Deadline n' (n from 1) and the quote as st.caption for each action item, saved with update_action_item. Several changes in a row are all kept. |
 | T0202-08 | Refuse empty tasks with a clear message | S | T0202-07 | When a task field is cleared, render_editor shows st.error('Task n cannot be empty.') and keeps the stored task. |
-| T0202-09 | Reset edits to the generated notes | M | T0202-04 | app.py stores st.session_state['generated_notes'] when generating; render_editor shows a 'Reset to generated notes' button restoring it. |
+| T0202-09 | Reset edits to the generated notes | M | T0202-04 | render_editor in meeting_notes/ui_edit.py shows a 'Reset to generated notes' button that restores st.session_state['generated_notes']; app.py stores them there when generating. |
 | T0202-R2 (reserve) | Count how many fields were edited | S | T0122-06 | count_changes(generated, edited) in meeting_notes/editing.py counts a changed summary, changed decision and question lines, and changed action-item task/owner/deadline fields. |
 | T0202-R3 (reserve) | Say when the notes were changed | S | T0202-04, T0202-09 | render_editor shows st.caption('You changed these notes.') at its top when st.session_state['generated_notes'] exists and the current notes differ from it. Otherwise the caption is absent. |
 

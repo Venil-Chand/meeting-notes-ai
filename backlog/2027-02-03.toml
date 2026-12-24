@@ -263,11 +263,15 @@ title = "Undo the last deletion"
 complexity = "M"
 objective = "Deleting the wrong item should be easy to reverse within the session."
 behaviour = "Deleting stores (index, item) in st.session_state['last_deleted']; an 'Undo delete' button puts the item back at its position, once. 'Reset to generated notes' brings the item back too, so after it there is nothing left to undo."
-hint = "Three places in render_editor; every other line stays.\n1. In the block of the 'Delete action item' button, directly above the line that stores the notes without the item: st.session_state['last_deleted'] = (i, item)\n2. In the block of the 'Reset to generated notes' button, directly above its st.rerun(): st.session_state.pop('last_deleted', None)\n3. Below the loop over the action items, outside of it, a new block: if st.button('Undo delete') and st.session_state.get('last_deleted'): and inside it: take (i, item) out with st.session_state.pop('last_deleted'); make a new list of notes.action_items; insert the item at position i; store notes.model_copy(update={'action_items': the new list}) in st.session_state['notes']; st.rerun()."
-files = ["meeting_notes/ui_edit.py", "tests/test_app_undo_delete.py"]
+hint = "Three places in render_editor in meeting_notes/ui_edit.py; every other line stays. Leave app.py out of the answer unless a failed check names it.\n1. In the block of the 'Delete action item' button, directly above the line that stores the notes without the item: st.session_state['last_deleted'] = (i, item)\n2. In the block of the 'Reset to generated notes' button, directly above its st.rerun(): st.session_state.pop('last_deleted', None)\n3. Below the loop over the action items, outside of it, a new block: if st.button('Undo delete') and st.session_state.get('last_deleted'): and inside it: take (i, item) out with st.session_state.pop('last_deleted'); make a new list of notes.action_items; insert the item at position i; store notes.model_copy(update={'action_items': the new list}) in st.session_state['notes']; st.rerun()."
+files = ["meeting_notes/ui_edit.py", "app.py", "tests/test_app_undo_delete.py"]
 test = "tests/test_app_undo_delete.py"
 needs = ["T0203-06", "T0202-09"]
 check = '''
+import inspect
+from meeting_notes.ui_edit import render_editor
+label = "Reset to generated notes"
+assert label in inspect.getsource(render_editor) and label not in open("app.py", encoding="utf-8").read(), "the block of the 'Reset to generated notes' button belongs at the end of render_editor in meeting_notes/ui_edit.py: write it there and delete it from app.py"
 import os
 from streamlit.testing.v1 import AppTest
 from meeting_notes.models import MeetingNotes

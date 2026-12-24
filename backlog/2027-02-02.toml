@@ -249,12 +249,16 @@ id = "T0202-09"
 title = "Reset edits to the generated notes"
 complexity = "M"
 objective = "After heavy editing people sometimes want to start again from what the model produced."
-behaviour = "app.py stores st.session_state['generated_notes'] when generating; render_editor shows a 'Reset to generated notes' button restoring it."
-hint = "if st.button('Reset to generated notes') and st.session_state.get('generated_notes'): st.session_state['notes'] = st.session_state['generated_notes'].model_copy(deep=True); st.rerun()."
+behaviour = "render_editor in meeting_notes/ui_edit.py shows a 'Reset to generated notes' button that restores st.session_state['generated_notes']; app.py stores them there when generating."
+hint = "Two places.\n1. meeting_notes/ui_edit.py, at the end of render_editor (not in app.py): if st.button('Reset to generated notes') and st.session_state.get('generated_notes'): st.session_state['notes'] = st.session_state['generated_notes'].model_copy(deep=True); st.rerun().\n2. app.py, directly below the line that stores the new notes in st.session_state['notes'], with the same indentation: st.session_state['generated_notes'] = st.session_state['notes'].model_copy(deep=True)."
 files = ["meeting_notes/ui_edit.py", "app.py", "tests/test_app_edit_reset.py"]
 test = "tests/test_app_edit_reset.py"
 needs = ["T0202-04"]
 check = '''
+import inspect
+from meeting_notes.ui_edit import render_editor
+label = "Reset to generated notes"
+assert label in inspect.getsource(render_editor) and label not in open("app.py", encoding="utf-8").read(), "the block of the 'Reset to generated notes' button belongs at the end of render_editor in meeting_notes/ui_edit.py: write it there and delete it from app.py"
 import os
 from streamlit.testing.v1 import AppTest
 from meeting_notes.models import MeetingNotes
