@@ -62,8 +62,8 @@ id = "T0207-04"
 title = "Turn every failure into a plain message with a next step"
 complexity = "S"
 objective = "People need to know what to do: start Ollama, pull the model, wait longer, or try another model."
-behaviour = "friendly_error(exc) in meeting_notes/errors.py says in full sentences what happened and what to do next: OllamaUnavailable -> contains 'Start Ollama'; ModelNotFound -> its own message (contains 'ollama pull'); OllamaTimeout -> contains 'longer timeout' and 'smaller model'; GenerationError -> its own message, then 'Try again or choose another model.' unless the message says 'Try again' already; anything else -> 'Something went wrong: <error>.' and a next step."
-hint = "Import OllamaUnavailable, ModelNotFound and OllamaTimeout from meeting_notes.ollama_client and GenerationError from meeting_notes.pipeline at the top. isinstance checks in that order, ModelNotFound before the general OllamaError. Never only two or three words, for example: 'The app cannot reach Ollama. Start Ollama on this computer and then generate the notes again.', 'The model did not answer in time. Set a longer timeout in the sidebar or choose a smaller model.', f'Something went wrong: {exc}. Try again, or restart the app if it happens again.' For a GenerationError: text = str(exc); return text if 'Try again' in text else text + ' Try again or choose another model.'"
+behaviour = "friendly_error(exc) in meeting_notes/errors.py says in full sentences what happened and what to do next: OllamaUnavailable -> contains 'Start Ollama'; ModelNotFound -> its own message word for word (it already contains 'ollama pull'); OllamaTimeout -> contains 'longer timeout' and 'smaller model'; GenerationError -> its own message, then 'Try again or choose another model.' unless the message says 'Try again' already; anything else -> 'Something went wrong: <error>.' and a next step."
+hint = "Import OllamaUnavailable, ModelNotFound and OllamaTimeout from meeting_notes.ollama_client and GenerationError from meeting_notes.pipeline at the top. isinstance checks in that order, ModelNotFound before the general OllamaError. Never only two or three words, for example: 'The app cannot reach Ollama. Start Ollama on this computer and then generate the notes again.', 'The model did not answer in time. Set a longer timeout in the sidebar or choose a smaller model.', f'Something went wrong: {exc}. Try again, or restart the app if it happens again.' For ModelNotFound: return str(exc), with nothing added, because the command is already in it. For a GenerationError: text = str(exc); return text if 'Try again' in text else text + ' Try again or choose another model.'"
 files = ["meeting_notes/errors.py", "tests/test_errors_friendly.py"]
 test = "tests/test_errors_friendly.py"
 context = ["meeting_notes/ollama_client.py", "meeting_notes/pipeline.py"]
@@ -80,7 +80,8 @@ for exc, words in [(OllamaUnavailable("down"), "Start Ollama"), (OllamaTimeout("
     assert len(text.split()) >= 8, f"say what happened and what to do next, not only: {text}"
 told = "The answer could not be read. Try again or choose another model."
 assert friendly_error(GenerationError(told)) == told, "the advice must not stand there twice"
-assert "ollama pull tiny" in friendly_error(ModelNotFound("Run: ollama pull tiny"))
+missing = "Model tiny is not installed. Run: ollama pull tiny"
+assert friendly_error(ModelNotFound(missing)) == missing, f"a missing model keeps its own message word for word, not: {friendly_error(ModelNotFound(missing))}"
 assert friendly_error(RuntimeError("boom")).startswith("Something went wrong")
 '''
 
@@ -296,8 +297,8 @@ reserve = true
 title = "List installed models when the chosen one is missing"
 complexity = "S"
 objective = "Seeing which models are installed lets people pick one immediately."
-behaviour = "friendly_error(exc, installed=None) appends 'Installed models: a, b.' for ModelNotFound when installed models are given."
-hint = "Add the optional parameter and the suffix only for ModelNotFound."
+behaviour = "friendly_error(exc, installed=None) adds '. Installed models: a, b.' to the message of ModelNotFound when installed models are given."
+hint = "Add the optional parameter installed=None at the end. Only the ModelNotFound line changes: when installed is not empty, the message is followed by '. Installed models: ' + ', '.join(installed) + '.'; otherwise it stays as it is."
 files = ["meeting_notes/errors.py", "tests/test_errors_installed.py"]
 test = "tests/test_errors_installed.py"
 needs = ["T0207-04"]
@@ -305,6 +306,8 @@ check = '''
 from meeting_notes.errors import friendly_error
 from meeting_notes.ollama_client import ModelNotFound
 assert friendly_error(ModelNotFound("Run: ollama pull tiny"), installed=["gemma4:e4b", "qwen2.5:7b"]).endswith("Installed models: gemma4:e4b, qwen2.5:7b.")
+told = friendly_error(ModelNotFound("Model tiny is not installed. Run: ollama pull tiny"), installed=["gemma4:e4b"])
+assert told == "Model tiny is not installed. Run: ollama pull tiny. Installed models: gemma4:e4b.", told
 '''
 
 [[tasks]]

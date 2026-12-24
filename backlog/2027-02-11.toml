@@ -171,7 +171,7 @@ title = "Write every error as a full sentence with a next step"
 complexity = "S"
 objective = "'Start Ollama' or 'Try again' on its own does not tell people what went wrong."
 behaviour = "friendly_error in meeting_notes/errors.py says what happened and what to do next in complete sentences for every kind of error. A GenerationError keeps its own message, so a transcript that is too long is reported as too long."
-hint = "Every message has one sentence for what happened and one for the next step, never only two or three words. OllamaUnavailable: 'The app cannot reach Ollama. Start Ollama on this computer and then generate the notes again.' OllamaTimeout: 'The model did not answer in time. Set a longer timeout in the sidebar or choose a smaller model.' ModelNotFound: keep its own message with the ollama pull command, and the installed models if the function lists them. The check for the word memory stays where it is and keeps its text. GenerationError: text = str(exc); add ' Try again or choose another model.' unless 'Try again' is already in text. Any other error: 'Something went wrong: <error>. Try again, or restart the app if it happens again.' Keep the order of the isinstance checks and the installed parameter if there is one."
+hint = "Every message has one sentence for what happened and one for the next step, never only two or three words. OllamaUnavailable: 'The app cannot reach Ollama. Start Ollama on this computer and then generate the notes again.' OllamaTimeout: 'The model did not answer in time. Set a longer timeout in the sidebar or choose a smaller model.' ModelNotFound: its own message str(exc) without anything in front of it or repeated after it, because the ollama pull command is already in it; then the installed models if the function lists them. The check for the word memory stays where it is and keeps its text. GenerationError: text = str(exc); add ' Try again or choose another model.' unless 'Try again' is already in text. Any other error: 'Something went wrong: <error>. Try again, or restart the app if it happens again.' Keep the order of the isinstance checks and the installed parameter if there is one."
 files = ["meeting_notes/errors.py", "tests/test_errors_sentences.py"]
 test = "tests/test_errors_sentences.py"
 needs = ["T0207-04"]
@@ -188,6 +188,9 @@ for exc, words in cases:
     text = friendly_error(exc)
     assert words in text, (words, text)
     assert len(text.split()) >= 8 and text[0].isupper(), f"not a full sentence with a next step: {text}"
+missing = "Model tiny is not installed. Run: ollama pull tiny"
+text = friendly_error(ModelNotFound(missing))
+assert text.startswith(missing) and text.count("ollama pull") == 1, f"a missing model keeps its own message, and the command stands there once, not: {text}"
 '''
 
 [[tasks]]
