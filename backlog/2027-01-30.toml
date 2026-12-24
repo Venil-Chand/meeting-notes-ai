@@ -267,11 +267,11 @@ id = "T0130-11"
 title = "Keep decisions with an unclear quote and ask the user to check them"
 complexity = "M"
 objective = "People confirm decisions in many ways ('Right, Saturday night works for all of us'). Dropping every unfamiliar wording loses real decisions; keeping it with a note lets the user judge."
-behaviour = "filter_decisions keeps a decision whose quote is classed as 'other', unless the quote is empty, a question, or a personal commitment or request (I'll, I will, I can, can you, could you, please). clean_notes adds the warning 'Please check this decision, its quote does not clearly confirm it: <text>' for each decision kept this way."
-hint = "classify_statement stays word for word, with all its lines in the same order: a question that seems to stand there twice is needed twice. In meeting_notes/decisions.py only filter_decisions changes, and is_unclear(d) is new with these steps: quote = d.quote.strip(); an empty quote gives False (never fall back to d.text here, so a decision without a quote is still removed); a quote ending with '?' gives False; a lower-cased quote containing i'll, i will, i can, can you, could you or please gives False; otherwise the result is classify_statement(quote) == 'other'. In filter_decisions keep d when its statement is 'decision' as now or when is_unclear(d) is True; pass the decision d itself, not its text. Everything else goes to removed as now. In clean_notes in meeting_notes/pipeline.py, directly after notes.decisions = kept, add one warning per kept decision for which is_unclear(d) is True: notes.warnings = notes.warnings + [...]. Import is_unclear there. Keep every other line of both files."
+behaviour = "filter_decisions keeps a decision whose quote is classed as 'other', unless the quote is empty, a question, or a personal commitment or request (I'll, I will, I can, can you, could you, please). clean_notes adds the warning 'Please check this decision, its quote does not clearly confirm it: <text>' for each decision kept this way whose quote stands in the transcript."
+hint = "classify_statement stays word for word, with all its lines in the same order: a question that seems to stand there twice is needed twice. In meeting_notes/decisions.py only filter_decisions changes, and is_unclear(d) is new with these steps: quote = d.quote.strip(); an empty quote gives False (never fall back to d.text here, so a decision without a quote is still removed); a quote ending with '?' gives False; a lower-cased quote containing i'll, i will, i can, can you, could you or please gives False; otherwise the result is classify_statement(quote) == 'other'. In filter_decisions keep d when its statement is 'decision' as now or when is_unclear(d) is True; pass the decision d itself, not its text. Everything else goes to removed as now. In clean_notes in meeting_notes/pipeline.py, directly after notes.decisions = kept, add one warning per kept decision for which is_unclear(d) and quote_in_transcript(d.quote, transcript) are both True: notes.warnings = notes.warnings + [...]. A decision with a made-up quote gets no such warning, because the check of the quotes removes it later with a warning of its own. Import is_unclear from meeting_notes.decisions and quote_in_transcript from meeting_notes.quotes there. Keep every other line of both files."
 files = ["meeting_notes/decisions.py", "meeting_notes/pipeline.py", "tests/test_decisions_unclear.py"]
 test = "tests/test_decisions_unclear.py"
-needs = ["T0126-08", "T0126-10", "T0130-06"]
+needs = ["T0126-08", "T0126-10", "T0130-06", "T0130-02"]
 context = ["meeting_notes/models.py"]
 check = '''
 from meeting_notes.pipeline import clean_notes
@@ -288,6 +288,9 @@ assert {"Redesign the website", "Keep the current price"} <= {d.text for d in ou
 assert "Please check this decision, its quote does not clearly confirm it: Move the database on Saturday night" in out.warnings, out.warnings
 agreed = clean_notes(MeetingNotes(decisions=[{"text": "Launch on Tuesday", "quote": "We agreed to launch on Tuesday."}]), "Alex: We agreed to launch on Tuesday.")
 assert [d.text for d in agreed.decisions] == ["Launch on Tuesday"] and not agreed.warnings, agreed.warnings
+made_up = clean_notes(MeetingNotes(decisions=[{"text": "Hire two people", "quote": "Two new people start next month."}]), t)
+asked = [w for w in made_up.warnings if w.startswith("Please check")]
+assert not asked, f"the quote is made up, so this decision is removed later and nobody should be asked to check it: {asked}"
 '''
 
 [[tasks]]
