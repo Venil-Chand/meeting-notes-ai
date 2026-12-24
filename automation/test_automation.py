@@ -195,6 +195,14 @@ def test_develop_keeps_the_check_as_the_test_when_the_models_test_proves_nothing
     assert files["tests/test_calc.py"].startswith("def test_r_99():") and stats["red_green"].startswith("the acceptance check, kept as the test")
 
 
+def test_develop_reads_a_new_file_that_comes_as_a_changed_place(repo, monkeypatch):
+    marked = GOOD.replace("```python\n", "```python\n<<<<<<< SEARCH\n=======\n").replace("\n```\n", "\n>>>>>>> REPLACE\n```\n")
+    _, stats = fake_model(monkeypatch, marked)
+    status, detail, files = agent.develop(TASK, "fake", stats)
+    assert status == "done" and stats["attempts"] == 1, (detail, stats["log"])
+    assert files["meeting_notes/calc.py"] == "def double(x):\n    return 2 * x\n" and "SEARCH" not in files["tests/test_calc.py"]
+
+
 def test_develop_keeps_the_check_as_the_test_when_the_models_test_is_never_valid_python(repo, monkeypatch):
     broken = GOOD.replace("assert double(3) == 6", "assert double(3}) == 6")
     _, stats = fake_model(monkeypatch, broken, broken)

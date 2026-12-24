@@ -228,7 +228,7 @@ def splice(old, new):
     return "\n".join(lines).rstrip() + "\n"
 
 
-EDIT = re.compile(r"^<{5,9} ?SEARCH.*\n((?:.*\n)*?)={5,9} *\n((?:.*\n)*?)>{5,9}", re.M)  # any word may follow the end
+EDIT = re.compile(r"^<{5,9} ?SEARCH.*\n((?:.*\n)*?)={5,9} *\n((?:.*\n)*?)>{5,9}.*\n?", re.M)  # any word may follow the end
 
 
 def repeated(rest, text):
@@ -856,6 +856,7 @@ def develop(task, model, stats):
         stray = sorted(set(files) - set(may))
         files, notes = {p: c for p, c in files.items() if p in may}, ""
         bases = {p: previous.get(p, before[p]) for p in files}
+        files = {p: c if bases[p] else EDIT.sub(r"\2", c) for p, c in files.items()}  # a new file has no places to change
         places = {p for p, c in files.items() if EDIT.search(c) and bases[p]}  # also in a file asked for as a whole
         placed = placed - set(files) | places
         for p in sorted(partial & set(files) | places):
