@@ -367,7 +367,7 @@ title = "Keep the speaker's name out of the quotes"
 complexity = "S"
 objective = "A model often copies the whole line, 'Sam: Let's go with Birch.'. With the name in front, the app cannot find who said it, and rules for the start of a sentence do not work."
 behaviour = "use_exact_quotes(notes, transcript) in meeting_notes/quotes.py first takes the name of a speaker, and a time next to it, away from the start of every quote: \"Sam: Let's go with Birch.\" and \"[10:02] Sam: Let's go with Birch.\" become \"Let's go with Birch.\". Only names that speak in the transcript count, so 'Note: ...' stays."
-hint = "1. New function without_speaker(quote, transcript) above use_exact_quotes: line = clean_line(quote); for speaker, _ in split_turns(transcript): when speaker is not empty and line.startswith(speaker + ':'), return line[len(speaker) + 1:].strip().strip('\"').strip(). After the loop return quote. clean_line comes from meeting_notes.labels, split_turns from meeting_notes.speakers.\n2. In use_exact_quotes, directly below the line that copies the notes, two new lines: for entry in [*notes.decisions, *notes.action_items, *notes.open_questions]: and inside it entry.quote = without_speaker(entry.quote, transcript). Every other line stays word for word."
+hint = "1. New function without_speaker(quote, transcript) above use_exact_quotes: line = clean_line(quote); for speaker, _ in split_turns(transcript): when speaker is not empty and line.startswith(speaker + ':'), return line[len(speaker) + 1:].strip().strip('\"').strip(). After the loop return quote. clean_line comes from meeting_notes.labels, split_turns from meeting_notes.speakers.\n2. In use_exact_quotes, directly below the line that copies the notes and above the first loop that repairs quotes, two new lines: for entry in [*notes.decisions, *notes.action_items, *notes.open_questions]: and inside it entry.quote = without_speaker(entry.quote, transcript). Every other line stays word for word."
 files = ["meeting_notes/quotes.py", "tests/test_quotes_without_names.py"]
 test = "tests/test_quotes_without_names.py"
 needs = ["T0130-09", "T0121-10"]
@@ -377,10 +377,10 @@ from meeting_notes.quotes import quote_speaker, use_exact_quotes
 t = "[10:02] Kim: Which supplier do we take?\n[10:03] Sam Lee: OK, let's go with Birch.\n[10:04] Ana: \"I will call them on Monday.\"\n[10:05] Kim: Note: the old contract ends in May."
 notes = MeetingNotes(decisions=[{"text": "Go with Birch", "quote": "Sam Lee: OK, let's go with Birch."}],
                      action_items=[{"task": "Call Birch", "owner": "Ana", "quote": 'Ana: "I will call them on Monday."'}, {"task": "Check the contract", "quote": "Note: the old contract ends in May."}, {"task": "Book a room"}],
-                     open_questions=[{"text": "Which supplier?", "quote": "[10:02] Kim: Which supplier do we take?"}])
+                     open_questions=[{"text": "Which supplier?", "quote": "[10:02] Kim: Which supplier do we take?"}, {"text": "Which one?", "quote": "Kim: Which suplier do we take?"}])
 out = use_exact_quotes(notes, t)
 found = [x.quote for x in [*out.decisions, *out.action_items, *out.open_questions]]
-assert found == ["OK, let's go with Birch.", "I will call them on Monday.", "Note: the old contract ends in May.", "", "Which supplier do we take?"], found
+assert found == ["OK, let's go with Birch.", "I will call them on Monday.", "Note: the old contract ends in May.", "", "Which supplier do we take?", "Which supplier do we take?"], ("the names go first, only then the quotes are compared and repaired", found)
 assert quote_speaker(out.decisions[0].quote, t) == "Sam Lee"
 assert notes.decisions[0].quote.startswith("Sam Lee:"), "the given notes must not change"
 '''
