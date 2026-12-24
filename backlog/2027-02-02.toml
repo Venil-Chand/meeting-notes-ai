@@ -63,6 +63,9 @@ except ValueError as e:
     assert str(e) == "Task 1 cannot be empty."
 else:
     raise AssertionError("expected ValueError")
+import inspect
+source = inspect.getsource(update_action_item)
+assert ".model_dump(" in source or ".model_copy(update" in source, "build the new item from item.model_dump(), so that every other field of the item stays, also those that are added later"
 '''
 
 [[tasks]]
