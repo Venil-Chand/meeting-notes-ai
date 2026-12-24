@@ -176,8 +176,8 @@ reserve = true
 title = "Accept plain strings and nulls from the model"
 complexity = "S"
 objective = "Small models often return decisions as plain strings or null lists. Coercing these common shapes keeps good answers instead of rejecting them."
-behaviour = "parse_notes turns string items in decisions and open_questions into {'text': s}, and null lists into [], before validation."
-hint = "Before model_validate: for key in ('decisions', 'open_questions', 'action_items'): data[key] = data.get(key) or []; for decisions and questions replace each str item s with {'text': s}."
+behaviour = "Before validation, parse_notes turns null lists into [], a single text or object in place of a list into a list with this one entry, and string items in decisions and open_questions into {'text': s}. Every other shape, such as a number, still gives the usual ValueError and no other error."
+hint = "Before model_validate: for key in ('decisions', 'open_questions', 'action_items'): value = data.get(key) or []; if isinstance(value, (str, dict)): value = [value]; if key != 'action_items' and isinstance(value, list): value = [{'text': v} if isinstance(v, str) else v for v in value]; data[key] = value. A number or True stays as it is, because model_validate reports it."
 files = ["meeting_notes/parsing.py", "tests/test_parsing_coercion.py"]
 test = "tests/test_parsing_coercion.py"
 needs = ["T0122-08"]
@@ -188,6 +188,17 @@ assert n.summary == "" and n.decisions[0].text == "Ship v2 on Monday" and n.deci
 assert n.open_questions[0].text == "Who owns QA?"
 assert (n.action_items[0].owner, n.action_items[0].deadline) == ("Unassigned", "Not specified")
 assert parse_notes('{"action_items": null, "decisions": null}').action_items == []
+n = parse_notes('{"decisions": "Ship v2 on Monday", "open_questions": {"text": "Who owns QA?"}, "action_items": {"task": "Write tests"}}')
+found = ([d.text for d in n.decisions], [q.text for q in n.open_questions], [a.task for a in n.action_items])
+assert found == (["Ship v2 on Monday"], ["Who owns QA?"], ["Write tests"]), f"a single text or object in place of a list is one entry: {found}"
+for odd in (3.5, True, [[1]], {"x": 1}):
+    for key in ("decisions", "open_questions", "action_items"):
+        try:
+            parse_notes({key: odd})
+        except ValueError:
+            pass
+        except Exception as e:
+            raise AssertionError(f"parse_notes with {key} = {odd!r} must raise ValueError, but raises {type(e).__name__}: {e}")
 '''
 
 [[tasks]]

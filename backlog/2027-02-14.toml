@@ -122,8 +122,8 @@ id = "T0214-07"
 title = "Show an About box with version and privacy facts"
 complexity = "S"
 objective = "At release people should see the version, the model in use and the privacy promise in one place."
-behaviour = "render_sidebar shows an st.expander('About') with the version, the selected model and the words 'stay on this computer'."
-hint = "with st.sidebar.expander('About'): st.markdown(f'Version {meeting_notes.__version__}  \\nModel: {model}  \\nTranscripts stay on this computer.')."
+behaviour = "render_sidebar shows an st.expander('About') with the version, the selected model and the words 'stay on this computer'. Without a model it says 'Model: none selected'."
+hint = "with st.sidebar.expander('About'): st.markdown(f'- Version {meeting_notes.__version__}\\n- Model: {model or \"none selected\"}\\n- Transcripts stay on this computer.'). Use the name this file already has for the chosen model."
 files = ["meeting_notes/ui_sidebar.py", "tests/test_sidebar_about.py"]
 test = "tests/test_sidebar_about.py"
 needs = ["T0214-01", "T0123-09"]
@@ -136,6 +136,15 @@ exp = [e for e in at.sidebar.expander if e.label == "About"]
 assert exp
 text = " ".join(m.value for m in list(exp[0].markdown) + list(exp[0].caption))
 assert "1.0.0" in text and "fake-model" in text and "stay on this computer" in text
+def page():
+    from meeting_notes.ui_sidebar import render_sidebar
+    class Empty:
+        def list_models(self):
+            return []
+    render_sidebar(Empty())
+at = AppTest.from_function(page).run(timeout=60)
+text = " ".join(m.value for e in at.sidebar.expander if e.label == "About" for m in list(e.markdown) + list(e.caption))
+assert "none selected" in text and "None" not in text, text
 '''
 
 [[tasks]]
