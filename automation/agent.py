@@ -769,6 +769,16 @@ def twin_function(files, before):
     return "\n".join(dict.fromkeys(twins))
 
 
+def doubled_line(files, before):
+    """The note about an app line that now stands twice directly after each other, or ''.
+    It is harmless at first, but the next task that has to add something beside this line finds two places."""
+    def doubled(text):
+        lines = (text or "").splitlines()
+        return Counter(a.strip() for a, b in zip(lines, lines[1:]) if a == b and len(a.strip()) >= 12)
+    return "\n".join(f"In {path} this line now stands twice directly after each other. Write it only once: {line}"
+                     for path, text in files.items() if re.match(r"(?!tests/).*\.py$", path) for line in doubled(text) - doubled(before.get(path)))
+
+
 def slipped(out, test):
     """A failure of this test file comes from a slip in the new code, which is never a deliberate change of behaviour."""
     failures = re.split(r"^_{3,} .+ _{3,}$", out.split(" short test summary ")[0], flags=re.M)
@@ -885,7 +895,7 @@ def develop(task, model, stats):
             problem = "No usable FILE blocks were found. Use the exact reply format."
         elif own and own not in files:
             problem = f"You must write the test file {own}."
-        elif broken := syntax_error(files) or twin_function(files, before):
+        elif broken := syntax_error(files) or twin_function(files, before) or doubled_line(files, before):
             problem, test_only = broken, locked
         elif lost := lost_tests(task, files, before, outdated):
             problem, test_only = lost[1], locked

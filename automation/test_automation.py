@@ -1031,6 +1031,17 @@ def test_a_function_that_another_module_has_is_imported_not_copied(repo):
     assert agent.twin_function({"meeting_notes/selfcheck.py": main}, {"meeting_notes/selfcheck.py": None}) == ""
 
 
+def test_a_line_repeated_beside_a_change_goes_back_to_the_model():
+    """The answer added a line above 'kept = clean(notes)' and wrote that line again. A later task then found two places for its change."""
+    old = "def f(notes):\n    kept = clean(notes)\n    return kept\n"
+    new = old.replace("    kept", "    notes = copy(notes)\n    kept = clean(notes)\n    kept", 1)
+    note = agent.doubled_line({"meeting_notes/pipeline.py": new}, {"meeting_notes/pipeline.py": old})
+    assert "twice" in note and note.endswith("Write it only once: kept = clean(notes)"), note
+    assert agent.doubled_line({"app.py": new}, {"app.py": None}) and agent.doubled_line({"app.py": old}, {"app.py": None}) == ""
+    assert agent.doubled_line({"app.py": new}, {"app.py": new}) == "" and agent.doubled_line({"tests/test_a.py": new, "docs/a.md": new}, {}) == ""
+    assert agent.doubled_line({"app.py": "x = [\n    [\n        1,\n        1,\n    ],\n]\n"}, {}) == ""  # short lines may repeat
+
+
 def test_a_whole_function_given_for_its_first_line_does_not_stay_twice():
     old = ("import st\n\n\ndef show(notes):\n    \"\"\"Show.\"\"\"\n    st.title('Notes')\n    for n in notes:\n        st.write(n)\n"
            "    st.divider()\n\n\ndef label(n):\n    if n == 1:\n        return 'one'\n    return str(n)\n")
