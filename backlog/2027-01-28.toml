@@ -229,3 +229,23 @@ n = MeetingNotes(action_items=[{"task": "Update the help page", "quote": "Someon
                                {"task": "Fix the printer", "quote": "I'll fix the printer."}, {"task": "Publish the page", "quote": "Then I'll publish the page on Thursday."}])
 assert [a.owner for a in clean_owners(n, t).action_items] == ["Unassigned", "Unassigned", "Ben", "Ana"]
 '''
+
+[[tasks]]
+id = "T0128-10"
+title = "Read every way a model says that nobody is named"
+complexity = "S"
+objective = "The model has to fill in every field. When nobody is named, small models write words such as 'Not specified' or '-', and the notes would show them like a person."
+behaviour = "normalize_owner(name) in meeting_notes/owners.py also returns 'Unassigned' for unassigned, not specified, unspecified, not mentioned, not stated, not assigned, not given, no owner, no one, null, - and ?, whatever the capitals and also with a full stop at the end. A remark in brackets at the end, one of (implied), (inferred), (assumed), (likely) and (unclear), is removed: 'Priya (implied)' gives 'Priya'. Every other bracket stays."
+hint = "Change only the set of vague words and normalize_owner; every other line of the file stays word for word.\n1. Add the new words to the set of vague words, in lower case.\n2. The first two steps of normalize_owner are now: if name is None, return 'Unassigned'; then name = re.sub(r'\\s*\\((?:implied|inferred|assumed|likely|unclear)\\)\\s*$', '', name, flags=re.IGNORECASE).\n3. Look for name.strip().rstrip('.').lower() in the set, not for name.strip().lower(). The name that is returned keeps its own full stop. The steps for several names stay below."
+files = ["meeting_notes/owners.py", "tests/test_owners_nobody.py"]
+test = "tests/test_owners_nobody.py"
+needs = ["T0128-01", "T0128-02", "T0128-03"]
+check = '''
+from meeting_notes.owners import normalize_owner, resolve_owner
+for value in ("Not specified", "not specified.", "Unspecified", "unassigned", "UNASSIGNED", "Not mentioned", "not stated", "Not assigned", "not given", "No owner", "no one", "null", "-", "?", "N/A", "None", None, "  "):
+    assert normalize_owner(value) == "Unassigned", (value, normalize_owner(value))
+for value, name in {"Priya (implied)": "Priya", "Priya Shah (Assumed)": "Priya Shah", "Sam (sales)": "Sam (sales)", "Alex and Priya (likely)": "Alex, Priya", "Noah": "Noah", "Sam T.": "Sam T."}.items():
+    assert normalize_owner(value) == name, (value, normalize_owner(value))
+assert resolve_owner("not specified", ["Priya Shah"]) == "Unassigned"
+assert resolve_owner("priya (implied)", ["Priya Shah", "Sam"]) == "Priya Shah"
+'''
