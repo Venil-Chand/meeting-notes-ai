@@ -8,17 +8,20 @@ id = "T0213-01"
 title = "Write the Windows installation guide"
 complexity = "S"
 objective = "Most people will try this on Windows. Exact PowerShell commands, in order, remove the guesswork."
-behaviour = "docs/install-windows.md, titled '# Install on Windows', with numbered steps and the exact commands in the check, recommending Gemma 4."
-hint = "Steps: install Python 3.12 and Ollama, clone, create and activate the virtual environment (allow scripts for the process first), install pinned requirements, pull gemma4:e4b, run streamlit."
+behaviour = "docs/install-windows.md has the title '# Install on Windows' and the headings '## What you need', '## Set it up' and '## Start it again later', each on a line of its own. Every command of the check stands on a line of its own in a ```powershell block. The page recommends Gemma 4, and everything it says is true for this app."
+hint = "Use exactly these facts; add no others.\nWhat you need: Windows 10 or 11, Python 3.12 from https://www.python.org/downloads/, Git from https://git-scm.com/downloads, Ollama from https://ollama.com/download, 16 GB of memory and 8 GB of free disk space.\nSet it up: numbered steps, one sentence each, and under every sentence a ```powershell block with its command:\n1. Download the project.\ngit clone https://github.com/Venil-Chand/meeting-notes-ai.git\n2. Go into its folder.\ncd meeting-notes-ai\n3. Create a virtual environment.\npy -3.12 -m venv .venv\n4. Allow scripts, only for this PowerShell window.\nSet-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass\n5. Activate the environment.\n.venv\\Scripts\\Activate.ps1\n6. Install the packages the app needs.\npython -m pip install -r requirements.txt -c constraints.txt\n7. Download Gemma 4, the recommended model (6.6 GB).\nollama pull gemma4:e4b\n8. Start the app.\nstreamlit run app.py\nAfter the last step write: The browser opens the app at http://127.0.0.1:8501. Ctrl+C in this window stops it.\nStart it again later: Open PowerShell in the folder meeting-notes-ai, then repeat the steps 4, 5 and 8."
 files = ["docs/install-windows.md", "tests/test_docs_install_windows.py"]
 test = "tests/test_docs_install_windows.py"
 check = '''
+import re
 text = open("docs/install-windows.md", encoding="utf-8").read()
-for cmd in ("git clone https://github.com/Venil-Chand/meeting-notes-ai.git", "cd meeting-notes-ai", "py -3.12 -m venv .venv",
-            "Set-ExecutionPolicy -Scope Process", ".venv\\Scripts\\Activate.ps1", "python -m pip install -r requirements.txt -c constraints.txt",
-            "ollama pull gemma4:e4b", "streamlit run app.py"):
-    assert cmd in text, cmd
-assert "# Install on Windows" in text and "1." in text
+for h in ('# Install on Windows', "## What you need", "## Set it up", "## Start it again later"):
+    assert h in text.splitlines(), f"the heading {h!r} must stand on a line of its own; the page has {[l for l in text.splitlines() if l.startswith('#')]}"
+code = [line.strip() for block in re.findall(r"```powershell\n(.*?)```", text, re.S) for line in block.splitlines()]
+for cmd in ('git clone https://github.com/Venil-Chand/meeting-notes-ai.git', 'cd meeting-notes-ai', 'py -3.12 -m venv .venv', 'Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass', '.venv\\Scripts\\Activate.ps1', 'python -m pip install -r requirements.txt -c constraints.txt', 'ollama pull gemma4:e4b', 'streamlit run app.py'):
+    assert cmd in code, f"this command must stand on a line of its own in a ```powershell block: {cmd}"
+for fact in ("https://ollama.com/download", "http://127.0.0.1:8501", "Ctrl+C", "Gemma 4"):
+    assert fact in text, f"the page does not say: {fact}"
 '''
 
 [[tasks]]
@@ -46,15 +49,20 @@ id = "T0213-03"
 title = "Write the macOS and Linux setup guide"
 complexity = "S"
 objective = "The app is cross-platform; people on macOS or Linux need the equivalent commands."
-behaviour = "docs/setup-macos-linux.md with the commands in the check."
-hint = "Same steps as the Windows guide with POSIX commands."
+behaviour = "docs/setup-macos-linux.md has the title '# Set up on macOS and Linux' and the headings '## What you need', '## Set it up' and '## Start it again later', each on a line of its own. Every command of the check stands on a line of its own in a ```bash block. The page recommends Gemma 4, and everything it says is true for this app."
+hint = "Use exactly these facts; add no others.\nWhat you need: macOS or Linux, Python 3.12 (python3 --version shows yours), Git, Ollama from https://ollama.com/download, 16 GB of memory and 8 GB of free disk space.\nSet it up: numbered steps, one sentence each, and under every sentence a ```bash block with its command:\n1. Download the project.\ngit clone https://github.com/Venil-Chand/meeting-notes-ai.git\n2. Go into its folder.\ncd meeting-notes-ai\n3. Create a virtual environment.\npython3 -m venv .venv\n4. Activate the environment.\nsource .venv/bin/activate\n5. Install the packages the app needs.\npython -m pip install -r requirements.txt -c constraints.txt\n6. Download Gemma 4, the recommended model (6.6 GB).\nollama pull gemma4:e4b\n7. Start the app.\nstreamlit run app.py\nAfter the last step write: The browser opens the app at http://127.0.0.1:8501. Ctrl+C in this window stops it.\nStart it again later: Open a terminal in the folder meeting-notes-ai, then repeat the steps 4 and 7."
 files = ["docs/setup-macos-linux.md", "tests/test_docs_setup_unix.py"]
 test = "tests/test_docs_setup_unix.py"
 check = '''
+import re
 text = open("docs/setup-macos-linux.md", encoding="utf-8").read()
-for cmd in ("python3 -m venv .venv", "source .venv/bin/activate", "python -m pip install -r requirements.txt -c constraints.txt",
-            "ollama pull gemma4:e4b", "streamlit run app.py"):
-    assert cmd in text, cmd
+for h in ('# Set up on macOS and Linux', "## What you need", "## Set it up", "## Start it again later"):
+    assert h in text.splitlines(), f"the heading {h!r} must stand on a line of its own; the page has {[l for l in text.splitlines() if l.startswith('#')]}"
+code = [line.strip() for block in re.findall(r"```bash\n(.*?)```", text, re.S) for line in block.splitlines()]
+for cmd in ('git clone https://github.com/Venil-Chand/meeting-notes-ai.git', 'cd meeting-notes-ai', 'python3 -m venv .venv', 'source .venv/bin/activate', 'python -m pip install -r requirements.txt -c constraints.txt', 'ollama pull gemma4:e4b', 'streamlit run app.py'):
+    assert cmd in code, f"this command must stand on a line of its own in a ```bash block: {cmd}"
+for fact in ("https://ollama.com/download", "http://127.0.0.1:8501", "Ctrl+C", "Gemma 4"):
+    assert fact in text, f"the page does not say: {fact}"
 '''
 
 [[tasks]]
