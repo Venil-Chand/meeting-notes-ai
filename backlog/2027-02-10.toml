@@ -369,7 +369,7 @@ title = "Point out a decision that may be missing"
 complexity = "S"
 objective = "The user should see when something sounds like a decision and is not in the notes, and decide."
 behaviour = "render_results in meeting_notes/ui_results.py shows, below the listed decisions, one st.info for every sentence that missed_decisions(notes, transcript) returns: This sounds like a decision, but it is not in the list: “<sentence>”. Without a transcript nothing is shown."
-hint = "Import missed_decisions from meeting_notes.decisions. render_results shows the decisions, the action items and the open questions with one loop: for title, key in (...). The message is for the decisions only, so the new lines are the last ones inside this loop, below the inner loop for item in d[key]:\n        if key == 'decisions' and transcript:\n            for sentence in missed_decisions(notes, transcript):\n                st.info(f'This sounds like a decision, but it is not in the list: “{sentence}”')\nEvery other line stays word for word."
+hint = "Import missed_decisions from meeting_notes.decisions. render_results shows the decisions, the action items and the open questions with one loop: for title, key in (...). The message is for the decisions only, so the new lines are the last ones inside this loop, below the inner loop for item in d[key]:\n        if key == 'decisions' and transcript:\n            for sentence in missed_decisions(notes, transcript):\n                st.info(f'This sounds like a decision, but it is not in the list: \\u201c{sentence}\\u201d')\nEvery other line stays word for word."
 files = ["meeting_notes/ui_results.py", "tests/test_ui_missed_decisions.py"]
 test = "tests/test_ui_missed_decisions.py"
 needs = ["T0210-15", "T0124-07", "T0125-08"]
@@ -386,7 +386,8 @@ at.session_state["with_transcript"] = True
 at.run(timeout=60)
 assert not (errors := [e.message for e in at.exception]), errors
 said = [i.value for i in at.info]
-assert said == ["This sounds like a decision, but it is not in the list: \u201cAnd we stick with Acme for hosting.\u201d"], f"show the message once, for the decisions only: if key == 'decisions' and transcript: ...; now shown: {said}"
+assert len(said) == 1, f"show the message once, for the decisions only: if key == 'decisions' and transcript: ...; now shown {len(said)} times"
+assert said == ["This sounds like a decision, but it is not in the list: \u201cAnd we stick with Acme for hosting.\u201d"], r"write the quotation marks as the escapes \u201c and \u201d: st.info(f'This sounds like a decision, but it is not in the list: \u201c{sentence}\u201d'); now shown: " + ascii(said[0])
 quiet = AppTest.from_function(page).run(timeout=60)
 assert not quiet.exception and not quiet.info, [i.value for i in quiet.info]
 '''
