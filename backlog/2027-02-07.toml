@@ -154,19 +154,21 @@ id = "T0207-07"
 title = "Keep going when one part of a long meeting fails"
 complexity = "M"
 objective = "If part 1 of 5 fails, the other parts still hold useful notes. Keeping them with a warning beats losing everything."
-behaviour = "The chunked path of generate_notes continues past a failed chunk, adds the warning 'Part n of m could not be processed: <reason>', and raises GenerationError only when every chunk fails."
-hint = "Change only the loop over chunks. Before it: failed = []. Inside it: try: parts.append(_generate_one(...)) except (ValueError, GenerationError) as e: failed.append(f'Part {i} of {len(chunks)} could not be processed: {e}'). Unreadable answers arrive as ValueError, so both types are needed. Keep the on_progress call after each chunk. After the loop: if not parts: raise GenerationError('No part of the transcript could be processed. Try again or choose another model.'); notes = merge_notes(parts); notes.warnings.extend(failed). Other errors, such as Ollama not running, are not caught. The cleaning lines stay unchanged."
+behaviour = "The chunked path of generate_notes continues past a failed chunk, adds the warning 'Part n of m could not be processed. Decisions and tasks from this part are missing.', and raises GenerationError only when every chunk fails."
+hint = "Change only the loop over chunks. Before it: failed = []. Inside it: try: parts.append(_generate_one(...)) except (ValueError, GenerationError): failed.append(f'Part {i} of {len(chunks)} could not be processed. Decisions and tasks from this part are missing.'). The technical reason stays out, because nobody using the app can do anything with it. Unreadable answers arrive as ValueError, so both types are needed. Keep the on_progress call after each chunk. After the loop: if not parts: raise GenerationError('No part of the transcript could be processed. Try again or choose another model.'); notes = merge_notes(parts); notes.warnings.extend(failed). Other errors, such as Ollama not running, are not caught. The cleaning lines stay unchanged."
 files = ["meeting_notes/pipeline.py", "tests/test_pipeline_partial.py"]
 test = "tests/test_pipeline_partial.py"
 context = ["meeting_notes/fake_client.py"]
 needs = ["T0206-07", "T0130-06"]
 check = '''
+import re
 from meeting_notes.pipeline import generate_notes, GenerationError
 from meeting_notes.fake_client import FakeOllamaClient, FAKE_NOTES_JSON
 t = "Alex: We talked about the roadmap in detail today.\n" * 400 + "Priya: I'll check the pricing page by Friday.\n"
-n = generate_notes(t, FakeOllamaClient(responses=["bad", "bad"] + [FAKE_NOTES_JSON] * 50), "fake-model")
+n = generate_notes(t, FakeOllamaClient(responses=['{"summary": "x", "action_items": "none"}'] * 2 + [FAKE_NOTES_JSON] * 50), "fake-model")
 assert n.action_items, "the parts that could be read must still give their action items"
-assert any(w.startswith("Part 1 of ") and "could not be processed" in w for w in n.warnings), f"the warning about the failed part must be in the notes that generate_notes returns, but n.warnings is {n.warnings}"
+told = r"Part 1 of \d+ could not be processed\. Decisions and tasks from this part are missing\."
+assert any(re.fullmatch(told, w) for w in n.warnings), f"the warning about the failed part must be in the notes that generate_notes returns, but n.warnings is {n.warnings}"
 try:
     generate_notes(t, FakeOllamaClient(responses=["bad"] * 200), "fake-model")
 except GenerationError:
