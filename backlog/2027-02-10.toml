@@ -313,24 +313,6 @@ assert p.returncode == 0 and " passed" in p.stdout and "| pricing |" in p.stdout
 '''
 
 [[tasks]]
-id = "T0210-R1"
-reserve = true
-title = "Drop placeholder action items"
-complexity = "S"
-objective = "Models sometimes output an action item like 'N/A' when there are none."
-behaviour = "clean_notes removes action items whose task is N/A, None, -, TBD, nothing or no action items (case-insensitive)."
-hint = "PLACEHOLDERS = {'n/a', 'none', '-', 'tbd', 'nothing', 'no action items'} at module level. Before the first step that uses the action items in clean_notes: notes.action_items = [a for a in notes.action_items if a.task.strip().lower() not in PLACEHOLDERS]. Keep everything else."
-files = ["meeting_notes/pipeline.py", "tests/test_pipeline_placeholders.py"]
-test = "tests/test_pipeline_placeholders.py"
-needs = ["T0124-03"]
-check = '''
-from meeting_notes.pipeline import clean_notes
-from meeting_notes.models import MeetingNotes
-n = MeetingNotes(action_items=[{"task": "N/A"}, {"task": "None"}, {"task": "-"}, {"task": "No action items"}, {"task": "Book a room"}])
-assert [a.task for a in clean_notes(n, "").action_items] == ["Book a room"]
-'''
-
-[[tasks]]
 id = "T0210-R2"
 reserve = true
 title = "Shorten long generated summaries"

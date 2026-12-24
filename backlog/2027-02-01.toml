@@ -85,8 +85,8 @@ id = "T0201-05"
 title = "Drop commitments that were withdrawn"
 complexity = "M"
 objective = "'Never mind the FAQ' or 'No need to book the room after all' cancels a task. Keeping it creates work nobody wants."
-behaviour = "remove_withdrawn(items, transcript) in meeting_notes/reconcile.py removes the best matches of X for 'never mind (the) X', 'forget (about) (the) X' or 'no need to X' (X ends at a comma, full stop or 'after all'). All other items stay."
-hint = "for m in re.finditer(r'(?:never mind|forget(?: about)?|no need to)\\s+(?:the\\s+)?(.+?)(?:,|\\.|\\s+after all|$)', transcript, re.IGNORECASE | re.MULTILINE): gone = best_matches(items, m.group(1)); items = [i for n, i in enumerate(items) if n not in gone]. best_matches exists in this file and returns [] when too few words are the same. Return the list."
+behaviour = "remove_withdrawn(items, transcript) in meeting_notes/reconcile.py removes the best matches of X for 'never mind (about) (the) X', 'forget (about) (the) X' or 'no need to X' (X ends at a comma, full stop or 'after all'). All other items stay."
+hint = "for m in re.finditer(r'(?:never mind(?: about)?|forget(?: about)?|no need to)\\s+(?:the\\s+)?(.+?)(?:,|\\.|\\s+after all|$)', transcript, re.IGNORECASE | re.MULTILINE): gone = best_matches(items, m.group(1)); items = [i for n, i in enumerate(items) if n not in gone]. best_matches exists in this file and returns [] when too few words are the same. Return the list."
 files = ["meeting_notes/reconcile.py", "tests/test_reconcile_withdrawn.py"]
 test = "tests/test_reconcile_withdrawn.py"
 needs = ["T0122-01", "T0201-04"]
@@ -98,6 +98,7 @@ assert [a.task for a in remove_withdrawn([ActionItem(task="Update the FAQ", owne
 assert remove_withdrawn([ActionItem(task="Book the room", owner="Priya")], "Priya: I'll book the room.\nPriya: No need to book the room after all.") == []
 two = [ActionItem(task="Send the slides", owner="Sam"), ActionItem(task="Send the old report", owner="Sam"), ActionItem(task="Prepare the budget slides", owner="Priya")]
 left = [a.task for a in remove_withdrawn(two, "Alex: No need to send the old report.\nAlex: Forget about the budget for a moment, Sam.")]
+assert remove_withdrawn([ActionItem(task="Draft the proposal document", owner="Mia")], "Mia: Actually, never mind about the proposal, we decided to cancel it.") == []
 assert left == ["Send the slides", "Prepare the budget slides"], ("only the task that was withdrawn is removed", left)
 '''
 
@@ -227,4 +228,26 @@ assert r["action_items"] and all(a["quote"] in t for a in r["action_items"] if a
 assert all(set(x) == {"text", "quote"} for x in r["decisions"] + r["open_questions"]), f"every decision and open question has exactly the keys text and quote: {r}"
 assert all(set(x) == {"task", "owner", "deadline", "quote"} for x in r["action_items"]), f"every action item has exactly the keys task, owner, deadline and quote: {r}"
 assert all(x["task"] and x["owner"] and x["deadline"] for x in r["action_items"]), f"write 'Unassigned' for a missing owner and 'Not specified' for a missing deadline, never None: {r}"
+'''
+
+[[tasks]]
+id = "T0201-09"
+title = "Follow 'I'll take over the onboarding'"
+complexity = "M"
+objective = "Most people hand over a task by saying 'I'll take over the onboarding'. The older task must then belong to the person who said it."
+behaviour = "apply_reassignments(items, transcript) in meeting_notes/reconcile.py also follows a sentence with \"I'll take over X\" or \"I will take over X\": the best matches of X get the speaker of the sentence as owner. An item whose own quote is this sentence, or a part of it, is dropped then, because the older task stays. When no older task fits, nothing changes."
+hint = "Add the constant TAKE_OVER = r\"\\bI(?:'ll| will) take over (?:the |your |his |her |their )?(.+?)(?: task| job| work| part)?(?= from | instead| by | before |[,.!]|$)\". At the end of apply_reassignments, directly before its return, add: for speaker, text in split_turns(transcript): for sentence in re.split(r'(?<=[.!?])\\s+', text): m = re.search(TAKE_OVER, sentence.replace('\\u2019', \"'\")); when m is None, go on with the next sentence. same = [i for i in items if i.quote.strip() and (i.quote.strip() in sentence or sentence in i.quote)]; older = [i for i in items if i not in same]; best = best_matches(older, m.group(1)); for n in best: older[n].owner = speaker; when best is not empty: items = older. The items are copies already, so changing them is allowed. split_turns comes from meeting_notes.speakers. Every other line stays word for word."
+files = ["meeting_notes/reconcile.py", "tests/test_reconcile_take_over.py"]
+test = "tests/test_reconcile_take_over.py"
+needs = ["T0201-04", "T0201-07"]
+check = '''
+from meeting_notes.models import ActionItem
+from meeting_notes.reconcile import apply_reassignments
+t = ("Alex: I will handle the client onboarding by Friday.\nSam: I'll send the invitations.\nJordan: Actually, instead of Alex doing it, I will take over the onboarding task.\nKim: I'll take over the phones from Monday.")
+items = [ActionItem(task="Handle the client onboarding", owner="Alex", deadline="Friday", quote="I will handle the client onboarding by Friday."), ActionItem(task="Send the invitations", owner="Sam", quote="I'll send the invitations."),
+         ActionItem(task="Take over the onboarding", owner="Jordan", quote="I will take over the onboarding task."), ActionItem(task="Take over the phones", owner="Kim", quote="I'll take over the phones from Monday.")]
+found = [(a.task, a.owner, a.deadline) for a in apply_reassignments(items, t)]
+assert found == [("Handle the client onboarding", "Jordan", "Friday"), ("Send the invitations", "Sam", "Not specified"), ("Take over the phones", "Kim", "Not specified")], found
+assert items[0].owner == "Alex" and len(items) == 4, "the given items must not change"
+assert apply_reassignments([], t) == []
 '''

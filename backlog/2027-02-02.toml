@@ -270,7 +270,7 @@ title = "Count how many fields were edited"
 complexity = "S"
 objective = "Knowing that notes were changed since generation helps people decide whether to regenerate or share."
 behaviour = "count_changes(generated, edited) in meeting_notes/editing.py counts a changed summary, changed decision and question lines, and changed action-item task/owner/deadline fields."
-hint = "Compare field by field. Decisions and questions are compared line by line: from itertools import zip_longest; a line counts once when a and b differ in for a, b in zip_longest(texts of the generated ones, texts of the edited ones). So one changed decision counts as one change, and so does one added or deleted line. Action items are compared pair by pair in the same way: each different task, owner and deadline counts; an item without a partner counts as one."
+hint = "from itertools import zip_longest. Steps:\n1. n = 1 if generated.summary != edited.summary else 0.\n2. For decisions, and in the same way for open_questions: for a, b in zip_longest([x.text for x in generated.decisions], [x.text for x in edited.decisions]): n += a != b. So one changed line counts once, and so does one added or deleted line.\n3. For a, b in zip_longest(generated.action_items, edited.action_items): when a or b is None, n += 1; otherwise n += (a.task != b.task) + (a.owner != b.owner) + (a.deadline != b.deadline).\n4. Return n."
 files = ["meeting_notes/editing.py", "tests/test_editing_count.py"]
 test = "tests/test_editing_count.py"
 needs = ["T0122-06"]
@@ -279,10 +279,12 @@ from meeting_notes.editing import count_changes
 from meeting_notes.models import MeetingNotes
 a = MeetingNotes(summary="x", action_items=[{"task": "t", "owner": "Priya"}])
 b = MeetingNotes(summary="y", action_items=[{"task": "t", "owner": "Sam", "deadline": "Friday"}])
-assert count_changes(a, a) == 0 and count_changes(a, b) == 3
+assert count_changes(a, a) == 0, count_changes(a, a)
+assert count_changes(a, b) == 3, ("a changed summary, a changed owner and a changed deadline are three changes", count_changes(a, b))
 c = MeetingNotes(decisions=[{"text": "Launch on Tuesday"}, {"text": "Hire Sam"}], open_questions=[{"text": "Who pays?"}])
 d = MeetingNotes(decisions=[{"text": "Launch on Monday"}, {"text": "Hire Sam"}], open_questions=[{"text": "Who pays?"}, {"text": "When?"}])
 assert count_changes(c, c) == 0 and count_changes(c, d) == 2, ("one changed decision and one new question are two changes", count_changes(c, d))
+assert count_changes(a, c) == 5, ("another summary, one deleted task, two new decisions and one new question are five changes", count_changes(a, c))
 '''
 
 [[tasks]]

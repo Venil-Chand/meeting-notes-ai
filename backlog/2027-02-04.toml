@@ -211,7 +211,7 @@ reserve = true
 title = "Include proposals that were not decided"
 complexity = "S"
 objective = "Readers of the export should also see which ideas were raised but not decided, apart from decisions."
-behaviour = "notes_to_markdown adds '## Proposals not decided' after Decisions when notes has a non-empty not_decided list."
+behaviour = "notes_to_markdown adds '## Proposals not agreed' after Decisions when notes has a non-empty not_decided list."
 hint = "Use getattr(notes, 'not_decided', []) so it also works before that field exists."
 files = ["meeting_notes/export_md.py", "tests/test_export_md_not_decided.py"]
 test = "tests/test_export_md_not_decided.py"
@@ -220,8 +220,8 @@ check = '''
 from meeting_notes.export_md import notes_to_markdown
 from meeting_notes.models import MeetingNotes
 md = notes_to_markdown(MeetingNotes(not_decided=[{"text": "Redesign the website", "quote": "Maybe we should redesign the website."}]))
-assert "## Decisions\n\n_None recorded._\n\n## Proposals not decided\n\n- Redesign the website\n  > Maybe we should redesign the website.\n\n## Action items" in md
-assert "Proposals not decided" not in notes_to_markdown(MeetingNotes())
+assert "## Decisions\n\n_None recorded._\n\n## Proposals not agreed\n\n- Redesign the website\n  > Maybe we should redesign the website.\n\n## Action items" in md
+assert "Proposals not agreed" not in notes_to_markdown(MeetingNotes())
 '''
 
 [[tasks]]

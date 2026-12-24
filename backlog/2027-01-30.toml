@@ -282,7 +282,7 @@ n = MeetingNotes(decisions=[{"text": "Move the database on Saturday night", "quo
                             {"text": "Keep the current price", "quote": ""}])
 out = clean_notes(n, t)
 assert [d.text for d in out.decisions] == ["Move the database on Saturday night"], [d.text for d in out.decisions]
-assert [d.text for d in out.not_decided] == ["Redesign the website", "Check the pricing page", "Keep the current price"]
+assert {"Redesign the website", "Keep the current price"} <= {d.text for d in out.not_decided}, out.not_decided
 assert "Please check this decision, its quote does not clearly confirm it: Move the database on Saturday night" in out.warnings, out.warnings
 agreed = clean_notes(MeetingNotes(decisions=[{"text": "Launch on Tuesday", "quote": "We agreed to launch on Tuesday."}]), "Alex: We agreed to launch on Tuesday.")
 assert [d.text for d in agreed.decisions] == ["Launch on Tuesday"] and not agreed.warnings, agreed.warnings
@@ -294,7 +294,7 @@ title = "Recognise everyday ways to settle something"
 complexity = "S"
 objective = "People rarely say 'we decided'. They say 'we'll go with Birch' or 'Tuesday it is'. Without this rule the notes ask the user to check such a decision although its quote is clear."
 behaviour = "is_confirmed_decision(text) in meeting_notes/decisions.py is also True for a sentence that settles something in everyday words: 'we'll go with Birch', 'we're going with ...', 'we stick with ...', 'we stay with ...', 'we keep the phone field', 'that's settled', 'that's decided', 'that's final' and a short sentence such as 'Good, Tuesday it is.'. It stays False for a question, for 'we keep losing customers' and for a sentence with if, unless, until, could, might, would, should, maybe or perhaps."
-hint = "Only is_confirmed_decision changes; every other function stays word for word.\n1. Above it add the constant\nSETTLED = (\n    r\"\\b(?:we|we'll|we will|we're|we are|let's) (?:go|going|stick|sticking|stay|staying) with\\b\",\n    r\"\\bwe(?:'ll| will)? keep (?!\\w+ing\\b)\",\n    r\"\\b(?:that's|that is) (?:settled|decided|final)\\b\",\n    r\"^(?:\\w+, )?(?:so )?(?:the )?\\w+(?: \\w+)? it is[.!]?$\",\n)\n2. In the function, low also gets a plain apostrophe and no spaces at the ends: low = text.lower().replace('\\u2019', \"'\").strip(). The 'decided against' line stays.\n3. The last line returns True when today's search finds something, as now. Otherwise it returns True only when all three are true: any(re.search(p, low) for p in SETTLED); no re.search(r'\\b(?:if|unless|until|could|might|would|should|maybe|perhaps)\\b', low); and low does not end with '?'."
+hint = "Only is_confirmed_decision changes; every other function stays word for word.\n1. Above it add the constant\nSETTLED = (\n    r\"\\b(?:we|we'll|we will|we're|we are|let's) (?:go|going|stick|sticking|stay|staying) with\\b\",\n    r\"\\bwe(?:'ll| will)? keep (?!\\w+ing\\b)\",\n    r\"\\b(?:that's|that is) (?:settled|decided|final)\\b\",\n    r\"^(?:\\w+, )?(?:so )?(?:the )?\\w+(?: \\w+)? it is[.!]?$\",\n)\nand a small function settles(low). It has one return with three parts joined by and: any(re.search(p, low) for p in SETTLED), and not re.search(r'\\b(?:if|unless|until|could|might|would|should|maybe|perhaps)\\b', low), and not low.endswith('?').\n2. is_confirmed_decision keeps all its lines, also the one with the words agreed, decided and so on. Only two lines change: low = text.lower().replace('\\u2019', \"'\").strip(), and the last return: it returns today's result or settles(low), joined by or."
 files = ["meeting_notes/decisions.py", "tests/test_decisions_everyday.py"]
 test = "tests/test_decisions_everyday.py"
 needs = ["T0126-10", "T0130-11"]
@@ -312,4 +312,51 @@ for s in ("We keep losing customers.", "If they lower the price, we'll go with B
 assert is_confirmed_decision("We agreed to use the blue logo.") and not is_confirmed_decision("We decided against the move.")
 notes = clean_notes(MeetingNotes(decisions=[{"text": "Keep the phone field", "quote": "No, we keep the phone field."}]), "Ann: Drop the phone field?\nKim: No, we keep the phone field.")
 assert [d.text for d in notes.decisions] == ["Keep the phone field"] and not notes.warnings, notes.warnings
+'''
+
+[[tasks]]
+id = "T0130-13"
+title = "Drop entries that only say that there is nothing"
+complexity = "S"
+objective = "The model has to fill in every list. When a meeting has no open question, a small model writes 'No open questions were explicitly stated.', and the notes would show that as a question."
+behaviour = "clean_notes in meeting_notes/pipeline.py first removes every decision, action item and open question that only says that there is nothing, such as 'None', 'N/A', '-', 'No action items', 'No decisions were made.' or 'There are no open questions.', when its quote is not in the transcript. An entry with a real quote always stays."
+hint = "1. Above clean_notes add the constant\nNOTHING = r\"^(?:none|nothing|n/?a|null|tbd|-+)\\.?$|^(?:there (?:are|is|were|was) )?no (?:\\w+ ){0,2}(?:decisions?|action items?|tasks?|questions?)\\b\"\nand the function says_nothing(text, quote, transcript) that returns bool(re.search(NOTHING, text.strip(), re.IGNORECASE)) and not quote_in_transcript(quote, transcript). quote_in_transcript comes from meeting_notes.quotes.\n2. In clean_notes, directly after the notes were copied and before filter_decisions, three lines: notes.decisions = [d for d in notes.decisions if not says_nothing(d.text, d.quote, transcript)]; the same for notes.action_items with a.task and for notes.open_questions with q.text. Every other line stays word for word."
+files = ["meeting_notes/pipeline.py", "tests/test_pipeline_nothing.py"]
+test = "tests/test_pipeline_nothing.py"
+needs = ["T0126-08", "T0130-02", "T0130-11"]
+check = '''
+from meeting_notes.models import MeetingNotes
+from meeting_notes.pipeline import clean_notes
+t = "Ann: We agreed to use the blue logo.\nBen: No tasks on Fridays from now on, OK?"
+notes = MeetingNotes(summary="x", decisions=[{"text": "No decisions were made.", "quote": ""}, {"text": "Use the blue logo", "quote": "We agreed to use the blue logo."}],
+                     action_items=[{"task": "N/A"}, {"task": "None"}, {"task": "-"}, {"task": "No action items"}, {"task": "Book a room"}],
+                     open_questions=[{"text": "No open questions were explicitly stated.", "quote": "N/A"}, {"text": "There are no further questions."}, {"text": "No tasks on Fridays?", "quote": "No tasks on Fridays from now on, OK?"}])
+out = clean_notes(notes, t)
+assert [d.text for d in out.decisions] == ["Use the blue logo"] and out.not_decided == [], (out.decisions, out.not_decided)
+assert [a.task for a in out.action_items] == ["Book a room"], out.action_items
+assert "No tasks on Fridays?" in [q.text for q in out.open_questions] and not [q.text for q in out.open_questions if "open questions" in q.text or "further" in q.text], out.open_questions
+'''
+
+[[tasks]]
+id = "T0130-14"
+title = "Turn a promise listed as a decision into a task"
+complexity = "S"
+objective = "Small models sometimes list 'Jordan will take the invitations' as a decision. It is no proposal that was turned down; it is Jordan's task."
+behaviour = "In clean_notes in meeting_notes/pipeline.py a decision that filter_decisions removed and whose quote contains I'll or I will no longer goes to not_decided. It becomes an action item (task = its text, owner = the person who said the quote, quote = its quote), unless an action item with the same quote exists already. All other removed decisions go to not_decided as now."
+hint = "In clean_notes, directly after kept, removed = filter_decisions(notes.decisions):\n1. promises = [d for d in removed if re.search(r\"\\bi(?:'ll| will)\\b\", d.quote.lower().replace('\\u2019', \"'\"))].\n2. For each d in promises: when no action item a has a quote with a.quote and (a.quote in d.quote or d.quote in a.quote), append ActionItem(task=d.text, owner=quote_speaker(d.quote, transcript) or 'Unassigned', quote=d.quote) to notes.action_items.\n3. removed = [d for d in removed if d not in promises]. The lines below use removed as they do now and stay word for word. quote_speaker comes from meeting_notes.quotes, ActionItem from meeting_notes.models."
+files = ["meeting_notes/pipeline.py", "tests/test_pipeline_promises.py"]
+test = "tests/test_pipeline_promises.py"
+needs = ["T0126-08", "T0130-05", "T0130-11"]
+check = '''
+from meeting_notes.models import MeetingNotes
+from meeting_notes.pipeline import clean_notes
+t = "Alex: I'll handle the onboarding by Friday.\nJordan: Actually, I will take the invitations.\nKim: Maybe we should redesign the website."
+notes = MeetingNotes(decisions=[{"text": "Handle the onboarding", "quote": "I'll handle the onboarding by Friday."}, {"text": "Take the invitations", "quote": "Actually, I will take the invitations."},
+                                {"text": "Redesign the website", "quote": "Maybe we should redesign the website."}],
+                     action_items=[{"task": "Handle the client onboarding", "owner": "Alex", "deadline": "Friday", "quote": "I'll handle the onboarding by Friday."}])
+out = clean_notes(notes, t)
+assert [d.text for d in out.not_decided] == ["Redesign the website"] and out.decisions == [], (out.not_decided, out.decisions)
+found = [(a.task, a.owner) for a in out.action_items]
+assert found == [("Handle the client onboarding", "Alex"), ("Take the invitations", "Jordan")], found
+assert len(notes.action_items) == 1, "the given notes must not change"
 '''

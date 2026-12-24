@@ -274,3 +274,53 @@ assert len(out) == 1 and "redesign" in out[0], ("nobody listed it, so it is adde
 out = [q.text for q in reconcile_questions(n, t + "\nSam: Let's decide about the venue next week.").open_questions]
 assert len(out) == 2 and "venue" in out[1], ("another topic is still added", out)
 '''
+
+[[tasks]]
+id = "T0131-12"
+title = "Keep questions and ideas out of the action items"
+complexity = "M"
+objective = "'When will we start?' is a question and 'Maybe we should check the budget' is an idea. Small models sometimes make tasks of them that nobody took on."
+behaviour = "move_non_tasks(notes) in meeting_notes/questions.py returns a copy of the notes. An unassigned action item whose quote is a question becomes an open question, unless this question is listed already; a question with you, who, someone, somebody, anyone or please is a request and stays a task. An unassigned action item whose quote is only an idea (is_suggestion) goes to not_decided. reconcile_questions uses move_non_tasks first, so its other rules also apply to the moved questions."
+hint = "1. REQUEST = r'\\b(?:you|who|someone|somebody|anyone|please)\\b'.\n2. move_non_tasks(notes): notes = notes.model_copy(deep=True); tasks = []; for a in notes.action_items: quote = a.quote.strip(). When normalize_owner(a.owner) != 'Unassigned' or re.search(REQUEST, quote, re.IGNORECASE): tasks.append(a). Else when quote ends with '?': append OpenQuestion(text=quote, quote=quote) to notes.open_questions unless quote is already the text or the quote of a listed question. Else when is_suggestion(quote): append Decision(text=a.task, quote=quote) to notes.not_decided. Else tasks.append(a). At the end notes.action_items = tasks and return notes.\n3. The first line of reconcile_questions is now notes = move_non_tasks(notes); every other line stays word for word. normalize_owner comes from meeting_notes.owners, is_suggestion from meeting_notes.decisions, Decision and OpenQuestion from meeting_notes.models."
+files = ["meeting_notes/questions.py", "tests/test_questions_no_tasks.py"]
+test = "tests/test_questions_no_tasks.py"
+needs = ["T0126-01", "T0126-08", "T0128-01", "T0131-07", "T0131-10"]
+check = '''
+from meeting_notes.models import MeetingNotes
+from meeting_notes.questions import move_non_tasks, reconcile_questions
+notes = MeetingNotes(action_items=[{"task": "Determine the start date", "owner": "Unassigned", "quote": "When will we start?"}, {"task": "Check the budget", "owner": "N/A", "quote": "Maybe we should check the budget first."},
+                                   {"task": "Book the hall", "owner": "Unassigned", "quote": "Who can book the hall?"}, {"task": "Update the help page", "owner": "Unassigned", "quote": "Someone should update the help page."},
+                                   {"task": "Ask the bank", "owner": "Tom", "quote": "Maybe I can ask the bank."}, {"task": "Print the menu", "owner": "Unassigned", "quote": ""}],
+                     open_questions=[{"text": "Is the hall free?", "quote": "Is the hall free?"}])
+out = move_non_tasks(notes)
+assert [a.task for a in out.action_items] == ["Book the hall", "Update the help page", "Ask the bank", "Print the menu"], out.action_items
+assert [q.text for q in out.open_questions] == ["Is the hall free?", "When will we start?"], out.open_questions
+assert [d.text for d in out.not_decided] == ["Check the budget"], out.not_decided
+assert len(notes.action_items) == 6 and len(notes.open_questions) == 1, "the given notes must not change"
+twice = MeetingNotes(action_items=[{"task": "Find a date", "quote": "When will we start?"}], open_questions=[{"text": "The start date is open", "quote": "When will we start?"}])
+done = reconcile_questions(twice, "Mia: The hall is free.\nLiam: When will we start?")
+assert done.action_items == [] and [q.text for q in done.open_questions] == ["The start date is open"], done
+'''
+
+[[tasks]]
+id = "T0131-13"
+title = "Take a question off the list when a number or a day answers it"
+complexity = "S"
+objective = "'What is the budget?' - 'We have 50,000 dollars.' is an answered question, although the reply shares no word with it."
+behaviour = "answered_later in meeting_notes/questions.py is also True when the question asks for a fact (it starts with what is, what's, what was, how much, how many, how long, when, which day or what time) and the first turn by another person after it names one: a digit, a day of the week, a month, today, tomorrow or tonight. A reply with maybe, perhaps or one of the phrases for 'not known yet' does not count. All other rules stay."
+hint = "1. Two constants: ASKS_FOR_FACT = r\"(?:and |so |ok, |okay, )?(?:what is|what's|what was|how much|how many|how long|when|which day|what time)\\b\" and FACT = r\"\\d|\\b(?:mon|tues|wednes|thurs|fri|satur|sun)day\\b|\\b(?:january|february|march|april|june|july|august|september|october|november|december)\\b|\\b(?:today|tomorrow|tonight)\\b\".\n2. In answered_later, directly after the turn with the question and its speaker were found: reply = the lower-cased text of the first turn after it whose speaker is another person, or '' when there is none. Then two names: names_fact = re.match(ASKS_FOR_FACT, question.strip().lower()) and re.search(FACT, reply); still_open = one of the phrases for 'not known yet' that this function already has is in reply, or re.search(r'\\b(?:maybe|perhaps)\\b', reply). if names_fact and not still_open: return True. Everything below stays word for word."
+files = ["meeting_notes/questions.py", "tests/test_questions_facts.py"]
+test = "tests/test_questions_facts.py"
+needs = ["T0131-07", "T0131-09"]
+check = '''
+from meeting_notes.models import MeetingNotes
+from meeting_notes.questions import answered_later, reconcile_questions
+t = ("Mia: What is the budget for this project?\nTom: We have 50,000 dollars.\nLiam: And when will we start?\nTom: On Monday.\nMia: How many chairs do we need?\nTom: Maybe 20, maybe 30.\n"
+     "Liam: When can Ana join us?\nTom: I don't know yet, 3 people asked her.\nMia: What is the new logo like?\nTom: It looks nice.\nMia: When will the printer be repaired?")
+for q, answered in (("What is the budget for this project?", True), ("And when will we start?", True), ("How many chairs do we need?", False), ("When can Ana join us?", False), ("What is the new logo like?", False),
+                    ("When will the printer be repaired?", False)):
+    assert answered_later(q, t) is answered, (q, "answered:", answered)
+listed = MeetingNotes(open_questions=[{"text": "Budget of the project?", "quote": "What is the budget for this project?"}, {"text": "How many chairs?", "quote": "How many chairs do we need?"}])
+left = [q.text for q in reconcile_questions(listed, t).open_questions]
+assert "Budget of the project?" not in left and "How many chairs?" in left, left
+'''
