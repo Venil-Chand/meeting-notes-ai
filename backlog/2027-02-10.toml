@@ -265,15 +265,17 @@ id = "T0210-08"
 title = "Document the known limitations"
 complexity = "S"
 objective = "People should know where a small local model and simple rules fall short before trusting the notes."
-behaviour = "docs/limitations.md with '# Known limitations' and sections Model size and speed, Languages, Relative dates, Long meetings, Speaker labels and Evidence checks; mentions English and 'next Friday'; at least 250 words."
-hint = "Plain paragraphs, each with one practical tip."
+behaviour = "docs/limitations.md has the headings '# Known limitations', '## Model size and speed', '## Languages', '## Relative dates', '## Long meetings', '## Speaker labels' and '## Evidence checks', each on a line of its own. It mentions English and 'next Friday' and has at least 250 words. Everything it says is true for this app."
+hint = "After the title write two sentences that say what this page is for. Under every ## heading write one paragraph of six sentences in your own words: two for the fact below, two for a small example from an invented meeting, two for the tip and why it helps. Use no other facts about the app.\nModel size and speed: a small local model overlooks more than a large one; a larger one needs more memory and time, and without a graphics card an answer takes several minutes. Tip: read the notes before you share them.\nLanguages: the rules for decisions, promises and deadlines know only English words, and the app was tested with English meetings only. Tip: check notes in another language line by line.\nRelative dates: 'next Friday' stays as somebody said it, because the app does not work out the calendar date. Tip: write the date into the Deadline field yourself.\nLong meetings: a transcript of more than 12,000 characters is read in parts, so the model never sees the whole meeting at once. Tip: split a very long meeting by its topics.\nSpeaker labels: every line should start with a name and a colon, such as 'Priya: ...'. Without names more tasks stay Unassigned. Tip: add the names before you generate the notes.\nEvidence checks: the app compares every quote with the transcript. This proves that the words were said, not that the note draws the right conclusion from them. Tip: read the quote below each note."
 files = ["docs/limitations.md", "tests/test_docs_limitations.py"]
 test = "tests/test_docs_limitations.py"
 check = '''
 text = open("docs/limitations.md", encoding="utf-8").read()
 for h in ("# Known limitations", "## Model size and speed", "## Languages", "## Relative dates", "## Long meetings", "## Speaker labels", "## Evidence checks"):
-    assert h in text, h
-assert "English" in text and "next Friday" in text and len(text.split()) >= 250
+    assert h in text.splitlines(), f"the heading {h!r} must stand on a line of its own; the page has {[l for l in text.splitlines() if l.startswith('#')]}"
+assert "English" in text and "next Friday" in text
+assert len(text.split()) >= 250, f"the page has {len(text.split())} words; at least 250 are needed"
+assert "cloud" not in text.lower(), "the app works with local models only; do not advise a cloud service"
 '''
 
 [[tasks]]
