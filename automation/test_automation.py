@@ -222,6 +222,16 @@ def test_merge_moves_a_block_with_its_first_line():
     assert agent.merge("app.py", old, edit("if source:", "if source and ready:"))[0] == old.replace("if source:", "if source and ready:")
 
 
+def test_merge_drops_a_copied_header_without_its_body():
+    """A small model ends its change with the header of another function, as in the example of the answer format."""
+    edit = lambda find, put: f"<<<<<<< SEARCH\n{find}\n=======\n{put}\n>>>>>>> REPLACE\n"  # noqa: E731
+    old = "def a(x):\n    return x\n\n\n@cache\ndef b():\n    return 1\n\n\ndef c():\n    return 2\n"
+    for copied in ("@cache\ndef b():", "def b():", "def c():"):
+        assert agent.merge("m.py", old, edit("    return x", f"    return x + 1\n\n\n{copied}")) == (old.replace("return x", "return x + 1"), "")
+    assert agent.merge("m.py", old, edit("def a(x):", "def a(x, y):")) == (old.replace("a(x)", "a(x, y)"), "")
+    assert agent.merge("m.py", old, edit("def c():", "def d():\n    return 0\n\n\ndef c():")) == (old.replace("def c", "def d():\n    return 0\n\n\ndef c"), "")
+
+
 def test_splice_keeps_the_rest_of_the_file():
     old = ('"""Doc."""\nimport re\n\nLIMIT = 1\n\n\ndef a(x):\n    return x\n\n\n@cache\ndef b():\n    return 1\n\n\n'
            'if __name__ == "__main__":\n    a(1)\n')

@@ -37,7 +37,7 @@ else:
     try:
         page.run(timeout=20)
     except RuntimeError:
-        raise AssertionError("the editor page reloads without end, because a new ActionItem(...) gets another ID in every run: in meeting_notes/ui_edit.py build new with new = update_action_item(notes, i, t, o, d) from meeting_notes.editing in place of ActionItem(...)") from None
+        raise AssertionError("the editor page reloads without end, because a new ActionItem(...) gets another ID in every run. In meeting_notes/ui_edit.py replace both lines, new = notes.model_copy(deep=True) and new.action_items[i] = ActionItem(...), by this one line: new = update_action_item(notes, i, t, o, d). It returns the whole notes, not one item; import it from meeting_notes.editing") from None
     assert page.session_state["notes"].action_items[0].id == "abc12345", "the editor must keep the ID of the item"
 '''
 

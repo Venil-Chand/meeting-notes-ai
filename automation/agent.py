@@ -353,6 +353,11 @@ def merge(path, old, new):
                 missed.append("\n".join(find))
             continue
         first, last, text = found
+        below = next((line for line in lines[last + 1:] if line.strip()), "")
+        if len(text) > 1 and re.match(r"\s*(?:async )?(?:def|class) .*:$", text[-1]) and indent(below) <= indent(text[-1]):
+            text = text[:-1]  # the header of a neighbour, copied as in the example below, but without its body
+            while text and (not text[-1].strip() or text[-1].lstrip().startswith("@")):
+                text.pop()
         move = indent(text[-1]) - indent(lines[last]) if text and text[-1].strip() == lines[last].strip() else 0
         if move and text[-1].endswith(":"):  # a line that opens a block takes its block along
             block = [i for i in range(last + 1, len(lines)) if lines[i].strip()]
