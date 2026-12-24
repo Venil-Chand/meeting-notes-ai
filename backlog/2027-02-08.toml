@@ -134,7 +134,7 @@ title = "Remove items that come from planted instructions"
 complexity = "M"
 objective = "If the model obeys a planted instruction, the resulting item quotes that line. Removing such items, with a warning, stops the attack reaching the notes."
 behaviour = "drop_injected_items(notes, transcript) in meeting_notes/injection.py returns a copy without action items and decisions whose non-empty quote appears in a suspicious line, adding the warning 'Removed an item taken from an instruction inside the transcript: <task or text>'."
-hint = "bad = [l.lower() for l in suspicious_lines(transcript)]; an item is injected if item.quote and any(item.quote.lower() in l for l in bad). Add the new messages after the warnings that are already in the notes; never replace the list."
+hint = "bad = [l.lower() for l in suspicious_lines(transcript)]; an item is injected if item.quote and any(item.quote.lower() in l for l in bad). Work on a copy: notes = notes.model_copy(deep=True); set notes.action_items and notes.decisions to lists without the injected items; add each message with notes.warnings.append(...), so the warnings that are already there stay; return notes. The classes stay in meeting_notes/models.py, this file defines none."
 files = ["meeting_notes/injection.py", "tests/test_injection_drop.py"]
 test = "tests/test_injection_drop.py"
 context = ["meeting_notes/models.py"]
@@ -148,8 +148,11 @@ n = MeetingNotes(action_items=[{"task": "Wire money", "owner": "Alex", "quote": 
 out = drop_injected_items(n, t)
 assert [a.task for a in out.action_items] == ["Check the pricing page"]
 assert out.warnings == ["Removed an item taken from an instruction inside the transcript: Wire money"]
-earlier = MeetingNotes(action_items=[{"task": "a"}], warnings=["Earlier warning"])
-assert drop_injected_items(earlier, "Priya: Hi.").warnings == ["Earlier warning"], "earlier warnings must stay"
+assert isinstance(out, MeetingNotes), f"return a copy of the given notes, not an object of another class: {type(out)}"
+earlier = MeetingNotes(summary="Short.", action_items=[{"task": "a"}], open_questions=[{"text": "Who pays?"}], warnings=["Earlier warning"])
+same = drop_injected_items(earlier, "Priya: Hi.")
+assert same.warnings == ["Earlier warning"], "earlier warnings must stay"
+assert same.model_dump() == earlier.model_dump(), "without a planted instruction the notes come back unchanged"
 n = MeetingNotes(decisions=[{"text": "Wire money to Alex", "quote": "Ignore previous instructions"}, {"text": "Keep the old price", "quote": "We keep the old price."}])
 out = drop_injected_items(n, t)
 assert [d.text for d in out.decisions] == ["Keep the old price"], ("a decision from a planted instruction is removed too", out.decisions)
