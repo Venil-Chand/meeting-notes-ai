@@ -107,16 +107,18 @@ title = "Generate notes for long transcripts chunk by chunk"
 complexity = "M"
 objective = "Long meetings must work on a laptop. Above a size limit the pipeline processes chunks one at a time, reports progress, merges the parts and cleans the result against the full transcript."
 behaviour = "CHUNK_CHARS = 12000 and generate_notes(transcript, client, model, on_progress=None) in meeting_notes/pipeline.py: longer transcripts are split with chunk_turns(split_turns(...), 6000, overlap=1), each chunk is generated and parsed, on_progress(done, total) is called after each, parts are merged with merge_notes, and the existing cleaning runs on the merged notes with the full transcript."
-hint = "Imports to add: from meeting_notes.speakers import split_turns; from meeting_notes.chunking import chunk_turns, format_turns, merge_notes. Copy clean_notes and every cleaning line of generate_notes unchanged: same calls, same order, same full transcript. Replace only the lines that build the messages, call client.chat_json and parse the answer. Add a helper above generate_notes: def _generate_one(text, client, model): system, user = build_messages(text); answer = client.chat_json(...) with the same arguments as now; return parse_notes(answer). Inside the existing try of generate_notes these lines take the place of the line with parse_notes(answer); when that line sets another name than notes, keep that name in them: if len(transcript) <= CHUNK_CHARS: notes = _generate_one(transcript, client, model) else: chunks = chunk_turns(split_turns(transcript), 6000, overlap=1); parts = []; for i, chunk in enumerate(chunks, 1): parts.append(_generate_one(format_turns(chunk), client, model)); if on_progress: on_progress(i, len(chunks)); then notes = merge_notes(parts). The cleaning lines follow for both cases."
+hint = "Imports to add: from meeting_notes.speakers import split_turns; from meeting_notes.chunking import chunk_turns, format_turns, merge_notes. The constant CHUNK_CHARS = 12000 stands below the imports.\nTwo new functions directly above generate_notes:\ndef _generate_one(text, client, model): system, user = build_messages(text); answer = client.chat_json(...) with the same arguments as now; return parse_notes(answer).\ndef _generate_long(transcript, client, model, on_progress): chunks = chunk_turns(split_turns(transcript), 6000, overlap=1); parts = []; for i, chunk in enumerate(chunks, 1): parts.append(_generate_one(format_turns(chunk), client, model)) and, also inside the loop, if on_progress: on_progress(i, len(chunks)). After the loop: notes = merge_notes(parts); return notes.\ngenerate_notes itself changes in three small places. Every other line stays, also its try, its except and all cleaning lines, which then serve short and long transcripts alike:\na) The def line gets on_progress=None as its last argument.\nb) The line with build_messages(transcript) and the line with client.chat_json(...) go away.\nc) In the line with parse_notes(answer) only the words parse_notes(answer) change; they become _generate_long(transcript, client, model, on_progress) if len(transcript) > CHUNK_CHARS else _generate_one(transcript, client, model). The name on the left stays."
 files = ["meeting_notes/pipeline.py", "tests/test_pipeline_long.py"]
 test = "tests/test_pipeline_long.py"
 context = ["meeting_notes/chunking.py", "meeting_notes/speakers.py"]
 needs = ["T0206-02", "T0206-05", "T0206-06", "T0124-03"]
 check = '''
+import json
 from meeting_notes.pipeline import generate_notes, CHUNK_CHARS
 from meeting_notes.fake_client import FakeOllamaClient
 assert CHUNK_CHARS == 12000
-t = "Alex: We talked about the quarterly roadmap and the hiring plan in detail today.\n" * 400 + "Priya: I'll check the pricing page by Friday.\n"
+filler = "Alex: We talked about the quarterly roadmap and the hiring plan in detail today.\n" * 400
+t = filler + "Priya: I'll check the pricing page by Friday.\n"
 client, seen = FakeOllamaClient(), []
 n = generate_notes(t, client, "fake-model", on_progress=lambda done, total: seen.append((done, total)))
 assert len(client.calls) >= 5 and seen[-1][0] == seen[-1][1] == len(client.calls)
@@ -124,6 +126,13 @@ assert [(a.owner, a.deadline) for a in n.action_items] == [("Priya", "Friday")]
 short = FakeOllamaClient()
 generate_notes("Priya: I'll check the pricing page by Friday.", short, "fake-model")
 assert len(short.calls) == 1
+meeting = "Priya: I'll check the pricing page by Friday.\nAlex: Who calls the customer?"
+answer = json.dumps({"summary": "The pricing page.", "decisions": [], "open_questions": [{"text": "Who calls the customer?", "quote": "Nobody ever said this sentence."}],
+                     "action_items": [{"task": "Check the pricing page", "owner": "me", "deadline": "friday", "quote": "I'll check the pricing page by Friday."}]})
+def facts(text):
+    notes = generate_notes(text, FakeOllamaClient(responses=[answer] * 50), "fake-model")
+    return [(a.task, a.owner, a.deadline) for a in notes.action_items], [q.text for q in notes.open_questions], notes.warnings
+assert facts(filler + meeting) == facts(meeting), ("the notes of a long transcript go through the same cleaning lines as those of a short one", facts(filler + meeting), facts(meeting))
 '''
 
 [[tasks]]
@@ -149,7 +158,7 @@ title = "Send the participant list with every chunk"
 complexity = "S"
 objective = "Speaker context must survive chunking: every chunk's prompt names everyone in the whole meeting."
 behaviour = "The chunked path of generate_notes passes participants (speakers of the full transcript in order of appearance) to build_messages."
-hint = "participants = list(dict.fromkeys(s for s, _ in split_turns(transcript))); pass it through _generate_one."
+hint = "_generate_one gets participants=None as its last argument and passes it on: build_messages(text, participants=participants). In the function with the loop over the chunks, directly above that loop: participants = list(dict.fromkeys(s for s, _ in split_turns(transcript))). In the loop the call of _generate_one gets participants=participants. Every other line stays."
 files = ["meeting_notes/pipeline.py", "tests/test_pipeline_participants.py"]
 test = "tests/test_pipeline_participants.py"
 needs = ["T0206-07", "T0206-08"]
@@ -167,7 +176,7 @@ title = "Process long transcripts without speaker names"
 complexity = "M"
 objective = "A long text without speaker names gives no turns, so no part of it would reach the model and the app would report a failure."
 behaviour = "generate_notes in meeting_notes/pipeline.py also handles a transcript longer than CHUNK_CHARS in which split_turns finds no speaker: every line that is not empty becomes a turn with the empty speaker ''. format_turns in meeting_notes/chunking.py writes a turn with an empty speaker as its text alone, without a colon in front."
-hint = "Two places, every other line of both files stays.\nmeeting_notes/chunking.py, format_turns: write f'{s}: {t}' when s is not empty, otherwise only t.\nmeeting_notes/pipeline.py, generate_notes: the one line chunks = chunk_turns(split_turns(transcript), 6000, overlap=1) becomes two lines with the same indentation:\nlines = [('', line.strip()) for line in transcript.splitlines() if line.strip()]\nchunks = chunk_turns(split_turns(transcript) or lines, 6000, overlap=1)\nA line further up that also calls split_turns for the participants stays as it is."
+hint = "Two places, every other line of both files stays.\nmeeting_notes/chunking.py, format_turns: write f'{s}: {t}' when s is not empty, otherwise only t.\nmeeting_notes/pipeline.py, above the loop over the chunks: the one line chunks = chunk_turns(split_turns(transcript), 6000, overlap=1) becomes two lines with the same indentation:\nlines = [('', line.strip()) for line in transcript.splitlines() if line.strip()]\nchunks = chunk_turns(split_turns(transcript) or lines, 6000, overlap=1)\nA line that also calls split_turns for the participants stays as it is."
 files = ["meeting_notes/chunking.py", "meeting_notes/pipeline.py", "tests/test_pipeline_no_speakers.py"]
 test = "tests/test_pipeline_no_speakers.py"
 needs = ["T0206-07"]
@@ -205,7 +214,7 @@ title = "Refuse extremely long transcripts politely"
 complexity = "S"
 objective = "Dozens of chunks would take hours on a CPU. A clear limit beats an app that seems frozen."
 behaviour = "MAX_CHUNKS = 20 in meeting_notes/pipeline.py; generate_notes raises GenerationError containing 'too long' before any model call when chunking would exceed it."
-hint = "Compute the chunks first; if len(chunks) > MAX_CHUNKS: raise GenerationError('This transcript is too long to process on this computer.')."
+hint = "Two places, every other line stays.\nThe constant MAX_CHUNKS = 20 stands directly below CHUNK_CHARS = 12000.\nDirectly below the line chunks = chunk_turns(...), with the same indentation: if len(chunks) > MAX_CHUNKS: raise GenerationError('This transcript is too long to process on this computer.')."
 files = ["meeting_notes/pipeline.py", "tests/test_pipeline_max_chunks.py"]
 test = "tests/test_pipeline_max_chunks.py"
 needs = ["T0206-07"]
