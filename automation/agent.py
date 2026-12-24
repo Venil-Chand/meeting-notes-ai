@@ -779,6 +779,21 @@ def doubled_line(files, before):
                      for path, text in files.items() if re.match(r"(?!tests/).*\.py$", path) for line in doubled(text) - doubled(before.get(path)))
 
 
+def misplaced_copy(files, before):
+    """(file, message) when an answer wrote a function of the file a second time, inside another function. Nothing uses that copy,
+    and a later change may land in it instead of the real one."""
+    def copies(text):
+        tree = ast.parse(text or "")
+        top = {n.name for n in tree.body if isinstance(n, ast.FunctionDef)}
+        return {(f.name, o.name) for o in tree.body if isinstance(o, ast.FunctionDef)
+                for f in ast.walk(o) if f is not o and isinstance(f, ast.FunctionDef) and f.name in top}
+    for path, text in files.items():
+        if re.match(r"(?!tests/).*\.py$", path):
+            for name, outer in sorted(copies(text) - copies(before.get(path))):
+                return path, (f"Your answer wrote the function {name} a second time, inside the function {outer} in {path}. "
+                              f"The file is shown as it was before: change the function {name} that is already there.")
+
+
 def slipped(out, test):
     """A failure of this test file comes from a slip in the new code, which is never a deliberate change of behaviour."""
     failures = re.split(r"^_{3,} .+ _{3,}$", out.split(" short test summary ")[0], flags=re.M)
@@ -897,7 +912,7 @@ def develop(task, model, stats):
             problem = f"You must write the test file {own}."
         elif broken := syntax_error(files) or twin_function(files, before) or doubled_line(files, before):
             problem, test_only = broken, locked
-        elif lost := lost_tests(task, files, before, outdated):
+        elif lost := lost_tests(task, files, before, outdated) or misplaced_copy(files, before):
             problem, test_only = lost[1], locked
             files.pop(lost[0])
             previous.pop(lost[0], None)  # the next prompt shows the original again

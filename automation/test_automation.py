@@ -1042,6 +1042,17 @@ def test_a_line_repeated_beside_a_change_goes_back_to_the_model():
     assert agent.doubled_line({"app.py": "x = [\n    [\n        1,\n        1,\n    ],\n]\n"}, {}) == ""  # short lines may repeat
 
 
+def test_a_copy_inside_another_function_shows_the_original_again():
+    """The first answer put a whole second add_missing() into find(); the next one made the right change and left the copy there."""
+    old = "def find(t):\n    return t\n\n\ndef add_missing(notes):\n    return notes\n"
+    new = old.replace("    return t\n", "    def add_missing(notes):\n        return notes + [t]\n\n    return t\n")
+    path, note = agent.misplaced_copy({"tests/test_a.py": new, "meeting_notes/commitments.py": new}, {"meeting_notes/commitments.py": old})
+    assert path == "meeting_notes/commitments.py" and "a second time, inside the function find" in note, note
+    helper = old.replace("    return t\n", "    def key(x):\n        return x\n\n    return key(t)\n")
+    for fine, base in ((old, None), (helper, old), (new, new)):  # a helper of its own, or a copy that was there before
+        assert agent.misplaced_copy({"meeting_notes/commitments.py": fine}, {"meeting_notes/commitments.py": base}) is None
+
+
 def test_a_whole_function_given_for_its_first_line_does_not_stay_twice():
     old = ("import st\n\n\ndef show(notes):\n    \"\"\"Show.\"\"\"\n    st.title('Notes')\n    for n in notes:\n        st.write(n)\n"
            "    st.divider()\n\n\ndef label(n):\n    if n == 1:\n        return 'one'\n    return str(n)\n")
