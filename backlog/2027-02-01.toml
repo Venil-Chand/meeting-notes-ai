@@ -225,9 +225,9 @@ low = t.lower()
 assert "i meant" in low and "instead" in low and ("never mind" in low or "no need to" in low)
 r = example_result("Change of plans")
 assert r["action_items"] and all(a["quote"] in t for a in r["action_items"] if a["quote"])
-assert all(set(x) == {"text", "quote"} for x in r["decisions"] + r["open_questions"]), f"every decision and open question has exactly the keys text and quote: {r}"
-assert all(set(x) == {"task", "owner", "deadline", "quote"} for x in r["action_items"]), f"every action item has exactly the keys task, owner, deadline and quote: {r}"
-assert all(x["task"] and x["owner"] and x["deadline"] for x in r["action_items"]), f"write 'Unassigned' for a missing owner and 'Not specified' for a missing deadline, never None: {r}"
+assert not (wrong := [x for x in r["decisions"] + r["open_questions"] if set(x) != {"text", "quote"}]), f"every decision and open question has exactly the keys text and quote: {wrong}"
+assert not (wrong := [x for x in r["action_items"] if set(x) != {"task", "owner", "deadline", "quote"}]), f"every action item has exactly the keys task, owner, deadline and quote: {wrong}"
+assert not (wrong := [x for x in r["action_items"] if not (x["task"] and x["owner"] and x["deadline"])]), f"write 'Unassigned' for a missing owner and 'Not specified' for a missing deadline, never None: {wrong}"
 '''
 
 [[tasks]]
