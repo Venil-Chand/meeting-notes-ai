@@ -183,7 +183,7 @@ title = "Only talk to an Ollama server on this computer"
 complexity = "M"
 objective = "The privacy promise is that transcripts never leave the machine. Refusing non-local Ollama addresses unless people opt in keeps that promise by default."
 behaviour = "is_local_url(url) in meeting_notes/ollama_client.py is True for http(s) URLs whose host is localhost, 127.x.x.x or ::1; OllamaClient raises ValueError mentioning MEETING_NOTES_ALLOW_REMOTE for other hosts unless that variable is '1'."
-hint = "host = urllib.parse.urlsplit(url).hostname; scheme in ('http', 'https') and (host == 'localhost' or host == '::1' or host.startswith('127.'))."
+hint = "parts = urllib.parse.urlsplit(url); the scheme must be 'http' or 'https' and the host is parts.hostname. True when the host is 'localhost'. Otherwise try: return ipaddress.ip_address(host).is_loopback, except ValueError: return False. So a host name that only begins like an address, such as 127.evil.com, is not local. In OllamaClient.__init__ check the URL that is really used, before anything is stored."
 files = ["meeting_notes/ollama_client.py", "tests/test_ollama_local_only.py"]
 test = "tests/test_ollama_local_only.py"
 needs = ["T0123-01"]
@@ -192,7 +192,7 @@ import os
 from meeting_notes.ollama_client import OllamaClient, is_local_url
 for u in ("http://127.0.0.1:11434", "http://localhost:11434", "http://[::1]:11434", "https://127.0.0.2"):
     assert is_local_url(u), u
-for u in ("http://192.168.1.5:11434", "http://example.com", "ftp://127.0.0.1", "http://localhost.evil.com"):
+for u in ("http://192.168.1.5:11434", "http://example.com", "ftp://127.0.0.1", "http://localhost.evil.com", "http://127.evil.com:11434", "http://127.0.0.1.evil.com", "http://127.0.0.1@evil.com", "127.0.0.1:11434", ""):
     assert not is_local_url(u), u
 os.environ.pop("MEETING_NOTES_ALLOW_REMOTE", None)
 try:
