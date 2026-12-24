@@ -195,6 +195,17 @@ def test_develop_keeps_the_check_as_the_test_when_the_models_test_proves_nothing
     assert files["tests/test_calc.py"].startswith("def test_r_99():") and stats["red_green"].startswith("the acceptance check, kept as the test")
 
 
+def test_develop_keeps_the_check_as_the_test_when_the_models_test_is_never_valid_python(repo, monkeypatch):
+    broken = GOOD.replace("assert double(3) == 6", "assert double(3}) == 6")
+    _, stats = fake_model(monkeypatch, broken, broken)
+    status, detail, files = agent.develop(TASK, "fake", stats)
+    assert status == "done" and stats["attempts"] == 2 and stats["test_from_check"], (detail, stats["log"])
+    assert "tests/test_calc.py is not valid Python" in stats["log"][0] and files["tests/test_calc.py"].startswith("def test_r_99():")
+    agent.write_all({"meeting_notes/calc.py": None, "tests/test_calc.py": None})
+    _, stats = fake_model(monkeypatch, broken, broken)  # the test itself is the work: nothing may take its place
+    assert agent.develop({**TASK, "files": ["tests/test_calc.py"]}, "fake", stats)[0] == "blocked", stats["log"]
+
+
 def test_develop_never_loses_finished_code_to_a_wrong_test(repo, monkeypatch):
     contradicting, code_only = GOOD.replace("assert double(3) == 6", "assert double(3) == 7"), GOOD.split("FILE: tests")[0]
     _, stats = fake_model(monkeypatch, contradicting, code_only)  # the retry repeats the code and leaves out the test

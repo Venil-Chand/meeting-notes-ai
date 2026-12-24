@@ -869,6 +869,10 @@ def develop(task, model, stats):
             files[own] = as_test(task, files[own])  # pytest runs only functions, so checks without one go into one
         if files or locked:  # a retry often sends only the corrected file; the others stay as the model last wrote them
             files = {**previous, **files}
+        if own in files and syntax_error({own: files[own]}) and any(not p.startswith("tests/") for p in files):
+            stats["own_test_failures"] = stats.get("own_test_failures", 0) + 1
+            if stats["own_test_failures"] > 1 or attempt == tries:
+                files[own] = ready  # it cannot get its test right, but its code may be: the check itself becomes the test
         if not files:
             problem = "No usable FILE blocks were found. Use the exact reply format."
         elif own and own not in files:
