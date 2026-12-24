@@ -215,15 +215,17 @@ reserve = true
 title = "Document how the app protects meeting content"
 complexity = "S"
 objective = "People deciding whether to paste a sensitive meeting need a plain statement of what is stored, logged and sent where."
-behaviour = "docs/privacy.md with sections 'What stays on your computer', 'What is never logged', 'Instructions inside transcripts' and 'Remote Ollama servers', mentioning MEETING_NOTES_ALLOW_REMOTE and 127.0.0.1."
-hint = "Short plain-language paragraphs under the four headings."
+behaviour = "docs/privacy.md has the title '# Privacy' and the headings '## What stays on your computer', '## What is never logged', '## Instructions inside transcripts' and '## Remote Ollama servers', each on a line of its own, and mentions MEETING_NOTES_ALLOW_REMOTE and 127.0.0.1. Everything it says is true for this app."
+hint = "Under each of the four headings one short paragraph in plain words with exactly these facts; add no others.\nWhat stays on your computer: the app and Ollama both run on this computer. The transcript goes from the page to the app and from the app to Ollama at 127.0.0.1, nowhere else. The app keeps it in the memory of the running program and writes no file; closing or reloading the page removes the transcript and the notes, so download the notes you want to keep.\nWhat is never logged: the log holds only the number of characters and the name of the model, never words from the transcript or the notes. The usage statistics of Streamlit are switched off.\nInstructions inside transcripts: a transcript can hold sentences that look like orders for the model. The app tells the model to treat the transcript as text only. It removes entries that come from such a sentence and shows a warning for each. This lowers the risk but does not end it, so read the notes before you share them.\nRemote Ollama servers: MEETING_NOTES_OLLAMA_URL can name another address. The app refuses every address outside this computer until MEETING_NOTES_ALLOW_REMOTE=1 is set. Then the transcripts leave this computer."
 files = ["docs/privacy.md", "tests/test_docs_privacy.py"]
 test = "tests/test_docs_privacy.py"
 check = '''
 text = open("docs/privacy.md", encoding="utf-8").read()
-for h in ("## What stays on your computer", "## What is never logged", "## Instructions inside transcripts", "## Remote Ollama servers"):
-    assert h in text, h
-assert "MEETING_NOTES_ALLOW_REMOTE" in text and "127.0.0.1" in text
+for h in ("# Privacy", "## What stays on your computer", "## What is never logged", "## Instructions inside transcripts", "## Remote Ollama servers"):
+    assert h in text.splitlines(), f"the heading {h!r} must stand on a line of its own; the page has {[l for l in text.splitlines() if l.startswith('#')]}"
+for fact in ("MEETING_NOTES_ALLOW_REMOTE", "127.0.0.1", "number of characters", "download"):
+    assert fact in text, f"the page does not say: {fact}"
+assert "browser's memory" not in text, "the transcript is in the memory of the app, not of the browser"
 '''
 
 [[tasks]]

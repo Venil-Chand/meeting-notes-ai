@@ -283,14 +283,23 @@ id = "T0210-09"
 title = "Document how the evaluation works"
 complexity = "S"
 objective = "Others should be able to rerun the evaluation, read the scores and add cases without reading the code."
-behaviour = "docs/evaluation.md explains the case format, each score, 'python -m evaluation.run_eval --model <name>' and how to add a case."
-hint = "Mention evaluation/cases and the score names owner_correct, false_decisions and quotes_verified; include an '## Adding a case' section."
+behaviour = "docs/evaluation.md explains how to run 'python -m evaluation.run_eval --model <name>', the format of a case with one complete example, each score and how to add a case. The example is a valid case, and everything the page says is true for this program."
+hint = "Headings: '# Evaluation', '## Running it', '## Case format', '## Scores', '## Adding a case'. Use exactly these facts.\nRunning it: python -m evaluation.run_eval --model <name> sends every case to the model and prints one table with a row for each case. A case without usable notes shows 'failed'. Nothing is saved.\nCase format: every case is one .json file in evaluation/cases. An expected decision, task or question is a list of words; it is found when one entry of the notes contains all of them. Show this one line in a ```json block, without a full stop after it:\n{\"name\": \"logo\", \"transcript\": \"Tom: We agreed on the blue logo.\\nMia: I'll print the posters by Monday.\\nTom: Who approves the budget?\", \"decisions\": [[\"blue\", \"logo\"]], \"action_items\": [{\"task_keywords\": [\"print\", \"posters\"], \"owner\": \"Mia\", \"deadline\": \"Monday\"}], \"open_questions\": [[\"budget\"]]}\nScores, one list line each: all scores are numbers, not yes or no. action_items_found counts the expected tasks that are in the notes; owner_correct and deadline_correct count those with the right owner and deadline; extra_action_items counts tasks nobody expected; false_decisions counts decisions nobody expected; quotes_verified counts the quotes that stand in the transcript word for word.\nAdding a case: numbered steps: write an invented meeting, copy the format above, put the file into evaluation/cases, run the command again."
+needs = ["T0209-01"]
 files = ["docs/evaluation.md", "tests/test_docs_evaluation.py"]
 test = "tests/test_docs_evaluation.py"
 check = '''
 text = open("docs/evaluation.md", encoding="utf-8").read()
 for needle in ("# Evaluation", "python -m evaluation.run_eval --model", "evaluation/cases", "owner_correct", "false_decisions", "quotes_verified", "## Adding a case"):
     assert needle in text, needle
+import json, re
+from evaluation.cases import EvalCase
+blocks = re.findall(r"```json\n(.*?)```", text, re.S)
+assert blocks, "show one complete example case in a ```json block"
+case = EvalCase.model_validate(json.loads(blocks[0]))
+said = case.transcript.lower()
+missing = [w for words in [*case.decisions, *case.open_questions, *(a.task_keywords for a in case.action_items)] for w in words if w.lower() not in said]
+assert case.action_items and not missing, f"these expected words do not stand in the transcript of the example: {missing}"
 '''
 
 [[tasks]]
