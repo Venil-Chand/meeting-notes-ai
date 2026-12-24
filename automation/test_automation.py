@@ -424,6 +424,24 @@ def test_develop_asks_for_lost_lines_only_while_the_code_is_wrong(repo, monkeypa
     assert "Keep the implementation" in prompts[2] and "no longer has" not in prompts[2]
 
 
+def test_develop_goes_back_to_the_original_when_a_repeated_file_lost_what_another_feature_needs(repo, monkeypatch):
+    old = "def limit(x):\n    if x > 10:\n        return 10\n    return x\n\n\ndef double(x):\n    return x\n"
+    limits = "from meeting_notes.calc import limit\nassert limit(11) == 10\n"
+    make_commit(repo, "meeting_notes/calc.py", old, "old", author=("O", "o@x"), committer=("O", "o@x"))
+    make_commit(repo, "tests/test_limit.py", "def test_limit():\n    from meeting_notes.calc import limit\n    assert limit(11) == 10\n", "old test",
+                author=("O", "o@x"), committer=("O", "o@x"))
+    monkeypatch.setitem(agent.TEST_OWNERS, "tests/test_limit.py", {"id": "R-95", "title": "Limit", "behaviour": "Stops at 10.", "check": limits})
+    lossy = GOOD.replace("def double", "def limit(x):\n    return x\n\n\ndef double", 1)
+    places = ("FILE: meeting_notes/calc.py\n```python\n<<<<<<< SEARCH\ndef double(x):\n    return x\n=======\n"
+              "def double(x):\n    return 2 * x\n>>>>>>> REPLACE\n```\n")
+    prompts, stats = fake_model(monkeypatch, lossy, places)
+    status, detail, files = agent.develop(TASK, "fake", stats)
+    assert status == "done" and stats["attempts"] == 2, (detail, stats["log"])
+    assert files["meeting_notes/calc.py"] == old.replace("double(x):\n    return x", "double(x):\n    return 2 * x")
+    assert f"File you may write: meeting_notes/calc.py\n```\n{old}" in prompts[1] and "no longer has" not in prompts[1]
+    assert "meeting_notes/calc.py (only its changed places)" in prompts[1] and "stands the original again" in prompts[1]
+
+
 def test_develop_does_not_treat_an_unchanged_old_test_as_an_edit(repo, monkeypatch):
     old_test = "from meeting_notes.calc import LIMIT\n\ndef test_limit():\n    assert LIMIT == 10\n"
     make_commit(repo, "meeting_notes/calc.py", "LIMIT = 10\n\n\ndef double(x):\n    return x\n", "old", author=("O", "o@x"), committer=("O", "o@x"))

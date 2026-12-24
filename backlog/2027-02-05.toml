@@ -177,7 +177,7 @@ reserve = true
 title = "Sort exported action items by owner"
 complexity = "S"
 objective = "Sorted by owner, each person finds their tasks at a glance, with Unassigned last."
-behaviour = "action_items_to_csv(items, sort_by_owner=False) sorts rows by owner (case-insensitive, Unassigned last, stable) when asked."
+behaviour = "action_items_to_csv has one more argument at the end, sort_by_owner=False. When it is True, the rows are sorted by owner (case-insensitive, Unassigned last, otherwise in the same order). All other arguments stay."
 hint = "Add the parameter sort_by_owner=False to action_items_to_csv. Its first line is then: if sort_by_owner: items = sorted(items, key=lambda a: (a.owner == 'Unassigned', a.owner.lower())). Every line below stays as it is, also the one that writes the header row. The function never calls itself."
 files = ["meeting_notes/export_csv.py", "tests/test_export_csv_sort.py"]
 test = "tests/test_export_csv_sort.py"

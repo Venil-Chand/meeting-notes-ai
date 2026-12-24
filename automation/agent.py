@@ -731,6 +731,7 @@ MAX_EXTRA_TESTS = 2
 # better use of the time, and a later run tries this one again with other seeds.
 STUCK = re.compile(r"The acceptance check failed|The full test suite failed\. Your change broke|Your change breaks|\S+ is not valid Python")
 FAILED_TEST = re.compile(r"^(?:FAILED|ERROR) (tests/[\w/.-]+\.py)", re.M)
+MODULE = re.compile(r"(meeting_notes|evaluation)/.*\.py$")
 
 
 def syntax_error(files):
@@ -993,22 +994,29 @@ def develop(task, model, stats):
         if stray:
             problem += f"\n(Ignored files you may not write: {', '.join(stray)})"
         failure = summarize(problem)
+        # Told which lines are missing, small models repeat the file and leave them out again: they get the original back.
+        reset = {p for p, c in files.items() if re.match(r"The full test suite failed\. Your change broke|Your change breaks", problem)
+                 and before.get(p) and p not in partial and MODULE.match(p) and "no longer has" in slips(p, before[p], c)}
+        if reset:
+            partial |= reset
+            failure += (f"\nYour {' and '.join(sorted(reset))} lacked lines of the original that other features need, so it was set aside: "
+                        "above stands the original again. Make the change of your task in it once more and send only the changed places.")
         if not problem.startswith("The acceptance check passes"):  # there the code is right and only its test is wrong
             failure += "".join(slips(p, before[p], c) for p, c in files.items()
                                if before.get(p) and p.endswith(".py") and not p.startswith("tests/")
-                               and p not in placed and c != before[p])
+                               and p not in placed | reset and c != before[p])
             failure += "".join(elsewhere(task, p, before[p], c) for p, c in files.items()
                                if before.get(p) and p.endswith(".py") and not p.startswith("tests/"))
         failure += notes
         copied = [p for p, c in files.items() if p in task["files"] and before.get(p) and c.strip() == before[p].strip()]
         if copied:  # small models often repeat a long file and forget the change: ask for the changed functions only
-            partial |= {p for p in copied if re.match(r"(meeting_notes|evaluation)/.*\.py$", p)}
+            partial |= {p for p in copied if MODULE.match(p)}
             failure += f"\nYou returned {', '.join(copied)} without any change, so the behaviour is still missing."
         if files and all(previous.get(p) == c for p, c in files.items()):
             failure += "\nYour last answer repeated the previous code exactly, so it failed the same way. Take a different approach."
         if newly_writable:  # keep the instruction about old tests, which summarize() would drop
             failure += "\n" + problem[problem.index("These existing tests now fail"):].split("\n(Ignored")[0]
-        previous = {**previous, **files}
+        previous = {p: c for p, c in {**previous, **files}.items() if p not in reset}
     write_all(before)
     return "blocked", f"still failing after {stats['attempts']} attempts: {stats['log'][-1] if stats['log'] else 'unknown'}", {}
 
