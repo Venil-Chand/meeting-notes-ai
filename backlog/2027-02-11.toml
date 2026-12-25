@@ -516,23 +516,28 @@ title = "Give every input a help text"
 complexity = "M"
 objective = "Short help next to each field helps first-time users and screen-reader users, who hear it with the label."
 behaviour = "Every text area, text input, select box, radio, number input and date input in app.py and the meeting_notes/ui_*.py modules has a non-empty help= text."
-hint = "Add help='...' to each widget call; one short sentence each."
+hint = "Add help='...' to each of these calls, one short sentence that says what the input is for. Everything else in the files stays as it is.\napp.py has two: st.selectbox('Sample transcript', ...) and st.text_area('Transcript', ...).\nui_input.py has two: st.radio('Transcript source', ...) and st.text_area('Meeting transcript', ...).\nui_sidebar.py: every select box 'Ollama model' and the number input 'Timeout (seconds)'.\nui_edit.py: every text_input, text_area and date_input."
 files = ["app.py", "meeting_notes/ui_input.py", "meeting_notes/ui_sidebar.py", "meeting_notes/ui_edit.py", "tests/test_app_help_texts.py"]
 test = "tests/test_app_help_texts.py"
 needs = ["T0202-04", "T0123-09", "T0121-06"]
 check = '''
-import os
+import glob, os
 from streamlit.testing.v1 import AppTest
 from meeting_notes.models import MeetingNotes
 os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
 at = AppTest.from_file(os.path.abspath("app.py"))
 at.session_state["transcript"] = "Priya: I'll check the pricing page by Friday."
 at.session_state["notes"] = MeetingNotes(action_items=[{"task": "a"}])
+def inputs():
+    return [*at.text_area, *at.text_input, *at.selectbox, *at.radio, *at.number_input, *at.date_input]
 at.run(timeout=60)
-widgets = list(at.text_area) + list(at.text_input) + list(at.selectbox) + list(at.radio) + list(at.number_input) + list(at.date_input)
+widgets = inputs()
 assert len(widgets) >= 6
-missing = [w.label for w in widgets if not (w.help or "").strip()]
-assert not missing, missing
+[r for r in at.radio if r.label == "Transcript source"][0].set_value("Paste").run(timeout=60)
+widgets += inputs()
+code = {p: open(p, encoding="utf-8").read() for p in ["app.py", *glob.glob("meeting_notes/ui_*.py")]}
+missing = {w.label: [p for p in code if repr(w.label) in code[p]] for w in widgets if not (w.help or "").strip()}
+assert not missing, f"add help='one short sentence' to these inputs, too: {missing}"
 '''
 
 [[tasks]]
