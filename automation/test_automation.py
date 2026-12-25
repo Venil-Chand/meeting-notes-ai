@@ -274,6 +274,20 @@ def test_splice_keeps_the_rest_of_the_file():
     assert agent.splice(old, old) == old and agent.splice(old, "def b(:\n") == "def b(:\n"
 
 
+def test_merge_makes_the_change_of_a_miscopied_line_in_the_real_line():
+    edit = "<<<<<<< SEARCH\n{}\n=======\n{}\n>>>>>>> REPLACE"
+    old = "if name:\n    text = st.text_area('Meeting transcript')\n    st.text_area('Transcript', SAMPLES[name], disabled=True)\n"
+    wrong = "        text = st.text_area('Transcript', SAMPLES[name], disabled=True)"
+    new, note = agent.merge("app.py", old, edit.format(wrong, wrong.replace("True)", "True, help='A sample.')")))
+    assert (new, note) == (old.replace("True)", "True, help='A sample.')"), "")
+    twice = "first = area('Transcript', 1)\nsecond = area('Transcript', 1)\n"  # which of the two is meant?
+    new, note = agent.merge("app.py", twice, edit.format("text = area('Transcript', 1)", "text = area('Transcript', 2)"))
+    assert new == twice and "not in app.py exactly once" in note
+    same = "size = area('Transcript', height=100)\n"  # the slip and the change concern the same word
+    new, note = agent.merge("app.py", same, edit.format("size = area('Transcript', height=200)", "size = area('Transcript', height=300)"))
+    assert new == same and "The nearest lines in the file are:\nsize = area('Transcript', height=100)" in note
+
+
 def test_merge_puts_the_changed_places_of_a_script_in():
     old = "client = a()\nif st.button('Go'):\n    run()\nst.divider()\nst.divider()\n"
     place = "<<<<<<< SEARCH\n{}\n=======\n{}\n>>>>>>> REPLACE\n"

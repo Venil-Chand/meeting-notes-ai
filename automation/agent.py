@@ -342,6 +342,32 @@ def nearest(lines, find):
     return f"\nThe nearest lines in the file are:\n{near[0]}" if near and "\n".join(find) not in runs else ""
 
 
+def in_real_line(real, find, put):
+    """The change from find to put, made in the line as it really is, or None when both concern the same words."""
+    line, new, own = (re.findall(r"\w+|\s+|.", part) for part in (find, put, real))
+    edits, slips_ = ([(a, b, other[c:d]) for tag, a, b, c, d in difflib.SequenceMatcher(None, line, other, False).get_opcodes()
+                      if tag != "equal"] for other in (new, own))
+    if any(a <= d and c <= b for a, b, _ in edits for c, d, _ in slips_):
+        return None
+    for a, b, words in sorted(edits + slips_, reverse=True):
+        line[a:b] = words
+    return "".join(line)
+
+
+def place_with_slip(lines, find, text):
+    """place() for lines the model copied with a slip, such as text = st.text_area(...) where the file has only
+    st.text_area(...). Told so, it repeated the slip. Only for changes inside lines, and if one place is meant."""
+    code = [i for i, line in enumerate(lines) if line.strip()]
+    if not find or len(find) != len(text) or len(code) < len(find):
+        return None
+    like = lambda run: difflib.SequenceMatcher(None, "\n".join(lines[i].strip() for i in run),  # noqa: E731
+                                               "\n".join(line.strip() for line in find), False).ratio()
+    runs = sorted(((like(run), run) for k in range(len(code) - len(find) + 1) for run in [code[k:k + len(find)]]), reverse=True)
+    (best, run), second = runs[0], runs[1][0] if len(runs) > 1 else 0
+    changed = [in_real_line(lines[i], a, b) for i, a, b in zip(run, find, text)]
+    return (run[0], run[-1], changed) if best >= 0.85 and best - second >= 0.05 and None not in changed else None
+
+
 def merge(path, old, new):
     """(old with the changed parts of new put in, a note for the model about parts that could not be used)."""
     if not EDIT.search(new):
@@ -368,7 +394,7 @@ def merge(path, old, new):
         if not found:
             if place(lines, [line for line in text if line], []):  # the change is already there
                 continue
-            if not (found := place(lines, find, text, near=True)):
+            if not (found := place(lines, find, text, near=True) or place_with_slip(lines, find, text)):
                 missed.append("\n".join(find) + nearest(lines, find))
                 continue
         first, last, text = found
