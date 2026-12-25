@@ -1200,6 +1200,8 @@ def test_a_line_repeated_beside_a_change_goes_back_to_the_model():
     assert agent.doubled_line({"app.py": new}, {"app.py": None}) and agent.doubled_line({"app.py": old}, {"app.py": None}) == ""
     assert agent.doubled_line({"app.py": new}, {"app.py": new}) == "" and agent.doubled_line({"tests/test_a.py": new, "docs/a.md": new}, {}) == ""
     assert agent.doubled_line({"app.py": "x = [\n    [\n        1,\n        1,\n    ],\n]\n"}, {}) == ""  # short lines may repeat
+    twice = "from meeting_notes.quotes import find\n" * 2 + "\n\ndef f(notes):\n    return find(notes)\n"  # an import goes without a new attempt
+    assert agent.doubled_line({"app.py": twice}, {}) == "" and agent.repaired("app.py", None, twice).count("import find") == 1
 
 
 def test_a_copy_inside_another_function_shows_the_original_again():

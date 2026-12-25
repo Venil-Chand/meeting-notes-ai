@@ -947,7 +947,8 @@ def doubled_line(files, before):
     It is harmless at first, but the next task that has to add something beside this line finds two places."""
     def doubled(text):
         lines = (text or "").splitlines()
-        return Counter(a.strip() for a, b in zip(lines, lines[1:]) if a == b and len(a.strip()) >= 12)
+        return Counter(a.strip() for a, b in zip(lines, lines[1:])
+                       if a == b and len(a.strip()) >= 12 and not a.startswith(("from ", "import ")))  # repaired() drops a second import
     return "\n".join(f"In {path} this line now stands twice directly after each other. Write it only once: {line}"
                      for path, text in files.items() if re.match(r"(?!tests/).*\.py$", path) for line in doubled(text) - doubled(before.get(path)))
 
