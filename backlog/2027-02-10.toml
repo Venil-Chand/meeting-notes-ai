@@ -77,23 +77,6 @@ assert clean_notes(n, "").action_items[0].task == "Check the pricing page"
 '''
 
 [[tasks]]
-id = "T0210-06"
-title = "Ignore speaker labels copied into quotes"
-complexity = "S"
-objective = "Models often copy 'Priya: I'll check...' including the label, so the quote fails verification although the words are right."
-behaviour = "strip_speaker_label(quote) in meeting_notes/quotes.py removes a leading 'Name:' label; quote_in_transcript uses it."
-hint = "re.sub(r'^\\s*[A-Z][\\w .\\'-]{0,40}:\\s*', '', quote, count=1)."
-files = ["meeting_notes/quotes.py", "tests/test_quotes_label.py"]
-test = "tests/test_quotes_label.py"
-needs = ["T0130-02"]
-check = '''
-from meeting_notes.quotes import strip_speaker_label, quote_in_transcript
-assert strip_speaker_label("Priya: I'll check it.") == "I'll check it." and strip_speaker_label("No label here") == "No label here"
-assert strip_speaker_label("Note: 10:30 start") == "10:30 start"
-assert quote_in_transcript("Priya: I'll check the pricing page", "Priya: I'll check the pricing page by Friday.")
-'''
-
-[[tasks]]
 id = "T0210-07"
 title = "Move questions listed as decisions to open questions"
 complexity = "S"
