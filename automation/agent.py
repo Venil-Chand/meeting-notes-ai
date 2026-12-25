@@ -585,6 +585,39 @@ def without_needless_imports(path, text):
     return "".join(lines)
 
 
+def with_functions_first(text):
+    """Functions of a script go above the first line that needs them, directly or through another function: a small model
+    writes them below it, and when told to move them it lost lines."""
+    try:
+        nodes = ast.parse(text).body
+    except (SyntaxError, ValueError):
+        return text
+    functions = {n.name: n for n in nodes if isinstance(n, ast.FunctionDef)}
+    for i, n in enumerate(nodes):
+        if isinstance(n, (ast.FunctionDef, ast.ClassDef)):
+            continue
+        needed, todo = set(), [n]
+        while todo:
+            new = {x.id for x in ast.walk(todo.pop()) if isinstance(x, ast.Name)} & functions.keys() - needed
+            needed |= new
+            todo += [functions[f] for f in new]
+        late = [f for f in nodes[i + 1:] if isinstance(f, ast.FunctionDef) and f.name in needed]
+        if late:
+            lines, at = text.splitlines(), start(n) - 1
+            while at and lines[at - 1].startswith("#"):
+                at -= 1  # a comment stays with its line
+            moved = [line for f in late for line in ["", "", *lines[start(f) - 1:f.end_lineno]]] + ["", ""]
+            for f in reversed(late):
+                del lines[start(f) - 1:f.end_lineno]
+            return with_functions_first(re.sub(r"\n{4,}", "\n\n\n", "\n".join(lines[:at] + moved + lines[at:])).strip() + "\n")
+    return text
+
+
+def repaired(path, old, text):
+    """The file with those slips corrected that have only one right answer."""
+    return without_needless_imports(path, with_functions_first(with_missing_imports(with_needed_names(path, old, text))))
+
+
 def summarize(problem, limit=25):
     """The lines a small model needs: pytest's failing statement (>) and explanation (E), not the whole log."""
     problem, sep, ready_made = problem.partition("\nIf unsure, write ")  # a suggested test file is kept whole
@@ -626,10 +659,7 @@ def summarize(problem, limit=25):
     for n in missing:
         page = read("app.py") or ""  # a script runs from top to bottom
         late = re.search(rf"^{n} = .+", page, re.M)
-        if re.search(rf"^def {n}\(", page, re.M) and "app.py" in (where or "app.py"):
-            hints.append(f"Hint: the function {n} stands too far down in app.py, below the line that calls it. Move the whole "
-                         "function up, directly below the imports, and delete it at its old place.")
-        elif late:
+        if late:
             hints.append(f"Hint: app.py uses `{n}` before the line that sets it. Move this line up, above the place that uses it: {late[0]}")
         elif where or not scripted:
             hints.append(f"Hint: `{n}` is used but never defined or imported in {where or 'the file that uses it'}. "
@@ -1027,8 +1057,7 @@ def develop(task, model, stats):
             previous.pop(lost[0], None)  # the next prompt shows the original again
         else:
             write_all(files)
-            if fixed := {p: c for p in files if p.endswith(".py") and (
-                    c := without_needless_imports(p, with_missing_imports(with_needed_names(p, before.get(p), files[p])))) != files[p]}:
+            if fixed := {p: c for p in files if p.endswith(".py") and (c := repaired(p, before.get(p), files[p])) != files[p]}:
                 files |= fixed
                 write_all(fixed)
             rc, out = acceptance(task)

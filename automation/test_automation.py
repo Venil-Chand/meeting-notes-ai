@@ -370,9 +370,6 @@ def test_summarize_says_when_a_line_only_comes_too_late(repo):
     first, second = agent.summarize(problem).splitlines()[-2:]
     assert first.endswith("Move this line up, above the place that uses it: replace = checkbox()")
     assert "`other` is used but never defined" in second
-    (repo / "app.py").write_text("if go:\n    run_it(1)\n\n\ndef run_it(x):\n    return x\n", encoding="utf-8")
-    text = agent.summarize("The acceptance check failed:\nE   AssertionError: the page shows an error: [\"name 'run_it' is not defined\"]")
-    assert "the function run_it stands too far down in app.py" in text and "never defined" not in text
 
 
 def test_summarize_names_the_fields_of_an_object(repo):
@@ -874,6 +871,14 @@ def test_summarize_explains_a_page_that_never_finishes(repo):
     assert ".click().run(" in agent.summarize("The acceptance check failed:\n" + missing)
     assert "assert not at.exception" in agent.summarize("The acceptance check failed:\nE   AssertionError: assert ElementList() is None")
     assert "def test_journey(monkeypatch):" in agent.summarize("The acceptance check failed:\nE   AttributeError: module 'streamlit.testing.v1' has no attribute 'MonkeyPatch'")
+
+
+def test_functions_move_above_the_line_that_needs_them():
+    head, call = "import st\n\nready = True\n", "# start\nif ready:\n    go(1)\n"
+    go, show = "@st.dialog('x')\ndef go(n):\n    show(n)\n", "def show(n):\n    st.write(n)\n"
+    assert agent.with_functions_first(f"{head}{call}\n\n{go}\n\n{show}\n\nst.write('end')\n") == f"{head}\n\n{go}\n\n{show}\n\n{call}\n\nst.write('end')\n"
+    for right in (f"{head}\n\n{go}\n\n{show}\n\n{call}", f"{show}\n\nclass A:\n    def a(self):\n        late()\n\n\ndef late():\n    return 1\n", "def broken(:\n"):
+        assert agent.with_functions_first(right) == right
 
 
 def test_needless_imports_go():
