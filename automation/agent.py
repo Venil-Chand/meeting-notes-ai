@@ -284,7 +284,10 @@ def place(lines, find, text, near=False):
     head, tail = (kept[0].b, kept[-1].b + kept[-1].size) if kept else (len(given), 0)
     first, last = code.index(places[0][0]), code.index(places[0][-1])
     around = [lines[i].strip() for i in code]
-    first -= repeated(around[:first][::-1], given[:head][::-1])
+    above = repeated(around[:first][::-1], given[:head][::-1])
+    while above and indent(lines[code[first - above]]) > indent(lines[places[0][0]]):
+        above -= 1  # never the rest of a function whose first line stays
+    first -= above
     last += repeated(around[last + 1:], given[tail:])
     return code[first], code[last], text
 
@@ -368,6 +371,19 @@ def place_with_slip(lines, find, text):
     return (run[0], run[-1], changed) if best >= 0.85 and best - second >= 0.05 and None not in changed else None
 
 
+def whole_functions(find, text):
+    """The complete functions that a change adds before or after its SEARCH lines, or ''."""
+    size, code = len(find), [i for i, line in enumerate(text) if line.strip()]
+    for copied, rest in ((code[:size], text[code[size]:]), (code[-size:], text[:code[-size]])) if size < len(code) else ():
+        try:
+            kinds = {type(n) for n in ast.parse("\n".join(rest)).body}
+        except SyntaxError:
+            continue
+        if [text[i].strip() for i in copied] == [line.strip() for line in find] and kinds <= {ast.FunctionDef, ast.ClassDef}:
+            return "\n".join(rest).rstrip()
+    return ""
+
+
 def merge(path, old, new):
     """(old with the changed parts of new put in, a note for the model about parts that could not be used)."""
     if not EDIT.search(new):
@@ -379,7 +395,7 @@ def merge(path, old, new):
             return old, (f"\nThe block for {path} is not complete Python code ({e.msg}, line {e.lineno} of the block), so it was "
                          "not used. Send every changed function whole, from its def line to its last line.")
         return splice(old, new), ""
-    original, missed = old.splitlines(), []
+    original, missed, loose = old.splitlines(), [], []
     lines, spans = list(original), [(i, i) for i in range(len(original))]  # spans: the original lines each line stands for
     starts = {find.strip().splitlines()[0].strip() for find, _ in EDIT.findall(new) if find.strip()}
     for find, put in EDIT.findall(new):
@@ -395,7 +411,8 @@ def merge(path, old, new):
             if place(lines, [line for line in text if line], []):  # the change is already there
                 continue
             if not (found := place(lines, find, text, near=True) or place_with_slip(lines, find, text)):
-                missed.append("\n".join(find) + nearest(lines, find))
+                whole = whole_functions(find, text) if find and path != "app.py" else ""
+                (loose if whole else missed).append(whole or "\n".join(find) + nearest(lines, find))
                 continue
         first, last, text = found
         below = next((line for line in lines[last + 1:] if line.strip()), "")
@@ -415,7 +432,10 @@ def merge(path, old, new):
         lines[first:last + 1], spans[first:last + 1] = text, [span] * len(text)
     note = (f"\nThese SEARCH lines are not in {path} exactly once, so that change was not made. Copy them exactly from the "
             "file above, with a neighbouring line if they occur twice:\n" + "\n---\n".join(missed)) if missed else ""
-    return with_needed_imports(old, without_old_versions(old, "\n".join(lines).rstrip() + "\n")), note
+    text = "\n".join(lines).rstrip() + "\n"
+    for whole in loose:  # a module finds a function wherever it stands, so an unclear place is no reason to lose it
+        text = f"{text}\n\n{whole}" if syntax_error({path: text}) else splice(text, whole)
+    return with_needed_imports(old, without_old_versions(old, text)), note
 
 
 PLACES = """How to answer for {0}: it is a long file, so never repeat it. Its block holds only the changed places in this form.

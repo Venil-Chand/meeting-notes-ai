@@ -266,6 +266,23 @@ def test_merge_drops_a_copied_header_without_its_body():
     assert agent.merge("m.py", old, edit("def c():", "def d():\n    return 0\n\n\ndef c():")) == (old.replace("def c", "def d():\n    return 0\n\n\ndef c"), "")
 
 
+def test_merge_never_loses_or_halves_a_function():
+    edit = lambda find, put: f"<<<<<<< SEARCH\n{find}\n=======\n{put}\n>>>>>>> REPLACE\n"  # noqa: E731
+    old = "def a(x: int):\n    y = x\n    return y\n\n\ndef b(y):\n    return y\n"
+    new = "def c():\n    \"\"\"Doc.\n\n    More.\"\"\"\n    return 3"
+    for text in (f"    return y\n\n\n{new}", f"{new}\n\n\n    return y"):  # the line stands there twice, but a new function fits anywhere
+        assert agent.merge("m.py", old, edit("    return y", text)) == (f"{old}\n\n{new}\n", "")
+    main = '\n\nif __name__ == "__main__":\n    b(1)\n'
+    text, note = agent.merge("m.py", old + main, edit("    return y", f"    return y\n\n\n{new}"))
+    assert text.endswith(f"{new}\n{main}") and not note
+    for path, put in (("app.py", f"    return y\n\n\n{new}"), ("m.py", "    return y + 1"), ("m.py", "    return y\n\n\ndef c(:")):
+        text, note = agent.merge(path, old, edit("    return y", put))
+        assert text == old and "not in" in note
+    # The function above comes again with another first line: its old body must not go without its old first line.
+    again = "def a(x):\n    y = x\n    return y"
+    assert agent.merge("m.py", old, edit("def b(y):", f"{again}\n\n\ndef b(y):")) == (old.replace("x: int", "x"), "")
+
+
 def test_merge_finds_a_place_with_one_line_copied_wrong():
     """A small model writes a comment from memory. The lines around it show the place, and the file keeps its own comment."""
     edit = lambda find, put: f"<<<<<<< SEARCH\n{find}\n=======\n{put}\n>>>>>>> REPLACE\n"  # noqa: E731
