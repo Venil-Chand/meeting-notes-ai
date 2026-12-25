@@ -10,5 +10,10 @@ Morgan: "I can take Thursday and Friday."
 Riley: "Please let me know about weekends."'''
 }
 
+def get_sample(name):
+    if name not in SAMPLES:
+        raise KeyError(f"Unknown sample {name!r}. Available: {', '.join(SAMPLES)}")
+    return SAMPLES[name]
+
 def sample_names():
     return list(SAMPLES)
