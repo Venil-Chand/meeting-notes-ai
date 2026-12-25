@@ -442,6 +442,24 @@ def test_develop_goes_back_to_the_original_when_a_repeated_file_lost_what_anothe
     assert "meeting_notes/calc.py (only its changed places)" in prompts[1] and "stands the original again" in prompts[1]
 
 
+def test_develop_goes_back_to_the_original_when_a_repeated_file_changed_a_function_the_task_does_not_name(repo, monkeypatch):
+    old = "def hello(name):\n    return f'Good morning, dear {name}.'\n\n\ndef double(x):\n    return x\n"
+    hello = "from meeting_notes.calc import hello\nassert hello('Mia') == 'Good morning, dear Mia.'\n"
+    make_commit(repo, "meeting_notes/calc.py", old, "old", author=("O", "o@x"), committer=("O", "o@x"))
+    old_test = agent.as_test({"id": "R-95"}, hello)
+    make_commit(repo, "tests/test_hello.py", old_test + "\n\ndef test_two():\n    assert True\n", "old test", author=("O", "o@x"), committer=("O", "o@x"))
+    monkeypatch.setitem(agent.TEST_OWNERS, "tests/test_hello.py", {"id": "R-95", "title": "Hello", "behaviour": "Greets.", "check": hello})
+    slip = GOOD.replace("def double", old[:old.index("def double")].replace("{name}.", "{name}") + "def double", 1)
+    places = ("FILE: meeting_notes/calc.py\n```python\n<<<<<<< SEARCH\ndef double(x):\n    return x\n=======\n"
+              "def double(x):\n    return 2 * x\n>>>>>>> REPLACE\n```\n")
+    prompts, stats = fake_model(monkeypatch, slip, places + f"FILE: tests/test_hello.py\n```python\n{old_test}```\n")  # test_two is gone
+    status, detail, files = agent.develop(TASK, "fake", stats)
+    assert status == "done" and stats["attempts"] == 2, (detail, stats["log"])
+    assert files["meeting_notes/calc.py"] == old.replace("return x\n", "return 2 * x\n")
+    assert f"File you may write: meeting_notes/calc.py\n```\n{old}" in prompts[1] and "stands the original again" in prompts[1]
+    assert "tests/test_hello.py" not in files and stats["updated_tests"] == []  # the original test decided
+
+
 def test_develop_does_not_treat_an_unchanged_old_test_as_an_edit(repo, monkeypatch):
     old_test = "from meeting_notes.calc import LIMIT\n\ndef test_limit():\n    assert LIMIT == 10\n"
     make_commit(repo, "meeting_notes/calc.py", "LIMIT = 10\n\n\ndef double(x):\n    return x\n", "old", author=("O", "o@x"), committer=("O", "o@x"))

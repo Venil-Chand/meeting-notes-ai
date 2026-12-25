@@ -710,6 +710,17 @@ def slips(path, old, new, limit=25):
     return note
 
 
+def strayed(task, old, new):
+    """Does the new version change a function or class that the task does not name? A small model repeats a file from
+    memory: it dropped the full stop of a sentence in the next function, four times out of four."""
+    try:
+        was, now = ({n.name: ast.dump(n) for n in ast.parse(text).body if hasattr(n, "name")} for text in (old, new))
+    except (SyntaxError, ValueError):
+        return False
+    named = set(re.findall(r"\w+", f"{behaviour(task)} {task.get('hint', '')} {task['check']}"))
+    return any(now.get(name) != code for name, code in was.items() if name not in named)
+
+
 def elsewhere(task, path, old, new):
     """A note if the change is in other functions than those the task names in this file, or ''."""
     try:
@@ -900,6 +911,10 @@ def develop(task, model, stats):
                 del files[p]  # a slip while repeating a test must not spoil the whole answer: its last version stays
         if own in files and "def test_" not in files[own]:
             files[own] = as_test(task, files[own])  # pytest runs only functions, so checks without one go into one
+        while not locked and (lost := lost_tests(task, files, before, outdated)):
+            files.pop(lost[0])  # the original stays and decides whether the rest of the answer is right
+            previous.pop(lost[0], None)
+            notes += "\n" + lost[1]
         if files or locked:  # a retry often sends only the corrected file; the others stay as the model last wrote them
             files = {**previous, **files}
         if own in files and syntax_error({own: files[own]}) and any(not p.startswith("tests/") for p in files):
@@ -1027,10 +1042,11 @@ def develop(task, model, stats):
         failure = summarize(problem)
         # Told which lines are missing, small models repeat the file and leave them out again: they get the original back.
         reset = {p for p, c in files.items() if re.match(r"The full test suite failed\. Your change broke|Your change breaks", problem)
-                 and before.get(p) and p not in partial and MODULE.match(p) and "no longer has" in slips(p, before[p], c)}
+                 and before.get(p) and p not in partial and MODULE.match(p)
+                 and ("no longer has" in slips(p, before[p], c) or strayed(task, before[p], c))}
         if reset:
             partial |= reset
-            failure += (f"\nYour {' and '.join(sorted(reset))} lacked lines of the original that other features need, so it was set aside: "
+            failure += (f"\nYour {' and '.join(sorted(reset))} lost or changed lines of the original that other features need, so it was set aside: "
                         "above stands the original again. Make the change of your task in it once more and send only the changed places.")
         if not problem.startswith("The acceptance check passes"):  # there the code is right and only its test is wrong
             failure += "".join(slips(p, before[p], c) for p, c in files.items()
