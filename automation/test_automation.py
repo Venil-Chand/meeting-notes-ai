@@ -604,6 +604,21 @@ def test_develop_says_where_a_written_file_is_not_valid_python(repo, monkeypatch
             "or just above these lines:\ndef double(x):\n    if x:\n\n    return 2 * x\n") in prompts[1]
 
 
+def test_develop_sets_changed_places_aside_that_break_the_file(repo, monkeypatch):
+    rest = "".join(f"VALUE_{i} = {i}\n" for i in range(100))
+    make_commit(repo, "meeting_notes/calc.py", rest + "\n\ndef double(x):\n    return x\n", "old", author=("O", "o@x"), committer=("O", "o@x"))
+    place = "FILE: meeting_notes/calc.py\n```python\n<<<<<<< SEARCH\ndef double(x):\n    return x\n=======\n{}\n>>>>>>> REPLACE\n```\n"
+    broken = place.format("def double(x):\n    return x\n\n\ndef double(x):\n=======\ndef double(x):\n    return 2 * x")
+    test = GOOD[GOOD.index("FILE: tests"):]
+    prompts, stats = fake_model(monkeypatch, broken + test, place.format("def double(x):\n    return 2 * x"))
+    status, detail, files = agent.develop(TASK, "fake", stats)
+    assert status == "done" and stats["attempts"] == 2, (detail, stats["log"])
+    assert files["meeting_notes/calc.py"] == rest + "\n\ndef double(x):\n    return 2 * x\n" and "tests/test_calc.py" in files
+    shown, failure = prompts[1].split("## Your previous attempt failed")
+    assert shown.count("def double(x):\n    return x\n") == 1 and "previous version of meeting_notes/calc.py" not in shown  # the original again
+    assert "is not valid Python" in failure and "were set aside, because they broke it" in failure
+
+
 def test_develop_names_the_earlier_feature_a_change_broke(repo, monkeypatch):
     make_commit(repo, "tests/test_old_double.py", "from meeting_notes.calc import double\n\ndef test_old():\n    assert double(1) == 2\n",
                 "old test", author=("O", "o@x"), committer=("O", "o@x"))
@@ -906,6 +921,10 @@ def test_a_forgotten_import_is_added_if_only_one_line_can_be_meant(repo, monkeyp
     whole = agent.with_missing_imports(code.format("clean, nowhere"))  # clean has two homes, nowhere has none
     assert "clean\n" not in whole.split("def ")[0] and "nowhere" not in whole.split("def ")[0]
     assert agent.with_missing_imports("def broken(:\n") == "def broken(:\n"
+    inside = "def a(text):\n    from meeting_notes.speakers import split_turns\n    return split_turns(text)\n"  # serves only a()
+    assert agent.with_missing_imports(inside) == inside
+    both = agent.with_missing_imports(inside + "\n\ndef b(text):\n    return split_turns(text)\n")
+    assert both.startswith("from meeting_notes.speakers import split_turns\n") and both.count("import split_turns") == 2
     assert agent.with_missing_imports("import os\n\nprint(meeting_notes.__version__, os.sep)\n").startswith("import os\nimport meeting_notes\n")
     prompts, stats = fake_model(monkeypatch, GOOD.replace("from meeting_notes.calc import double\n\n", ""))
     status, detail, files = agent.develop(TASK, "fake", stats)
@@ -1002,6 +1021,9 @@ def test_summarize_says_where_a_wrongly_imported_name_lives(repo):
     make_commit(repo, "meeting_notes/speakers.py", "def split_turns(t):\n    return []\n", "x")
     out = agent.summarize("x\nE   ImportError: cannot import name 'split_turns' from 'meeting_notes.chunking'")
     assert out.endswith("Hint: import split_turns from meeting_notes.speakers.")
+    make_commit(repo, "meeting_notes/decisions.py", "def keep(d):\n    def is_unclear(d):\n        return False\n    return is_unclear(d)\n", "y")
+    out = agent.summarize("x\nE   ImportError: cannot import name 'is_unclear' from 'meeting_notes.decisions' (C:\\x\\decisions.py)")
+    assert "is_unclear stands inside another function of meeting_notes/decisions.py" in out
 
 
 def test_run_keeps_the_error_that_comes_before_a_long_trace(repo):

@@ -549,15 +549,23 @@ def with_missing_imports(text):
         nodes = list(ast.walk(ast.parse(text)))
     except (SyntaxError, ValueError):
         return text
-    known = {*dir(builtins), "__file__"}
+    known, imports, served = {*dir(builtins), "__file__"}, (ast.Import, ast.ImportFrom), set()
+    names = lambda n: {(a.asname or a.name).split(".")[0] for a in n.names}  # noqa: E731
+    for f in nodes:  # an import inside a function serves only this function
+        if isinstance(f, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            own = [n for n in ast.walk(f) if isinstance(n, imports)]
+            served |= {*own, *(a for i in own for a in i.names),
+                       *(n for n in ast.walk(f) if isinstance(n, ast.Name) and any(n.id in names(i) for i in own))}
     for n in nodes:
-        if isinstance(n, (ast.Import, ast.ImportFrom)):
-            known |= {(a.asname or a.name).split(".")[0] for a in n.names}
+        if n in served:
+            continue
+        if isinstance(n, imports):
+            known |= names(n)
         elif not isinstance(n, ast.Name):  # functions, classes, parameters, except ... as
             known |= {getattr(n, "name", None), getattr(n, "arg", None)}
         elif not isinstance(n.ctx, ast.Load):
             known.add(n.id)
-    used = dict.fromkeys(n.id for n in nodes if isinstance(n, ast.Name) and n.id not in known)
+    used = dict.fromkeys(n.id for n in nodes if isinstance(n, ast.Name) and n.id not in known and n not in served)
     lines = [line for name in used if len(homes(name)) < 2 and (line := import_line(name))]
     return splice(text, "\n".join(lines)) if lines else text
 
@@ -670,9 +678,13 @@ def summarize(problem, limit=25):
                             else "Define it there, or import it at the top."))
     hints += [f"Hint: the exact text '{t}' must appear, with the same letter case and spacing."
               for t in dict.fromkeys(re.findall(r"^E\s+(?:AssertionError: )?assert \(?'([^'\n]{1,80})' in ", problem, flags=re.M))]
-    for name in dict.fromkeys(re.findall(r"cannot import name '(\w+)' from", problem)):  # say where it really lives
-        if homes(name):
+    for name, module in dict.fromkeys(re.findall(r"cannot import name '(\w+)' from '([\w.]+)'", problem)):
+        path = module.replace(".", "/") + ".py"
+        if homes(name):  # say where it really lives
             hints.append(f"Hint: import {name} from {homes(name)[0]}.")
+        elif re.search(rf"^[ \t]+def {name}\b", read(path) or "", re.M):
+            hints.append(f"Hint: {name} stands inside another function of {path}, so no other file can import it. Write it as "
+                         "a function of its own, without indentation, above the function that uses it.")
     for kind, field in dict.fromkeys(re.findall(r"'(\w+)' object has no attribute '(\w+)'", problem)):
         text = next((read(home.replace(".", "/") + ".py") for home in homes(kind)), "")
         body = re.search(rf"^class {kind}\b.*\n((?:[ \t].*\n|\n)*)", text, re.M)
@@ -1027,7 +1039,14 @@ def develop(task, model, stats):
             files[p], note = merge(p, bases[p], files[p])
             notes += note
         files |= {p: without_extra_brackets(c) for p, c in files.items() if p.endswith(".json")}
-        problem, newly_writable = None, []
+        problem, newly_writable, spoiled = None, [], ""
+        for p in sorted(places):  # a broken file was hardly ever repaired piece by piece: its last sound version comes back
+            if (error := syntax_error({p: files[p]})) and not syntax_error({p: bases[p]}):
+                spoiled = spoiled or error
+                notes += (f"\nYour changes of {p} were set aside, because they broke it: above stands the file without them. Make them "
+                          "once more and send only the changed places, every new or changed function whole.")
+                del files[p]
+                partial |= {p} if not p.startswith("tests/") else set()
         for p in [p for p in files if p.startswith("tests/") and p in previous]:
             if syntax_error({p: files[p]}) and not syntax_error({p: previous[p]}):
                 del files[p]  # a slip while repeating a test must not spoil the whole answer: its last version stays
@@ -1044,7 +1063,9 @@ def develop(task, model, stats):
             stats["own_test_failures"] = stats.get("own_test_failures", 0) + 1
             if stats["own_test_failures"] > 1 or attempt == tries:
                 files[own], untested = ready, ""  # it cannot get its test right, but its code may be: the check itself becomes the test
-        if not files:
+        if spoiled:
+            problem, test_only = spoiled, locked
+        elif not files:
             problem = "No usable FILE blocks were found. Use the exact reply format."
         elif untested:
             problem, test_only, code = untested, locked, {p: c for p, c in files.items() if p != own}
@@ -1186,7 +1207,7 @@ def develop(task, model, stats):
         if copied:  # small models often repeat a long file and forget the change: ask for the changed functions only
             partial |= {p for p in copied if MODULE.match(p)}
             failure += f"\nYou returned {', '.join(copied)} without any change, so the behaviour is still missing."
-        if files and all(previous.get(p) == c for p, c in files.items()):
+        if files and not spoiled and all(previous.get(p) == c for p, c in files.items()):
             failure += "\nYour last answer repeated the previous code exactly, so it failed the same way. Take a different approach."
         if newly_writable:  # keep the instruction about old tests, which summarize() would drop
             failure += "\n" + problem[problem.index("These existing tests now fail"):].split("\n(Ignored")[0]
