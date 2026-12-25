@@ -9,7 +9,7 @@ title = "Set the version to 1.0.0"
 complexity = "S"
 objective = "The release needs one version number, shown in the app and used by the tag."
 behaviour = "__version__ = '1.0.0' in meeting_notes/__init__.py; the sidebar shows it; the older sidebar test is updated to expect it."
-hint = "If app.py does not show the version in the sidebar yet, add st.sidebar.caption(f'Version {meeting_notes.__version__}. Transcripts stay on this computer.')."
+hint = "If app.py does not show the version in the sidebar yet, add st.sidebar.caption(f'Version {meeting_notes.__version__}. Transcripts stay on this computer.'). app.py then needs the line import meeting_notes at the top."
 files = ["meeting_notes/__init__.py", "app.py", "tests/test_app_sidebar.py", "tests/test_version.py"]
 test = "tests/test_version.py"
 check = '''

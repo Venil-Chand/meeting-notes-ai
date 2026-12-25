@@ -508,7 +508,7 @@ def project_listing():
 
 
 IMPORTS = {"st": "import streamlit as st", "pytest": "import pytest", "AppTest": "from streamlit.testing.v1 import AppTest",
-           "Path": "from pathlib import Path", "BaseModel": "from pydantic import BaseModel"}
+           "Path": "from pathlib import Path", "BaseModel": "from pydantic import BaseModel", "meeting_notes": "import meeting_notes"}
 
 
 def homes(name):

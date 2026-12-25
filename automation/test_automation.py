@@ -901,6 +901,7 @@ def test_a_forgotten_import_is_added_if_only_one_line_can_be_meant(repo, monkeyp
     whole = agent.with_missing_imports(code.format("clean, nowhere"))  # clean has two homes, nowhere has none
     assert "clean\n" not in whole.split("def ")[0] and "nowhere" not in whole.split("def ")[0]
     assert agent.with_missing_imports("def broken(:\n") == "def broken(:\n"
+    assert agent.with_missing_imports("import os\n\nprint(meeting_notes.__version__, os.sep)\n").startswith("import os\nimport meeting_notes\n")
     prompts, stats = fake_model(monkeypatch, GOOD.replace("from meeting_notes.calc import double\n\n", ""))
     status, detail, files = agent.develop(TASK, "fake", stats)
     assert status == "done" and stats["attempts"] == 1, (detail, stats["log"])
