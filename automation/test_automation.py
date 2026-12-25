@@ -473,6 +473,18 @@ def test_develop_asks_for_lost_lines_only_while_the_code_is_wrong(repo, monkeypa
     assert "Keep the implementation" in prompts[2] and "no longer has" not in prompts[2]
 
 
+def test_develop_puts_back_a_function_that_another_file_imports(repo, monkeypatch):
+    old = "LIMIT = 10\n\n\ndef limit(x):\n    return min(x, LIMIT)\n\n\ndef unused():\n    return 0\n"
+    make_commit(repo, "meeting_notes/calc.py", old, "old", author=("O", "o@x"), committer=("O", "o@x"))
+    make_commit(repo, "app.py", "from meeting_notes.calc import (\n    limit,\n    LIMIT,\n)\nlimit(LIMIT)\n", "page", author=("O", "o@x"), committer=("O", "o@x"))
+    places = GOOD.replace("def double(x):\n    return 2 * x\n", f"<<<<<<< SEARCH\n{old}=======\ndef double(x):\n    return 2 * x\n>>>>>>> REPLACE\n", 1)
+    _, stats = fake_model(monkeypatch, places)
+    status, detail, files = agent.develop(TASK, "fake", stats)
+    assert status == "done" and stats["attempts"] == 1, (detail, stats["log"])
+    code = files["meeting_notes/calc.py"]
+    assert "LIMIT = 10" in code and "def limit(x):\n    return min(x, LIMIT)\n" in code and "def double" in code and "unused" not in code
+
+
 def test_develop_goes_back_to_the_original_when_a_repeated_file_lost_what_another_feature_needs(repo, monkeypatch):
     old = "def limit(x):\n    if x > 10:\n        return 10\n    return x\n\n\ndef double(x):\n    return x\n"
     limits = "from meeting_notes.calc import limit\nassert limit(11) == 10\n"
@@ -515,7 +527,8 @@ def test_develop_does_not_treat_an_unchanged_old_test_as_an_edit(repo, monkeypat
     make_commit(repo, "tests/test_limit.py", old_test, "old test", author=("O", "o@x"), committer=("O", "o@x"))
     monkeypatch.setitem(agent.TEST_OWNERS, "tests/test_limit.py", {"id": "R-95", "title": "Limit", "check": "assert False, 'failed long ago'\n"})
     same = f"FILE: tests/test_limit.py\n```python\n{old_test}```\n"
-    prompts, stats = fake_model(monkeypatch, GOOD, GOOD.replace("return 2 * x", "return 3 * x") + same, LIMIT + same)
+    wrong = LIMIT.replace("LIMIT = 10", "LIMIT = 11")
+    prompts, stats = fake_model(monkeypatch, wrong, wrong.replace("return 2 * x", "return 3 * x") + same, LIMIT + same)
     status, detail, files = agent.develop(TASK, "fake", stats)
     assert status == "done" and stats["attempts"] == 3 and stats["updated_tests"] == [], (detail, stats["log"])
     assert "you may now write them" in prompts[1] and "without any change" not in prompts[2]

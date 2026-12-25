@@ -202,6 +202,12 @@ def start(n):
     return min([n.lineno, *(d.lineno for d in getattr(n, "decorator_list", []))])
 
 
+def defined(n):
+    """The name that a statement defines, or None."""
+    target = n.targets[0] if isinstance(n, ast.Assign) else n.target if isinstance(n, ast.AnnAssign) else n
+    return getattr(target, "id", None) or getattr(target, "name", None)
+
+
 def splice(old, new):
     """old with the functions, classes, constants and imports of new put in; everything else in old stays."""
     try:
@@ -209,23 +215,19 @@ def splice(old, new):
     except SyntaxError:
         return new  # the acceptance check reports it
 
-    def name(n):
-        target = n.targets[0] if isinstance(n, ast.Assign) else n.target if isinstance(n, ast.AnnAssign) else n
-        return getattr(target, "id", None) or getattr(target, "name", None)
-
     lines, source = old.splitlines(), new.splitlines()
-    place = {name(n): n for n in before if name(n)}
+    place = {defined(n): n for n in before if defined(n)}
     top = next((n.end_lineno for n in before if isinstance(n, (ast.Import, ast.ImportFrom))),
                before[0].end_lineno if ast.get_docstring(ast.parse(old)) else 0)
     main = next((n.lineno for n in before if isinstance(n, ast.If) and "__name__" in ast.unparse(n.test)), None)
     edits, imports, added = [], [], []
-    for n in {name(n) or i: n for i, n in enumerate(after)}.values():  # of two versions the last one counts
+    for n in {defined(n) or i: n for i, n in enumerate(after)}.values():  # of two versions the last one counts
         text = source[start(n) - 1:n.end_lineno]
         if isinstance(n, (ast.Import, ast.ImportFrom)):
             imports += [] if text[0] in lines else text
-        elif name(n) in place:
-            edits.append((start(place[name(n)]), place[name(n)].end_lineno, text))
-        elif name(n):
+        elif defined(n) in place:
+            edits.append((start(place[defined(n)]), place[defined(n)].end_lineno, text))
+        elif defined(n):
             added += [*text, "", ""] if main else ["", "", *text]
     end = main or len(lines) + 1
     for first, last, text in sorted([*edits, (top + 1, top, imports), (end, end - 1, added)], reverse=True):
@@ -522,6 +524,22 @@ def import_line(name):
     if found := homes(name):
         return f"from {found[0]} import {name}"
     return f"import {name}" if name in sys.stdlib_module_names else f"from typing import {name}" if name in typing.__all__ else ""
+
+
+def with_needed_names(path, old, text):
+    """A function or constant that the answer left out comes back while another file imports it: no task deletes one, but
+    a small model puts a new function in place of an old one, and did so again after it was told."""
+    try:
+        was, now = ({defined(n): n for n in ast.parse(code).body if defined(n)} for code in (old or "", text))
+    except (SyntaxError, ValueError):
+        return text
+    if lost := was.keys() - now.keys():
+        code = "\n".join(p.read_text(encoding="utf-8") for d in ("", "meeting_notes", "evaluation", "tests") for p in (ROOT / d).glob("*.py"))
+        module = re.escape(path[:-3].replace("/", "."))
+        wanted = set(re.findall(r"\w+", " ".join(re.findall(rf"^\s*from {module} import (\([^)]*\)|.*)", code, re.M))))
+        for n in [was[key] for key in was if key in lost & wanted]:
+            text = splice(text, "\n".join(old.splitlines()[start(n) - 1:n.end_lineno]))
+    return text
 
 
 def with_missing_imports(text):
@@ -1009,7 +1027,8 @@ def develop(task, model, stats):
             previous.pop(lost[0], None)  # the next prompt shows the original again
         else:
             write_all(files)
-            if fixed := {p: c for p in files if p.endswith(".py") and (c := without_needless_imports(p, with_missing_imports(files[p]))) != files[p]}:
+            if fixed := {p: c for p in files if p.endswith(".py") and (
+                    c := without_needless_imports(p, with_missing_imports(with_needed_names(p, before.get(p), files[p])))) != files[p]}:
                 files |= fixed
                 write_all(fixed)
             rc, out = acceptance(task)
