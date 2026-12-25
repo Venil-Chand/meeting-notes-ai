@@ -118,7 +118,7 @@ Evaluation cases and scoring will live in `evaluation/`, and user guides in `doc
 | Operating system | Windows 10 or 11, macOS, or Linux |
 | Python | 3.12 |
 | Ollama | 0.30.9 or later (required by Gemma 4) |
-| Memory | 16 GB RAM recommended for `gemma4:e4b`; 8 GB is enough for the smaller `gemma4:e2b` |
+| Memory | 16 GB RAM recommended for `gemma4:e4b`; the smaller `gemma4:e2b` needs about 7 GB of free RAM |
 | Disk | About 8 GB free: 6.6 GB for `gemma4:e4b` plus the Python environment |
 | Processor | Runs on a CPU; a supported GPU makes generation faster |
 
