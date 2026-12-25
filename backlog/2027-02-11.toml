@@ -378,8 +378,8 @@ id = "T0211-07"
 title = "Explain what each section means"
 complexity = "S"
 objective = "'Decisions' means only confirmed choices here, and 'Open questions' means unresolved at the end. Saying so prevents misreading."
-behaviour = "SECTION_HELP in meeting_notes/render.py maps each of the four section names to one sentence: Decisions mentions 'confirmed', Open questions 'unresolved', Action items 'Unassigned' and 'Not specified'."
-hint = "A dict literal with the four keys Summary, Decisions, Action items, Open questions. The words are compared with their letter case, so use them in lower case inside the sentence, for example 'Only choices that were confirmed in the meeting.' and 'Questions that were still unresolved at the end.' The sentence for Action items contains 'Unassigned' and 'Not specified' with capital first letters, for example as what is shown when no owner or deadline was said."
+behaviour = "SECTION_HELP in meeting_notes/render.py maps each of the four section names to one sentence: Decisions mentions 'confirmed', Open questions 'unresolved', Action items 'Unassigned' and 'Not specified', and it explains these two words."
+hint = "A dict literal with the four keys Summary, Decisions, Action items, Open questions. The words are compared with their letter case, so use them in lower case inside the sentence, for example 'Only choices that were confirmed in the meeting.' and 'Questions that were still unresolved at the end.' The sentence for Action items explains what 'Unassigned' and 'Not specified' mean, for example 'Tasks that someone took on; Unassigned or Not specified means that no owner or no deadline was said.'"
 files = ["meeting_notes/render.py", "tests/test_render_section_help.py"]
 test = "tests/test_render_section_help.py"
 check = '''
@@ -387,6 +387,7 @@ from meeting_notes.render import SECTION_HELP
 assert set(SECTION_HELP) == {"Summary", "Decisions", "Action items", "Open questions"}
 assert "confirmed" in SECTION_HELP["Decisions"] and "unresolved" in SECTION_HELP["Open questions"]
 assert "Unassigned" in SECTION_HELP["Action items"] and "Not specified" in SECTION_HELP["Action items"]
+assert "owner" in SECTION_HELP["Action items"] and "deadline" in SECTION_HELP["Action items"], "explain that Unassigned means no owner and Not specified means no deadline"
 '''
 
 [[tasks]]
@@ -777,13 +778,15 @@ complexity = "M"
 reserve = true
 objective = "After waiting, people want to know which model answered and how long it took, so they can choose a faster one next time."
 behaviour = "After a successful generation app.py stores 'Generated with <model> in <duration>.' in st.session_state['generation_info'] and shows it as a caption above the notes, also after later reruns."
-hint = "import time and format_duration from meeting_notes.render; add format_duration(seconds) there only if it is missing: '4.3 s' under a minute, 'M min S s' otherwise. Before the generate_notes call: started = time.monotonic(); after it succeeds: st.session_state['generation_info'] = f\"Generated with {model} in {format_duration(time.monotonic() - started)}.\" using the model variable passed to generate_notes. Where the notes are shown: if st.session_state.get('generation_info'): st.caption(st.session_state['generation_info']). Keep everything else."
+hint = "import time and format_duration from meeting_notes.render; add format_duration(seconds) there only if it is missing: '4.3 s' under a minute, 'M min S s' otherwise. Directly above the statement that calls generate_notes( a new line: started = time.monotonic(). Below that statement it would come too late and the time would always be 0.0 s. After the call succeeds: st.session_state['generation_info'] = f\"Generated with {model} in {format_duration(time.monotonic() - started)}.\" using the model variable passed to generate_notes. Where the notes are shown: if st.session_state.get('generation_info'): st.caption(st.session_state['generation_info']). Keep everything else."
 files = ["app.py", "meeting_notes/render.py", "tests/test_app_generation_info.py"]
 test = "tests/test_app_generation_info.py"
 needs = ["T0211-10"]
 check = '''
 import os
 from streamlit.testing.v1 import AppTest
+src = open("app.py", encoding="utf-8").read()
+assert "generate_notes(" in src.partition("started = time.monotonic()")[2], "app.py needs the line started = time.monotonic() above the statement that calls generate_notes(; below that statement the time would always be 0.0 s"
 os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
 at = AppTest.from_file(os.path.abspath("app.py"))
 at.session_state["transcript"] = "Priya: I'll check the pricing page by Friday."

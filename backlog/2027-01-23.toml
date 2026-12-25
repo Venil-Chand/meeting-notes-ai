@@ -110,8 +110,8 @@ id = "T0123-05"
 title = "Tell people how to install a missing model"
 complexity = "S"
 objective = "Choosing a model that is not pulled gives a bare 404. Turning it into 'ollama pull <model>' gives the exact fix."
-behaviour = "ModelNotFound(OllamaError) in meeting_notes/ollama_client.py; chat_json raises it with a message containing 'ollama pull <model>' when the response status is 404, and OllamaUnavailable on connection errors."
-hint = "In chat_json: try: r = self.session.post(url, json=body, timeout=self.timeout) except requests.ConnectionError as e: raise OllamaUnavailable(f'Ollama is not running at {self.base_url}') from e. Then, before raise_for_status(): if r.status_code == 404: raise ModelNotFound(f'Model {model} is not installed. Run: ollama pull {model}')."
+behaviour = "ModelNotFound(OllamaError) in meeting_notes/ollama_client.py; chat_json raises it with a message containing 'ollama pull <model>' when the response status is 404, and OllamaUnavailable on connection errors. When no model is installed the app calls it with model None and Ollama answers with status 400: this raises ModelNotFound with 'ollama pull gemma4:e4b' in the message."
+hint = "In chat_json: try: r = self.session.post(url, json=body, timeout=self.timeout) except requests.ConnectionError as e: raise OllamaUnavailable(f'Ollama is not running at {self.base_url}') from e. Then, after the except part and before raise_for_status(), two checks in this order: if not model: raise ModelNotFound('No model is installed. Run: ollama pull gemma4:e4b') and if r.status_code == 404: raise ModelNotFound(f'Model {model} is not installed. Run: ollama pull {model}')."
 files = ["meeting_notes/ollama_client.py", "tests/test_ollama_model_missing.py"]
 test = "tests/test_ollama_model_missing.py"
 needs = ["T0123-03", "T0123-04"]
@@ -133,12 +133,28 @@ else:
     raise AssertionError("expected ModelNotFound")
 class Down:
     def post(self, url, **kw): raise requests.ConnectionError("refused")
+for model in ("tiny", None):
+    try:
+        OllamaClient(session=Down()).chat_json(model, "s", "u")
+    except OllamaUnavailable:
+        pass
+    else:
+        raise AssertionError("expected OllamaUnavailable")
+class Refused(Resp):
+    status_code = 400
+    text = '{"error":"model is required"}'
+    def json(self): return {"error": "model is required"}
+    def raise_for_status(self): raise requests.HTTPError("400 Client Error: Bad Request", response=self)
+class NoModel:
+    def post(self, url, **kw): return Refused()
 try:
-    OllamaClient(session=Down()).chat_json("tiny", "s", "u")
-except OllamaUnavailable:
-    pass
+    OllamaClient(session=NoModel()).chat_json(None, "s", "u")
+except ModelNotFound as e:
+    assert "ollama pull gemma4:e4b" in str(e) and "None" not in str(e), str(e)
+except requests.HTTPError as e:
+    raise AssertionError(f"without a model raise ModelNotFound with the command, not: {e}")
 else:
-    raise AssertionError("expected OllamaUnavailable")
+    raise AssertionError("expected ModelNotFound when the model is None")
 '''
 
 [[tasks]]

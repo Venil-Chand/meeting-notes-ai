@@ -136,8 +136,8 @@ id = "T0121-07"
 title = "Upload a UTF-8 text file"
 complexity = "M"
 objective = "Many meeting tools export transcripts as text files. Uploading avoids copy-paste mistakes, and the same validation applies."
-behaviour = "read_upload(file) in meeting_notes/ui_input.py returns validate_transcript(decode_upload(file.getvalue())); the 'Upload a file' option shows st.file_uploader('Upload a UTF-8 .txt file', type=['txt']) and stores an uploaded file's text as the transcript and shows the 'Transcript ready:' success message."
-hint = "Only ui_input.py and the new test change:\n1. Import decode_upload, validate_transcript and describe_transcript from meeting_notes.inputs and add the function read_upload(file).\n2. In render_input add a part after the Paste part: elif source == 'Upload a file': uploaded = st.file_uploader('Upload a UTF-8 .txt file', type=['txt']); if uploaded is not None: inside try: text = read_upload(uploaded), store text in st.session_state['transcript'] and show st.success(describe_transcript(text)); except ValueError as e: st.error(str(e)).\n3. Write nothing for 'Try a sample': its picker already stands in app.py.\nIn a test choose 'Upload a file' in the radio, then at.file_uploader[0].set_value(('meeting.txt', b'Alex: Hi', 'text/plain')).run() uploads a file; read at.session_state['transcript'] afterwards."
+behaviour = "read_upload(file) in meeting_notes/ui_input.py returns validate_transcript(decode_upload(file.getvalue())); the 'Upload a file' option shows st.file_uploader('Upload a UTF-8 text file', type=['txt', 'vtt', 'srt']), because meeting tools such as Zoom and Teams save subtitle files (.vtt, .srt), and stores an uploaded file's text as the transcript and shows the 'Transcript ready:' success message."
+hint = "Only ui_input.py and the new test change:\n1. Import decode_upload, validate_transcript and describe_transcript from meeting_notes.inputs and add the function read_upload(file).\n2. In render_input add a part after the Paste part: elif source == 'Upload a file': uploaded = st.file_uploader('Upload a UTF-8 text file', type=['txt', 'vtt', 'srt']); if uploaded is not None: inside try: text = read_upload(uploaded), store text in st.session_state['transcript'] and show st.success(describe_transcript(text)); except ValueError as e: st.error(str(e)).\n3. Write nothing for 'Try a sample': its picker already stands in app.py.\nIn a test choose 'Upload a file' in the radio, then at.file_uploader[0].set_value(('meeting.txt', b'Alex: Hi', 'text/plain')).run() uploads a file; read at.session_state['transcript'] afterwards."
 files = ["meeting_notes/ui_input.py", "tests/test_app_upload.py"]
 test = "tests/test_app_upload.py"
 context = ["meeting_notes/inputs.py"]
@@ -160,11 +160,11 @@ at = AppTest.from_file(os.path.abspath("app.py")).run(timeout=60)
 [r for r in at.radio if r.label == "Transcript source"][0].set_value("Upload a file").run()
 assert not (errors := [e.message for e in at.exception]), errors
 up = at.get("file_uploader")
-assert len(up) == 1 and up[0].proto.label == "Upload a UTF-8 .txt file"
+assert len(up) == 1 and up[0].proto.label == "Upload a UTF-8 text file"
 up[0].set_value(("meeting.txt", "Alex: Hi\r\nPriya: Hello".encode(), "text/plain")).run(timeout=60)
 assert at.session_state["transcript"] == "Alex: Hi\nPriya: Hello", "the uploaded text becomes the transcript"
 assert any(s.value.startswith("Transcript ready: ") for s in at.success), "show st.success(describe_transcript(text)) after an upload"
-assert list(up[0].proto.type) == [".txt"], "offer only .txt files"
+assert list(up[0].proto.type) == [".txt", ".vtt", ".srt"], "offer .txt files and the subtitle files .vtt and .srt, in this order"
 at.file_uploader[0].set_value(("broken.txt", b"\xff\xfe", "text/plain")).run(timeout=60)
 assert at.error and "UTF-8" in at.error[0].value, "a file that is not UTF-8 must show the message"
 '''

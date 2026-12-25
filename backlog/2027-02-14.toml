@@ -54,7 +54,7 @@ title = "Add a documentation index"
 complexity = "S"
 objective = "With several guides, one page linking them all in a sensible order is the natural starting point."
 behaviour = "docs/index.md has the title '# Documentation' and one list line, with a link and a true description, for every other .md file in docs/."
-hint = "The first line is '# Documentation'. Then one line for every .md file in docs/ that stands in the list of project files above, and for no other file: '- [Title](file.md): One sentence that says what the reader finds there.'\nFacts for the sentences: install-windows.md has every step from the download to the start on Windows. setup-macos-linux.md has the same for macOS and Linux. user-guide.md explains how to bring in a transcript and how to generate, edit and download notes. choosing-a-model.md compares the size and memory of models. troubleshooting.md lists the messages of the app and what to do. limitations.md says what the app cannot do well. evaluation.md explains how to score a model on invented meetings. release-notes.md lists what the first release can do. development.md is for maintainers and explains how the project is built, tested and released. Any other file in the list gets a sentence that fits its name."
+hint = "The first line is '# Documentation'. Then one line for every .md file in docs/ that stands in the list of project files above, and for no other file: '- [Title](file.md): One sentence that says what the reader finds there.'\nFacts for the sentences: install-windows.md has every step from the download to the start on Windows. setup-macos-linux.md has the same for macOS and Linux. user-guide.md explains how to bring in a transcript and how to generate, edit and download notes. choosing-a-model.md compares the size and memory of models. troubleshooting.md lists the messages of the app and what to do. limitations.md says what the app cannot do well. evaluation.md explains how to score a model on invented meetings. release-notes.md lists what the first release can do. development.md is for maintainers and explains how the project is built, tested and released. privacy.md explains that transcripts stay on this computer. faq.md answers frequent questions. reporting-problems.md says how to report a problem without sharing a transcript.\nBefore you answer, go through the list of project files: every file in docs/ gets its line, also privacy.md and faq.md, and a file that is not in the list gets none."
 needs = ["T0210-08", "T0210-09", "T0213-01", "T0213-02", "T0213-03", "T0213-04", "T0213-06", "T0214-02"]
 files = ["docs/index.md", "tests/test_docs_index.py"]
 test = "tests/test_docs_index.py"
@@ -76,8 +76,8 @@ id = "T0214-04"
 title = "Add a release check command"
 complexity = "M"
 objective = "Before tagging, one command should confirm the basics: version format, pinned requirements, guides present, every sample has an example."
-behaviour = "meeting_notes/release_check.py, runnable as 'python -m meeting_notes.release_check', prints each check and 'Release check passed' (exit 0) or the failures (exit 1); it reads requirements.txt in the current folder, checks that each line pins with '==' and names each line that does not, and checks that the folder docs exists."
-hint = "Use Path('requirements.txt') and Path('docs'), relative to the current folder. Skip empty lines and comments. Collect the failures in a list, print each one; sys.exit(1 if failures else 0). Keep imports light. End the file with: if __name__ == '__main__': main()."
+behaviour = "meeting_notes/release_check.py, runnable as 'python -m meeting_notes.release_check', prints each check and 'Release check passed' (exit 0) or the failures (exit 1); it reads requirements.txt in the current folder, checks that each line pins with '==' and names each line that does not, and checks that the folder docs exists. A missing requirements.txt is a failure, too."
+hint = "Use Path('requirements.txt') and Path('docs'), relative to the current folder; each of the two that does not exist is a failure with its name in the text. Skip empty lines and comments. Collect the failures in a list, print each one; sys.exit(1 if failures else 0). Keep imports light. End the file with: if __name__ == '__main__': main(). The test first writes requirements.txt with the line pydantic into tmp_path and creates the folder docs there, then calls monkeypatch.chdir(tmp_path) and expects main() to end with SystemExit and code 1."
 files = ["meeting_notes/release_check.py", "tests/test_release_check.py"]
 test = "tests/test_release_check.py"
 needs = ["T0214-01"]
@@ -94,6 +94,9 @@ with tempfile.TemporaryDirectory() as d:
     os.mkdir(os.path.join(d, "docs"))
     p = subprocess.run([sys.executable, "-m", "meeting_notes.release_check"], capture_output=True, text=True, timeout=120, cwd=d, env={**os.environ, "PYTHONPATH": os.getcwd()})
     assert p.returncode == 1 and "pydantic" in p.stdout + p.stderr and "passed" not in p.stdout and "a comment" not in p.stdout, "a line without == must fail the release check and be named, comments must not: " + p.stdout + p.stderr
+with tempfile.TemporaryDirectory() as d:
+    p = subprocess.run([sys.executable, "-m", "meeting_notes.release_check"], capture_output=True, text=True, timeout=120, cwd=d, env={**os.environ, "PYTHONPATH": os.getcwd()})
+    assert p.returncode == 1 and "requirements.txt" in p.stdout and "docs" in p.stdout, "in an empty folder both missing parts must be printed as failures: " + p.stdout + p.stderr
 '''
 
 [[tasks]]
@@ -138,7 +141,7 @@ title = "Show an About box with version and privacy facts"
 complexity = "S"
 objective = "At release people should see the version, the model in use and the privacy promise in one place."
 behaviour = "render_sidebar shows an st.expander('About') with the version, the selected model and the words 'stay on this computer'. Without a model it says 'Model: none selected'."
-hint = "with st.sidebar.expander('About'): st.markdown(f'- Version {meeting_notes.__version__}\\n- Model: {model or \"none selected\"}\\n- Transcripts stay on this computer.'). Use the name this file already has for the chosen model."
+hint = "Directly above the return line of render_sidebar: with st.sidebar.expander('About'): st.markdown(f'- Version {meeting_notes.__version__}\\n- Model: {chosen or \"none selected\"}\\n- Transcripts stay on this computer.'). Write instead of chosen the name that stands behind 'model': in the returned dict; it holds the model picked in the select box, not the recommended one. import meeting_notes stands at the top."
 files = ["meeting_notes/ui_sidebar.py", "tests/test_sidebar_about.py"]
 test = "tests/test_sidebar_about.py"
 needs = ["T0214-01", "T0123-09"]
@@ -160,6 +163,18 @@ def page():
 at = AppTest.from_function(page).run(timeout=60)
 text = " ".join(m.value for e in at.sidebar.expander if e.label == "About" for m in list(e.markdown) + list(e.caption))
 assert "none selected" in text and "None" not in text, text
+def page():
+    from meeting_notes.ui_sidebar import render_sidebar
+    class Two:
+        def list_models(self):
+            return ["gemma4:e4b", "qwen3.5:9b"]
+    render_sidebar(Two())
+at = AppTest.from_function(page).run(timeout=60)
+box = [b for b in at.sidebar.selectbox if "gemma4:e4b" in b.options][0]
+other = [m for m in box.options if m != box.value][0]
+box.set_value(other).run(timeout=60)
+text = " ".join(m.value for e in at.sidebar.expander if e.label == "About" for m in list(e.markdown) + list(e.caption))
+assert other in text, f"after {other} is picked in the select box, the About box must name it: {text}"
 '''
 
 [[tasks]]

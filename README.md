@@ -42,7 +42,7 @@ Meeting Notes AI keeps the model local and ties every result to the words it res
 <!-- release:features -->
 | Feature | Description | Status |
 |---|---|---|
-| Transcript input | Paste text, upload a UTF-8 `.txt` file (Windows line endings and byte-order marks handled) or try a fictional sample | Planned (1.0) |
+| Transcript input | Paste text, upload a UTF-8 text or subtitle file (`.txt`, `.vtt`, `.srt`; Windows line endings and byte-order marks handled) or try a fictional sample | Planned (1.0) |
 | Structured extraction | Summary, confirmed decisions, action items and open questions, validated with Pydantic | Planned (1.0) |
 | Local models | Any model installed in Ollama; Gemma 4 is selected by default when installed | Planned (1.0) |
 | Evidence checks | Quotes verified against the transcript; warnings for summary numbers or names the meeting never mentioned and for statements more certain than the meeting | Planned (1.0) |

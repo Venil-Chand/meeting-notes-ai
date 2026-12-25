@@ -11,7 +11,7 @@ repository = "Venil-Chand/meeting-notes-ai"
 
 [[feature]]
 name = "Transcript input"
-text = "Paste text, upload a UTF-8 `.txt` file (Windows line endings and byte-order marks handled) or try a fictional sample"
+text = "Paste text, upload a UTF-8 text or subtitle file (`.txt`, `.vtt`, `.srt`; Windows line endings and byte-order marks handled) or try a fictional sample"
 core = ["T0120-01", "T0121-01", "T0121-02", "T0121-06", "T0121-07", "T0121-08"]
 extra = ["T0120-02", "T0120-03", "T0121-03", "T0121-04", "T0121-05"]
 
