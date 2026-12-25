@@ -278,6 +278,10 @@ def test_merge_never_loses_or_halves_a_function():
     for path, put in (("app.py", f"    return y\n\n\n{new}"), ("m.py", "    return y + 1"), ("m.py", "    return y\n\n\ndef c(:")):
         text, note = agent.merge(path, old, edit("    return y", put))
         assert text == old and "not in" in note
+    # The model replaces an empty function that only it knows. One that stands in the file is never replaced by guess.
+    assert agent.merge("m.py", old, edit("def c():\n    return None", new)) == (f"{old}\n\n{new}\n", "")
+    text, note = agent.merge("m.py", old, edit("def b(z):\n    pass", "def b(z):\n    return z"))
+    assert text == old and "not in" in note
     # The function above comes again with another first line: its old body must not go without its old first line.
     again = "def a(x):\n    y = x\n    return y"
     assert agent.merge("m.py", old, edit("def b(y):", f"{again}\n\n\ndef b(y):")) == (old.replace("x: int", "x"), "")

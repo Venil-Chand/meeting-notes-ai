@@ -371,15 +371,20 @@ def place_with_slip(lines, find, text):
     return (run[0], run[-1], changed) if best >= 0.85 and best - second >= 0.05 and None not in changed else None
 
 
-def whole_functions(find, text):
-    """The complete functions that a change adds before or after its SEARCH lines, or ''."""
+def whole_functions(lines, find, text):
+    """The complete functions that a change adds next to its SEARCH lines, or ''. Also those that it puts in place of
+    lines only the model knows, such as an empty version of its own function, if the file does not have them yet."""
     size, code = len(find), [i for i, line in enumerate(text) if line.strip()]
-    for copied, rest in ((code[:size], text[code[size]:]), (code[-size:], text[:code[-size]])) if size < len(code) else ():
+    known = set(re.findall(r"^(?:def|class) (\w+)", "\n".join(lines), re.M))
+    parts = [(code[:size], text[code[size]:]), (code[-size:], text[:code[-size]])] if size < len(code) else []
+    for copied, rest in [*parts, ([], text)]:
         try:
-            kinds = {type(n) for n in ast.parse("\n".join(rest)).body}
+            nodes = ast.parse("\n".join(rest)).body
         except SyntaxError:
             continue
-        if [text[i].strip() for i in copied] == [line.strip() for line in find] and kinds <= {ast.FunctionDef, ast.ClassDef}:
+        names = {n.name for n in nodes if isinstance(n, (ast.FunctionDef, ast.ClassDef))}
+        fits = [text[i].strip() for i in copied] == [line.strip() for line in find] if copied else not names & known
+        if fits and nodes and len(names) == len(nodes):
             return "\n".join(rest).rstrip()
     return ""
 
@@ -411,7 +416,7 @@ def merge(path, old, new):
             if place(lines, [line for line in text if line], []):  # the change is already there
                 continue
             if not (found := place(lines, find, text, near=True) or place_with_slip(lines, find, text)):
-                whole = whole_functions(find, text) if find and path != "app.py" else ""
+                whole = whole_functions(lines, find, text) if find and path != "app.py" else ""
                 (loose if whole else missed).append(whole or "\n".join(find) + nearest(lines, find))
                 continue
         first, last, text = found
