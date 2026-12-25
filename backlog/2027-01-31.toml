@@ -152,42 +152,6 @@ assert n.decisions == [] and [(a.owner, a.deadline) for a in n.action_items] == 
 '''
 
 [[tasks]]
-id = "T0131-R1"
-reserve = true
-title = "Mark questions deferred to the next meeting"
-complexity = "S"
-objective = "'Let's pick this up next week' tells people the question is parked, not forgotten."
-behaviour = "question_label(question, transcript) in meeting_notes/questions.py returns '(deferred)' when a later turn mentions next week, next meeting, pick this up later or park it; else ''."
-hint = "Find the turn index with the question, then look at the lower-cased text of later turns for the phrases."
-files = ["meeting_notes/questions.py", "tests/test_questions_deferred.py"]
-test = "tests/test_questions_deferred.py"
-needs = ["T0121-03"]
-check = '''
-from meeting_notes.questions import question_label
-t = "Sam: Who owns the budget review?\nAlex: Let's pick this up next week."
-assert question_label("Who owns the budget review?", t) == "(deferred)"
-assert question_label("Who owns the budget review?", "Sam: Who owns the budget review?") == ""
-'''
-
-[[tasks]]
-id = "T0131-R2"
-reserve = true
-title = "Merge near-identical open questions"
-complexity = "S"
-objective = "'Who owns QA?' and ' who owns  qa? ' are one question."
-behaviour = "dedupe_questions(questions) in meeting_notes/questions.py keeps the first of questions whose lower-cased, space-collapsed text matches."
-hint = "seen = set(); key = ' '.join(q.text.lower().split()).rstrip('?')."
-files = ["meeting_notes/questions.py", "tests/test_questions_dedupe.py"]
-test = "tests/test_questions_dedupe.py"
-needs = ["T0122-05"]
-check = '''
-from meeting_notes.questions import dedupe_questions
-from meeting_notes.models import OpenQuestion
-qs = [OpenQuestion(text="Who owns QA?"), OpenQuestion(text=" who owns  qa? "), OpenQuestion(text="When do we ship?")]
-assert [q.text for q in dedupe_questions(qs)] == ["Who owns QA?", "When do we ship?"]
-'''
-
-[[tasks]]
 id = "T0131-R3"
 reserve = true
 title = "Recognise more small-talk questions"

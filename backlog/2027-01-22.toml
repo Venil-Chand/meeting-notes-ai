@@ -202,58 +202,52 @@ for odd in (3.5, True, [[1]], {"x": 1}):
 '''
 
 [[tasks]]
-id = "T0122-R3"
-reserve = true
-title = "Give each action item a comparison key"
+id = "T0122-09"
+title = "Read the speaker marks of Teams and Zoom"
 complexity = "S"
-objective = "Duplicate detection needs to tell whether two items are the same task. A key that ignores case, spacing and punctuation makes that reliable."
-behaviour = "ActionItem.key() returns (normalised task, normalised owner): lower case, punctuation removed, spaces collapsed."
-hint = "def norm(s): return ' '.join(re.sub(r'[^\\w\\s]', '', s.lower()).split()); return (norm(self.task), norm(self.owner))."
-files = ["meeting_notes/models.py", "tests/test_models_key.py"]
-test = "tests/test_models_key.py"
-needs = ["T0122-01"]
+objective = "Teams marks a speaker as '<v Priya Shah>', Zoom writes '[Priya Shah] 10:05:12' and notes copied from other tools have bold names. Without the names every task would stay unassigned."
+behaviour = "clean_line(line) in meeting_notes/labels.py also understands three marks around a speaker name: '<v Priya Shah>Hi</v>' gives 'Priya Shah: Hi', '[Priya Shah] 10:05:12' gives 'Priya Shah:', and '**Priya:** Hi' as well as '**Priya**: Hi' give 'Priya: Hi'. The identifier line that Teams writes above each time gives ''. Every other line stays as before."
+hint = "Two changes in meeting_notes/labels.py; every other line stays word for word.\n1. Above clean_line, below TIME, add the new function without_marks(text). It returns the text after these four steps, in this order:\na) an identifier line, re.fullmatch(r'[0-9a-f-]{36}/\\S+', text), gives '' at once;\nb) Teams: with re.sub replace r'^<v ([^>]+)>\\s*' by r'\\1: ', and remove every '</v>';\nc) bold name, only together with a colon: replace r'^\\*\\*([^*:]+)(?::\\*\\*|\\*\\*:)\\s*' by r'\\1: ';\nd) Zoom, only when nothing but a time follows: replace rf'^\\[([^\\]]+)\\](?=\\s+{TIME}$)' by r'\\1'.\n2. In clean_line change only the first line of the function body, text = line.strip(), into: text = without_marks(line.strip()).strip(). All older steps below it then see a line without marks."
+files = ["meeting_notes/labels.py", "tests/test_speakers_marks.py"]
+test = "tests/test_speakers_marks.py"
+needs = ["T0121-11"]
+context = ["meeting_notes/speakers.py"]
 check = '''
-from meeting_notes.models import ActionItem
-a = ActionItem(task="Check the pricing page.", owner="Priya")
-b = ActionItem(task="  check the  Pricing page ", owner="priya")
-c = ActionItem(task="Check the pricing page", owner="Alex")
-assert a.key() == b.key() and a.key() != c.key()
+from meeting_notes.labels import clean_line
+from meeting_notes.speakers import split_turns
+assert clean_line("[Alex] 10:05:20") == "Alex:", ("the marks must be gone before the older steps of clean_line run", clean_line("[Alex] 10:05:20"))
+want = [("Priya Shah", "I'll check the pricing page by Friday."), ("Alex", "Thanks.")]
+teams = ("WEBVTT\n\n2a5dc8b4-0a36-4bbc-b5ff-fb5bb64dcd1f/13-0\n00:00:03.850 --> 00:00:05.060\n<v Priya Shah>I'll check the\npricing page by Friday.</v>\n\n"
+         "2a5dc8b4-0a36-4bbc-b5ff-fb5bb64dcd1f/14-0\n00:00:05.500 --> 00:00:07.000\n<v Alex>Thanks.</v>")
+assert split_turns(teams) == want, ("Teams", split_turns(teams))
+zoom = "[Priya Shah] 10:05:12\nI'll check the pricing page by Friday.\n\n[Alex] 10:05:20\nThanks."
+assert split_turns(zoom) == want, ("Zoom", split_turns(zoom))
+bold = "**Priya Shah:** I'll check the pricing page by Friday.\n**Alex**: Thanks."
+assert split_turns(bold) == want, ("bold names", split_turns(bold))
+for line in ("**Important** point", "Priya: a **bold** word", "[later] we meet"):
+    assert clean_line(line) == line, ("this line has no speaker mark", clean_line(line))
+assert clean_line("[10:02] Alex: Hi") == "Alex: Hi" and clean_line("Alex 10:02") == "Alex:"
 '''
 
 [[tasks]]
-id = "T0122-R4"
-reserve = true
-title = "Report whether a result is empty"
+id = "T0122-10"
+title = "Turn subtitle files into plain speaker lines"
 complexity = "S"
-objective = "An empty result needs a friendly message rather than four empty sections."
-behaviour = "MeetingNotes.is_empty() returns True only when the summary is blank and all three lists are empty."
-hint = "return not self.summary and not (self.decisions or self.action_items or self.open_questions)."
-files = ["meeting_notes/models.py", "tests/test_models_empty.py"]
-test = "tests/test_models_empty.py"
-needs = ["T0122-06"]
+objective = "Subtitle files from Teams and Zoom cut one sentence into several parts. A correct quote is then not found in the text, and a real decision is lost."
+behaviour = "validate_transcript(text) in meeting_notes/inputs.py turns a subtitle file, a text with '-->' in it, into plain lines: one line 'Name: words' per turn, without times and numbers. Neighbouring turns of the same speaker become one line, joined with one space. Any other text, and a subtitle file without speaker names, stays as it is."
+hint = "Two changes in meeting_notes/inputs.py; every other line stays word for word. 1. Add the function plain_lines(text). Start with an empty list. For every (name, words) of split_turns(text) from meeting_notes.speakers: when the list is not empty and its last entry has the same name, replace the last entry by (name, its words + ' ' + words); otherwise append (name, words). Return the entries as f'{name}: {words}', joined with '\\n'. 2. In validate_transcript replace only the last line, return text: when '-->' in text, return plain_lines(text) or text; otherwise return text."
+files = ["meeting_notes/inputs.py", "tests/test_inputs_subtitles.py"]
+test = "tests/test_inputs_subtitles.py"
+needs = ["T0121-02", "T0121-11"]
+context = ["meeting_notes/speakers.py"]
 check = '''
-from meeting_notes.models import MeetingNotes
-assert MeetingNotes().is_empty()
-assert not MeetingNotes(summary="x").is_empty()
-assert not MeetingNotes(open_questions=[{"text": "Why?"}]).is_empty()
-'''
-
-[[tasks]]
-id = "T0122-R5"
-reserve = true
-title = "Validate the hand-written example with the models"
-complexity = "S"
-objective = "The example is the reference answer. Running it through MeetingNotes proves the models accept good output."
-behaviour = "example_notes(name) in meeting_notes/examples.py returns MeetingNotes.model_validate(example_result(name))."
-hint = "Two small additions, and nothing else changes: at the top the import of MeetingNotes from meeting_notes.models, and at the end of the file the function example_notes(name). Keep every entry of EXAMPLE_RESULTS word for word, also the long ones."
-files = ["meeting_notes/examples.py", "tests/test_examples_models.py"]
-test = "tests/test_examples_models.py"
-context = ["meeting_notes/models.py"]
-needs = ["T0122-06", "T0120-04"]
-check = '''
-from meeting_notes.examples import example_notes
-from meeting_notes.models import MeetingNotes
-n = example_notes("Pricing check-in")
-assert isinstance(n, MeetingNotes)
-assert [(a.owner, a.deadline) for a in n.action_items] == [("Priya", "Friday")] and n.decisions == []
+from meeting_notes.inputs import validate_transcript
+t = ("WEBVTT\n\n1\n00:00:01.000 --> 00:00:04.000\nPriya Shah: I'll check the pricing page\n\n2\n00:00:04.000 --> 00:00:06.000\nPriya Shah: by Friday.\n\n"
+     "3\n00:00:06.000 --> 00:00:08.000\nAlex: Thanks.\n\n4\n00:00:08.000 --> 00:00:09.000\nPriya Shah: Bye.")
+got = validate_transcript(t)
+assert got == "Priya Shah: I'll check the pricing page by Friday.\nAlex: Thanks.\nPriya Shah: Bye.", ascii(got)
+plain = "Alex: Hi.\nAlex: We start.\n\nPriya: OK."
+assert validate_transcript(plain) == plain, ("a normal transcript stays as it is", validate_transcript(plain))
+nobody = "1\n00:00:01,000 --> 00:00:04,000\nHello there."
+assert validate_transcript(nobody) == nobody, ("no names, so the text stays", validate_transcript(nobody))
 '''

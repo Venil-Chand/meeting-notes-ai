@@ -275,27 +275,6 @@ finally:
 '''
 
 [[tasks]]
-id = "T0123-R1"
-reserve = true
-title = "Read the Ollama address from the environment in one place"
-complexity = "S"
-objective = "Some people run Ollama on another port. One helper keeps the environment lookup consistent everywhere."
-behaviour = "base_url_from_env() in meeting_notes/ollama_client.py returns MEETING_NOTES_OLLAMA_URL without a trailing slash, or DEFAULT_URL when unset."
-hint = "return os.environ.get('MEETING_NOTES_OLLAMA_URL', DEFAULT_URL).rstrip('/')."
-files = ["meeting_notes/ollama_client.py", "tests/test_ollama_env_url.py"]
-test = "tests/test_ollama_env_url.py"
-needs = ["T0123-01"]
-check = '''
-import os
-from meeting_notes.ollama_client import base_url_from_env, DEFAULT_URL
-os.environ.pop("MEETING_NOTES_OLLAMA_URL", None)
-assert base_url_from_env() == DEFAULT_URL
-os.environ["MEETING_NOTES_OLLAMA_URL"] = "http://127.0.0.1:11500/"
-assert base_url_from_env() == "http://127.0.0.1:11500"
-del os.environ["MEETING_NOTES_OLLAMA_URL"]
-'''
-
-[[tasks]]
 id = "T0123-R2"
 reserve = true
 title = "Explain what to do when no models are installed"
@@ -308,29 +287,6 @@ test = "tests/test_model_choice_message.py"
 check = '''
 from meeting_notes.model_choice import no_models_message
 assert "ollama pull gemma4:e4b" in no_models_message()
-'''
-
-[[tasks]]
-id = "T0123-R3"
-reserve = true
-title = "Report the Ollama version"
-complexity = "S"
-objective = "Knowing the Ollama version helps diagnose problems, and the self-check will show it."
-behaviour = "OllamaClient.version() returns the 'version' string from GET base_url + '/api/version'."
-hint = "r = self.session.get(f'{self.base_url}/api/version', timeout=self.timeout); r.raise_for_status(); return r.json()['version']."
-files = ["meeting_notes/ollama_client.py", "tests/test_ollama_version.py"]
-test = "tests/test_ollama_version.py"
-needs = ["T0123-01"]
-check = '''
-from meeting_notes.ollama_client import OllamaClient
-class Resp:
-    def json(self): return {"version": "0.40.20"}
-    def raise_for_status(self): pass
-class Session:
-    def get(self, url, **kw):
-        assert url.endswith("/api/version")
-        return Resp()
-assert OllamaClient(session=Session()).version() == "0.40.20"
 '''
 
 [[tasks]]

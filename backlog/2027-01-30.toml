@@ -54,23 +54,6 @@ assert not quote_in_transcript("by Friday ... I'll check", t) and not quote_in_t
 '''
 
 [[tasks]]
-id = "T0130-04"
-title = "Locate quotes and count repeated passages"
-complexity = "S"
-objective = "People repeat themselves. Knowing the first line a quote appears on, and how often it occurs, lets the app point to the right place."
-behaviour = "quote_line(quote, transcript) returns the 0-based index of the first transcript line containing the normalised quote (or None); count_occurrences(quote, transcript) counts lines containing it."
-hint = "q = normalize_for_match(quote).rstrip('.,!? '); lines = [normalize_for_match(l) for l in transcript.splitlines()]."
-files = ["meeting_notes/quotes.py", "tests/test_quotes_locate.py"]
-test = "tests/test_quotes_locate.py"
-needs = ["T0130-01"]
-check = '''
-from meeting_notes.quotes import quote_line, count_occurrences
-t = "Alex: Let's start.\nPriya: We ship on Monday.\nSam: Agreed, we ship on Monday."
-assert quote_line("We ship on Monday.", t) == 1 and count_occurrences("we ship on monday", t) == 2
-assert quote_line("Not said", t) is None and count_occurrences("Not said", t) == 0
-'''
-
-[[tasks]]
 id = "T0130-05"
 title = "Find who said a quote"
 complexity = "S"
@@ -174,7 +157,6 @@ assert repair_quote("We should hire more people.", t) is None
 
 [[tasks]]
 id = "T0130-R2"
-reserve = true
 title = "Show evidence warnings with the results"
 complexity = "M"
 objective = "Warnings about missing evidence only help if people see them before sharing."

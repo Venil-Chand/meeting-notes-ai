@@ -267,23 +267,6 @@ finally:
 '''
 
 [[tasks]]
-id = "T0124-R2"
-reserve = true
-title = "Show how long generation took"
-complexity = "S"
-objective = "On a laptop CPU a model can take minutes. Showing the time and the model used helps people pick a faster model."
-behaviour = "format_duration(seconds) in meeting_notes/render.py returns '4.3 s' under a minute and 'M min S s' otherwise."
-hint = "if seconds < 60: return f'{seconds:.1f} s'; m, s = divmod(int(round(seconds)), 60); return f'{m} min {s} s'."
-files = ["meeting_notes/render.py", "tests/test_render_duration.py"]
-test = "tests/test_render_duration.py"
-check = '''
-from meeting_notes.render import format_duration
-assert format_duration(4.26) == "4.3 s"
-assert format_duration(75) == "1 min 15 s"
-assert format_duration(3600) == "60 min 0 s"
-'''
-
-[[tasks]]
 id = "T0124-R4"
 title = "Clear old results when a different transcript is chosen"
 complexity = "M"

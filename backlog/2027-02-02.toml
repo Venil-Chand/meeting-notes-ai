@@ -277,25 +277,36 @@ assert [t.value for t in at.text_area if t.label == "Summary"] == ["Original."],
 [[tasks]]
 id = "T0202-R2"
 reserve = true
-title = "Count how many fields were edited"
+title = "Show long texts in full while editing"
 complexity = "S"
-objective = "Knowing that notes were changed since generation helps people decide whether to regenerate or share."
-behaviour = "count_changes(generated, edited) in meeting_notes/editing.py counts a changed summary, changed decision and question lines, and changed action-item task/owner/deadline fields."
-hint = "from itertools import zip_longest. Steps:\n1. n = 1 if generated.summary != edited.summary else 0.\n2. For decisions, and in the same way for open_questions: for a, b in zip_longest([x.text for x in generated.decisions], [x.text for x in edited.decisions]): n += a != b. So one changed line counts once, and so does one added or deleted line.\n3. For a, b in zip_longest(generated.action_items, edited.action_items): when a or b is None, n += 1; otherwise n += (a.task != b.task) + (a.owner != b.owner) + (a.deadline != b.deadline).\n4. Return n."
-files = ["meeting_notes/editing.py", "tests/test_editing_count.py"]
-test = "tests/test_editing_count.py"
-needs = ["T0122-06"]
+objective = "A summary or a list of decisions that does not fit into a small box has to be scrolled inside it. A field that grows with its text shows everything at once."
+behaviour = "The three text areas of render_editor, 'Summary', 'Decisions (one per line)' and 'Open questions (one per line)', are as tall as their text."
+hint = "In meeting_notes/ui_edit.py each of the three st.text_area(...) calls gets the argument height='content'. A call that already has a height gets this one instead. Every other argument and every other line stays word for word."
+files = ["meeting_notes/ui_edit.py", "tests/test_ui_edit_heights.py"]
+test = "tests/test_ui_edit_heights.py"
+needs = ["T0202-04", "T0202-05", "T0202-06"]
 check = '''
-from meeting_notes.editing import count_changes
-from meeting_notes.models import MeetingNotes
-a = MeetingNotes(summary="x", action_items=[{"task": "t", "owner": "Priya"}])
-b = MeetingNotes(summary="y", action_items=[{"task": "t", "owner": "Sam", "deadline": "Friday"}])
-assert count_changes(a, a) == 0, count_changes(a, a)
-assert count_changes(a, b) == 3, ("a changed summary, a changed owner and a changed deadline are three changes", count_changes(a, b))
-c = MeetingNotes(decisions=[{"text": "Launch on Tuesday"}, {"text": "Hire Sam"}], open_questions=[{"text": "Who pays?"}])
-d = MeetingNotes(decisions=[{"text": "Launch on Monday"}, {"text": "Hire Sam"}], open_questions=[{"text": "Who pays?"}, {"text": "When?"}])
-assert count_changes(c, c) == 0 and count_changes(c, d) == 2, ("one changed decision and one new question are two changes", count_changes(c, d))
-assert count_changes(a, c) == 5, ("another summary, one deleted task, two new decisions and one new question are five changes", count_changes(a, c))
+from streamlit.testing.v1 import AppTest
+def page():
+    import streamlit as st
+    from meeting_notes.models import MeetingNotes
+    from meeting_notes.ui_edit import render_editor
+    real, heights = st.text_area, {}
+    def text_area(label, *args, **kwargs):
+        heights[label] = kwargs.get("height")
+        return real(label, *args, **kwargs)
+    st.text_area = text_area
+    try:
+        st.session_state["notes"] = MeetingNotes(summary="One. Two.", decisions=[{"text": "Launch on Tuesday"}])
+        render_editor(st.session_state["notes"]) if render_editor.__code__.co_argcount else render_editor()
+    finally:
+        st.text_area = real
+    st.session_state["heights"] = heights
+at = AppTest.from_function(page).run(timeout=60)
+assert not (errors := [e.message for e in at.exception]), errors
+heights = at.session_state["heights"]
+for label in ("Summary", "Decisions (one per line)", "Open questions (one per line)"):
+    assert heights.get(label) == "content", (label, "needs height='content'", heights)
 '''
 
 [[tasks]]

@@ -162,40 +162,6 @@ assert any("certain" in w.value.lower() for w in app.warning), "app.py must pass
 '''
 
 [[tasks]]
-id = "T0125-R1"
-reserve = true
-title = "Measure how many key facts a summary covers"
-complexity = "S"
-objective = "Omitted facts are as harmful as invented ones. A coverage score over keyword facts gives the evaluation a number to track."
-behaviour = "fact_coverage(summary, facts) in evaluation/summary_eval.py: each fact is a list of keywords that must all appear (case-insensitive); returns the fraction covered, 1.0 for no facts."
-hint = "if not facts: return 1.0; low = summary.lower(); return sum(all(k.lower() in low for k in f) for f in facts) / len(facts). Create evaluation/__init__.py if it does not exist."
-files = ["evaluation/__init__.py", "evaluation/summary_eval.py", "tests/test_summary_eval.py"]
-test = "tests/test_summary_eval.py"
-check = '''
-from evaluation.summary_eval import fact_coverage
-facts = [["Priya", "pricing"], ["redesign", "undecided"]]
-assert fact_coverage("Priya checks pricing; the redesign is undecided.", facts) == 1.0
-assert fact_coverage("Priya checks pricing.", facts) == 0.5
-assert fact_coverage("anything", []) == 1.0
-'''
-
-[[tasks]]
-id = "T0125-R2"
-reserve = true
-title = "Keep summaries to five sentences"
-complexity = "S"
-objective = "Long summaries get skipped. Trimming to five sentences keeps the summary readable even when the model ignores the rule."
-behaviour = "limit_sentences(text, n=5) in meeting_notes/summary_checks.py returns the first n sentences joined with single spaces."
-hint = "' '.join(split_sentences(text)[:n]). Define split_sentences in the same module if it is missing."
-files = ["meeting_notes/summary_checks.py", "tests/test_summary_limit.py"]
-test = "tests/test_summary_limit.py"
-check = '''
-from meeting_notes.summary_checks import limit_sentences
-assert limit_sentences("One. Two! Three? Four. Five. Six. Seven.") == "One. Two! Three? Four. Five."
-assert limit_sentences("Only one.") == "Only one." and limit_sentences("A. B. C.", n=2) == "A. B."
-'''
-
-[[tasks]]
 id = "T0125-R3"
 reserve = true
 title = "Warn when a summary is too long"
@@ -211,26 +177,6 @@ from meeting_notes.summary_checks import summary_warnings
 t = "Alex: one two three four five six seven."
 assert any("longer than 5 sentences" in w for w in summary_warnings("One. Two. Three. Four. Five. Six.", t))
 assert not any("longer than" in w for w in summary_warnings("One. Two.", t))
-'''
-
-[[tasks]]
-id = "T0125-R4"
-reserve = true
-title = "Add fictional summary evaluation cases"
-complexity = "S"
-objective = "Coverage needs reference cases: short fictional meetings with the facts a good summary must keep."
-behaviour = "evaluation/summary_cases.json: a list of at least 3 objects with 'name', 'transcript' and 'facts' (lists of keywords that all appear in the transcript)."
-hint = "Write the JSON by hand with invented names. Each fact's keywords must be words from its transcript."
-files = ["evaluation/summary_cases.json", "tests/test_summary_cases.py"]
-test = "tests/test_summary_cases.py"
-check = '''
-import json
-cases = json.load(open("evaluation/summary_cases.json", encoding="utf-8"))
-assert len(cases) >= 3
-for c in cases:
-    assert c["name"] and c["facts"]
-    low = c["transcript"].lower()
-    assert all(k.lower() in low for f in c["facts"] for k in f), c["name"]
 '''
 
 [[tasks]]
@@ -252,4 +198,53 @@ assert unknown_names("Helena will check the pricing page. Priya agreed with Jord
 assert unknown_names("Jordan and Priya will meet on Monday.", t) == ["Jordan", "Monday"]
 assert summary_warnings("Discussion of the pricing page. Priya will check it by Friday.", t) == []
 assert unknown_names("Helena will call. Helena will write to Jordan.", t) == ["Helena", "Jordan"], "each name once"
+'''
+
+[[tasks]]
+id = "T0125-10"
+title = "Say clearly when nothing was found"
+complexity = "S"
+objective = "Four 'None recorded.' sections look like a failure. One clear sentence explains the transcript had nothing to extract."
+behaviour = "render_results shows st.info('No decisions, action items or open questions were found in this transcript.') when all three lists are empty."
+hint = "In render_results, directly before the loop for title, key in (...), add: if not (notes.decisions or notes.action_items or notes.open_questions): st.info('No decisions, action items or open questions were found in this transcript.'). Everything else stays word for word."
+files = ["meeting_notes/ui_results.py", "tests/test_ui_empty_state.py"]
+test = "tests/test_ui_empty_state.py"
+needs = ["T0124-07"]
+check = '''
+from streamlit.testing.v1 import AppTest
+def page():
+    from meeting_notes.models import MeetingNotes
+    from meeting_notes.ui_results import render_results
+    render_results(MeetingNotes(summary="Small talk only."))
+at = AppTest.from_function(page).run(timeout=60)
+assert any(i.value == "No decisions, action items or open questions were found in this transcript." for i in at.info)
+def full(notes):
+    from meeting_notes.models import MeetingNotes
+    from meeting_notes.ui_results import render_results
+    render_results(MeetingNotes(**notes))
+for notes in ({"action_items": [{"task": "a"}]}, {"decisions": [{"text": "a"}]}, {"open_questions": [{"text": "a"}]}):
+    at = AppTest.from_function(full, args=(notes,)).run(timeout=60)
+    assert not any("were found" in i.value for i in at.info), f"something was found here: {notes}"
+'''
+
+[[tasks]]
+id = "T0125-11"
+title = "Show how many items each section holds"
+complexity = "S"
+objective = "A count under each heading ('2 action items') lets people scan the result and notice empty sections."
+behaviour = "count_label(n, singular, plural) in meeting_notes/render.py and a caption with the count under the Decisions, Action items and Open questions headings in render_results."
+hint = "count_label returns f'{n} {singular if n == 1 else plural}'. At the top of ui_results.py add from meeting_notes.render import count_label; do not define it a second time there. render_results shows the three lists with one loop: for title, key in (...). Inside this loop, directly below the line st.subheader(title), add two lines: one = key[:-1].replace('_', ' ') and st.caption(count_label(len(d[key]), one, one + 's')). For action_items this gives 'action item' and 'action items'. An older test may expect no captions at all; let it check only that no quote is shown. In your own test copy the pattern of the acceptance check: def page(): with the imports of MeetingNotes and render_results and the notes built INSIDE page(); a variable from outside page() does not exist there."
+files = ["meeting_notes/render.py", "meeting_notes/ui_results.py", "tests/test_ui_counts.py"]
+test = "tests/test_ui_counts.py"
+needs = ["T0124-07"]
+check = '''
+from streamlit.testing.v1 import AppTest
+from meeting_notes.render import count_label
+assert count_label(1, "action item", "action items") == "1 action item" and count_label(0, "decision", "decisions") == "0 decisions"
+def page():
+    from meeting_notes.models import MeetingNotes
+    from meeting_notes.ui_results import render_results
+    render_results(MeetingNotes(action_items=[{"task": "a"}, {"task": "b"}]))
+captions = [c.value for c in AppTest.from_function(page).run(timeout=60).caption]
+assert "2 action items" in captions and "0 decisions" in captions and "0 open questions" in captions
 '''

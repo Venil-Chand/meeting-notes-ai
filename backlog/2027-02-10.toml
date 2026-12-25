@@ -35,27 +35,6 @@ assert n.warnings == [] and n.not_decided == [], (n.warnings, n.not_decided)
 '''
 
 [[tasks]]
-id = "T0210-02"
-title = "Take the deadline out of the task text"
-complexity = "S"
-objective = "Small models often write 'Check the pricing page by Friday' as the task and leave the deadline empty. Moving 'by Friday' into the deadline fixes the commonest scoring error."
-behaviour = "split_deadline(task) in meeting_notes/deadlines.py returns (task without the deadline, deadline) when the task ends with a deadline: 'by' or 'on' and a weekday or next weekday; 'by' and tomorrow, end of the week or month, or day and month; or only today, tonight, tomorrow, this week or next week. Otherwise it returns (task, None), also when the word before the deadline shows that it belongs to the task, as in 'Prepare the plan for next week'."
-hint = "Try three patterns in this order with re.search(pattern, task, re.I). 1: r'\\s+(?:by|on)\\s+((?:next\\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))\\.?$'. 2: r'\\s+by\\s+(?:the\\s+)?(tomorrow|end of (?:the\\s+)?\\w+|\\d{1,2}\\s+\\w+)\\.?$'. 3: r'\\s+(today|tonight|tomorrow|this week|next week)\\.?$'. For the first match m: rest = task[:m.start()]; when the last word of rest is one of to, for, of, from, until, in, about or since, return (task, None); otherwise return (rest, normalize_deadline(m.group(1))). Without a match return (task, None)."
-files = ["meeting_notes/deadlines.py", "tests/test_deadlines_split.py"]
-test = "tests/test_deadlines_split.py"
-needs = ["T0129-01"]
-check = '''
-from meeting_notes.deadlines import split_deadline
-assert split_deadline("Check the pricing page by Friday") == ("Check the pricing page", "Friday")
-assert split_deadline("Send the slides by next Monday") == ("Send the slides", "next Monday")
-assert split_deadline("Finish the error messages today") == ("Finish the error messages", "today")
-assert split_deadline("Publish the page on Thursday.") == ("Publish the page", "Thursday")
-assert split_deadline("Get three quotes by the end of the month") == ("Get three quotes", "end of the month")
-for task in ("Book a room", "Stand by the plan", "Prepare the plan for next week", "Move the launch to tomorrow"):
-    assert split_deadline(task) == (task, None), split_deadline(task)
-'''
-
-[[tasks]]
 id = "T0210-03"
 title = "Move deadlines out of task text on every generation"
 complexity = "S"
@@ -65,7 +44,7 @@ hint = "The place is the function clean_notes; generate_notes ends with similar 
 files = ["meeting_notes/pipeline.py", "tests/test_pipeline_split_deadline.py"]
 test = "tests/test_pipeline_split_deadline.py"
 context = ["meeting_notes/deadlines.py"]
-needs = ["T0210-02", "T0124-03"]
+needs = ["T0129-10", "T0124-03"]
 check = '''
 from meeting_notes.pipeline import clean_notes
 from meeting_notes.models import MeetingNotes
@@ -80,23 +59,6 @@ assert cleaned({"task": "Print the plan by Friday", "owner": "Sam", "deadline": 
 '''
 
 [[tasks]]
-id = "T0210-04"
-title = "Remove the owner's name from the task text"
-complexity = "S"
-objective = "'Priya to check the pricing page' repeats the owner, who has a column of their own."
-behaviour = "clean_task_text(task, owner) in meeting_notes/owners.py removes a leading '<owner> to', '<owner> will' or '<owner>:' (case-insensitive) and capitalises the first letter."
-hint = "re.sub(rf'^{re.escape(owner)}(?:\\s+(?:to|will)\\s+|\\s*:\\s*)', '', task, flags=re.IGNORECASE); the spaces around to and will are needed, so the task 'Sam Tomlinson will call the bank' of the owner Sam stays as it is. Then text[:1].upper() + text[1:]."
-files = ["meeting_notes/owners.py", "tests/test_owners_task_text.py"]
-test = "tests/test_owners_task_text.py"
-check = '''
-from meeting_notes.owners import clean_task_text
-assert clean_task_text("Priya to check the pricing page", "Priya") == "Check the pricing page"
-assert clean_task_text("priya will send slides", "Priya") == "Send slides"
-assert clean_task_text("Sam: book the room", "Sam") == "Book the room" and clean_task_text("Check with Priya", "Priya") == "Check with Priya"
-assert clean_task_text("Sam Tomlinson will call the bank", "Sam") == "Sam Tomlinson will call the bank"
-'''
-
-[[tasks]]
 id = "T0210-05"
 title = "Clean task text on every generation"
 complexity = "S"
@@ -106,7 +68,7 @@ hint = "The place is the function clean_notes; generate_notes ends with similar 
 files = ["meeting_notes/pipeline.py", "tests/test_pipeline_task_text.py"]
 test = "tests/test_pipeline_task_text.py"
 context = ["meeting_notes/owners.py"]
-needs = ["T0210-04", "T0124-03"]
+needs = ["T0129-11", "T0124-03"]
 check = '''
 from meeting_notes.pipeline import clean_notes
 from meeting_notes.models import MeetingNotes
@@ -266,7 +228,7 @@ title = "Document the known limitations"
 complexity = "S"
 objective = "People should know where a small local model and simple rules fall short before trusting the notes."
 behaviour = "docs/limitations.md has the headings '# Known limitations', '## Model size and speed', '## Languages', '## Relative dates', '## Long meetings', '## Speaker labels' and '## Evidence checks', each on a line of its own. It mentions English and 'next Friday' and has at least 250 words. Everything it says is true for this app."
-hint = "After the title write two sentences that say what this page is for. Under every ## heading write one paragraph of six sentences in your own words: two for the fact below, two for a small example from an invented meeting, two for the tip and why it helps. Use no other facts about the app.\nModel size and speed: a small local model overlooks more than a large one; a larger one needs more memory and time, and without a graphics card an answer takes several minutes. Tip: read the notes before you share them.\nLanguages: the rules for decisions, promises and deadlines know only English words, and the app was tested with English meetings only. Tip: check notes in another language line by line.\nRelative dates: 'next Friday' stays as somebody said it, because the app does not work out the calendar date. Tip: write the date into the Deadline field yourself.\nLong meetings: a transcript of more than 12,000 characters is read in parts, so the model never sees the whole meeting at once. Tip: split a very long meeting by its topics.\nSpeaker labels: every line should start with a name and a colon, such as 'Priya: ...'. Without names more tasks stay Unassigned. Tip: add the names before you generate the notes.\nEvidence checks: the app compares every quote with the transcript. This proves that the words were said, not that the note draws the right conclusion from them. Tip: read the quote below each note."
+hint = "After the title write two sentences that say what this page is for. Under every ## heading write one paragraph of six sentences in your own words: two for the fact below, two for a small example from an invented meeting, two for the tip and why it helps. Use no other facts about the app.\nModel size and speed: a small local model overlooks more than a large one; a larger one needs more memory and time, and without a graphics card an answer takes several minutes. Tip: read the notes before you share them.\nLanguages: the rules for decisions, promises and deadlines know only English words, and the app was tested with English meetings only. Tip: check notes in another language line by line.\nRelative dates: 'next Friday' stays as somebody said it, because the app does not work out the calendar date. Tip: write the date into the Deadline field yourself.\nLong meetings: a transcript of more than 12,000 characters is read in parts, so the model never sees the whole meeting at once; it writes the summary from the summaries of the parts. Tip: split a very long meeting by its topics.\nSpeaker labels: every line should start with a name and a colon, such as 'Priya: ...'. Without names more tasks stay Unassigned. Tip: add the names before you generate the notes.\nEvidence checks: the app compares every quote with the transcript. This proves that the words were said, not that the note draws the right conclusion from them. Tip: read the quote below each note."
 files = ["docs/limitations.md", "tests/test_docs_limitations.py"]
 test = "tests/test_docs_limitations.py"
 check = '''
@@ -284,7 +246,7 @@ title = "Document how the evaluation works"
 complexity = "S"
 objective = "Others should be able to rerun the evaluation, read the scores and add cases without reading the code."
 behaviour = "docs/evaluation.md explains how to run 'python -m evaluation.run_eval --model <name>', the format of a case with one complete example, each score and how to add a case. The example is a valid case, and everything the page says is true for this program."
-hint = "Headings: '# Evaluation', '## Running it', '## Case format', '## Scores', '## Adding a case'. Use exactly these facts.\nRunning it: python -m evaluation.run_eval --model <name> sends every case to the model and prints one table with a row for each case. A case without usable notes shows 'failed'. Nothing is saved.\nCase format: every case is one .json file in evaluation/cases. An expected decision, task or question is a list of words; it is found when one entry of the notes contains all of them. Show this one line in a ```json block, without a full stop after it:\n{\"name\": \"logo\", \"transcript\": \"Tom: We agreed on the blue logo.\\nMia: I'll print the posters by Monday.\\nTom: Who approves the budget?\", \"decisions\": [[\"blue\", \"logo\"]], \"action_items\": [{\"task_keywords\": [\"print\", \"posters\"], \"owner\": \"Mia\", \"deadline\": \"Monday\"}], \"open_questions\": [[\"budget\"]]}\nScores, one list line each: all scores are numbers, not yes or no. action_items_found counts the expected tasks that are in the notes; owner_correct and deadline_correct count those with the right owner and deadline; extra_action_items counts tasks nobody expected; false_decisions counts decisions nobody expected; quotes_verified counts the quotes that stand in the transcript word for word.\nAdding a case: numbered steps: write an invented meeting, copy the format above, put the file into evaluation/cases, run the command again."
+hint = "Headings: '# Evaluation', '## Running it', '## Case format', '## Scores', '## Adding a case'. Use exactly these facts.\nRunning it: python -m evaluation.run_eval --model <name> sends every case to the model and prints one table with a row for each case. A case without usable notes shows 'failed'. Nothing is saved.\nCase format: every case is one .json file in evaluation/cases. An expected decision, task or question is a list of words; it is found when one entry of the notes contains all of them. Show this one line in a ```json block, without a full stop after it:\n{\"name\": \"logo\", \"transcript\": \"Tom: We agreed on the blue logo.\\nMia: I'll print the posters by Monday.\\nTom: Who approves the budget?\", \"decisions\": [[\"blue\", \"logo\"]], \"action_items\": [{\"task_keywords\": [\"print\", \"posters\"], \"owner\": \"Mia\", \"deadline\": \"Monday\"}], \"open_questions\": [[\"budget\"]]}\nScores: first one sentence: two numbers with a slash mean how many are right and how many there should be. Then one list line for each of the eight columns, with the name of the score in the code in brackets: Action items (action_items_found) counts the expected tasks that are in the notes. Owners (owner_correct) and Deadlines (deadline_correct) count those with the right owner and deadline. Extra tasks (extra_action_items) counts tasks nobody expected. Quotes (quotes_verified) counts the quotes that stand in the transcript word for word. Decisions (decisions_found) counts the expected decisions that are in the notes. False decisions (false_decisions) counts decisions nobody expected. Open questions (open_questions_found) counts the expected questions that are in the notes.\nAdding a case: numbered steps: write an invented meeting, copy the format above, put the file into evaluation/cases, run the command again."
 needs = ["T0209-01"]
 files = ["docs/evaluation.md", "tests/test_docs_evaluation.py"]
 test = "tests/test_docs_evaluation.py"
@@ -321,23 +283,6 @@ assert "pytest.mark.ollama" in text and "run_eval" in text
 p = subprocess.run([sys.executable, "-m", "pytest", "-q", "-s", "-p", "no:cacheprovider", "-m", "ollama", "tests/test_integration_eval.py"],
                    capture_output=True, text=True, timeout=3600)
 assert p.returncode == 0 and " passed" in p.stdout and "| pricing |" in p.stdout, p.stdout
-'''
-
-[[tasks]]
-id = "T0210-R2"
-reserve = true
-title = "Shorten long generated summaries"
-complexity = "S"
-objective = "When the model ignores the length rule, trimming to five sentences keeps the summary readable."
-behaviour = "clean_notes keeps only the first five sentences of the summary."
-hint = "One new line in the function clean_notes: directly below the line that makes the copy of notes (it contains model_copy(deep=True)) add notes.summary = ' '.join(split_sentences(notes.summary)[:5]), with the name of the copy for notes. Import split_sentences from meeting_notes.summary_checks. Do not change generate_notes: it calls clean_notes."
-files = ["meeting_notes/pipeline.py", "tests/test_pipeline_summary_length.py"]
-test = "tests/test_pipeline_summary_length.py"
-needs = ["T0124-03", "T0125-03"]
-check = '''
-from meeting_notes.pipeline import clean_notes
-from meeting_notes.models import MeetingNotes
-assert clean_notes(MeetingNotes(summary="One. Two. Three. Four. Five. Six. Seven."), "").summary == "One. Two. Three. Four. Five."
 '''
 
 [[tasks]]

@@ -161,23 +161,6 @@ assert [(a.owner, a.task) for a in n.action_items] == [("Priya", "Check the pric
 '''
 
 [[tasks]]
-id = "T0127-R1"
-reserve = true
-title = "Give the model a hint list of likely commitments"
-complexity = "S"
-objective = "Pointing the model at sentences that look like commitments helps a small model notice them, while the model still decides what they mean."
-behaviour = "commitment_hints(transcript) in meeting_notes/commitments.py returns lines '- <owner>: <quote>' for find_commitments results joined by newlines, or ''."
-hint = "'\\n'.join(f\"- {c['owner']}: {c['quote']}\" for c in find_commitments(transcript))."
-files = ["meeting_notes/commitments.py", "tests/test_commitments_hints.py"]
-test = "tests/test_commitments_hints.py"
-needs = ["T0127-01"]
-check = '''
-from meeting_notes.commitments import commitment_hints
-assert commitment_hints("Priya: I'll book the room.") == "- Priya: I'll book the room."
-assert commitment_hints("Alex: Hello.") == ""
-'''
-
-[[tasks]]
 id = "T0127-R2"
 reserve = true
 title = "Split two commitments made in one sentence"

@@ -175,11 +175,11 @@ title = "Use a fictional sample as the transcript"
 complexity = "M"
 objective = "Trying a sample should feed the same pipeline as a pasted meeting, so people can test the whole flow without real data."
 behaviour = "Directly below the existing 'Sample transcript' select box, a 'Use this sample' button stores the chosen sample (stripped) in st.session_state['transcript'] and shows the 'Transcript ready:' success message; the 'Show example results' button keeps working."
-hint = "Three small steps. (1) In meeting_notes/ui_input.py import SAMPLES from meeting_notes.samples and add, below render_input, the function use_sample_button(name): if st.button('Use this sample'): text = validate_transcript(SAMPLES[name]); st.session_state['transcript'] = text; st.success(describe_transcript(text)). Leave render_input itself as it is and write nothing for 'Try a sample' there. (2) In app.py import use_sample_button next to render_input. (3) In app.py add one line, directly below the existing line that starts with name = st.selectbox('Sample transcript': use_sample_button(name). The page already has its only select box, so never write st.selectbox again."
+hint = "Three small steps. (1) In meeting_notes/ui_input.py import get_sample from meeting_notes.samples and add, below render_input, the function use_sample_button(name): if st.button('Use this sample'): text = validate_transcript(get_sample(name)); st.session_state['transcript'] = text; st.success(describe_transcript(text)). Leave render_input itself as it is and write nothing for 'Try a sample' there. (2) In app.py import use_sample_button next to render_input. (3) In app.py add one line, directly below the existing line that starts with name = st.selectbox('Sample transcript': use_sample_button(name). The page already has its only select box, so never write st.selectbox again."
 files = ["meeting_notes/ui_input.py", "app.py", "tests/test_app_sample_input.py"]
 test = "tests/test_app_sample_input.py"
 context = ["meeting_notes/samples.py", "meeting_notes/inputs.py"]
-needs = ["T0121-06"]
+needs = ["T0121-06", "T0120-03"]
 check = '''
 import os
 from streamlit.testing.v1 import AppTest
@@ -193,6 +193,7 @@ for name in (list(SAMPLES)[-1], "Pricing check-in"):
     assert not (errors := [e.message for e in at.exception]), errors
     assert at.session_state["transcript"] == SAMPLES[name].strip(), f"the button must use the sample chosen in the select box, here {name}"
     assert describe_transcript(SAMPLES[name].strip()) in [s.value for s in at.success], f"the message must describe the chosen sample, here {name}"
+assert "get_sample(" in open("meeting_notes/ui_input.py", encoding="utf-8").read(), "the button gets the text with get_sample(name)"
 '''
 
 [[tasks]]
@@ -280,7 +281,6 @@ assert transcript_stats("") == {"words": 0, "lines": 0, "speakers": 0} and descr
 
 [[tasks]]
 id = "T0121-R1"
-reserve = true
 title = "Limit transcripts to 200,000 characters"
 complexity = "S"
 objective = "Very long input would take hours on a laptop. A clear limit with the number in the message tells people what to do."
@@ -324,23 +324,6 @@ else:
 '''
 
 [[tasks]]
-id = "T0121-R3"
-reserve = true
-title = "List the speakers in order of first appearance"
-complexity = "S"
-objective = "Owner matching and participant lists need each speaker once, in the order they first spoke."
-behaviour = "speaker_names(text) in meeting_notes/speakers.py returns distinct speakers from split_turns in first-appearance order."
-hint = "Use dict.fromkeys(s for s, _ in split_turns(text)) to keep order and remove duplicates, then list()."
-files = ["meeting_notes/speakers.py", "tests/test_speakers_names.py"]
-test = "tests/test_speakers_names.py"
-needs = ["T0121-03"]
-check = '''
-from meeting_notes.speakers import speaker_names
-assert speaker_names("Alex: a\nPriya: b\nAlex: c") == ["Alex", "Priya"]
-assert speaker_names("") == []
-'''
-
-[[tasks]]
 id = "T0121-R4"
 reserve = true
 title = "Recognise speaker labels with roles and capitals"
@@ -355,24 +338,6 @@ check = '''
 from meeting_notes.speakers import clean_speaker, split_turns
 assert clean_speaker("ALEX") == "Alex" and clean_speaker("Priya (Finance)") == "Priya" and clean_speaker("  Dr. Lee ") == "Dr. Lee"
 assert [s for s, _ in split_turns("ALEX: hi\nPriya (Finance): yes")] == ["Alex", "Priya"]
-'''
-
-[[tasks]]
-id = "T0121-R5"
-reserve = true
-title = "Show a short preview of long transcripts"
-complexity = "S"
-objective = "A long transcript filling the screen hides the controls. A short preview with a character count keeps the page usable."
-behaviour = "preview(text, limit=300) in meeting_notes/inputs.py returns text unchanged when short; otherwise the first part cut at a word boundary within limit, followed by ' (N more characters)'."
-hint = "cut = text[:limit].rsplit(' ', 1)[0]; return f'{cut} ({len(text) - len(cut)} more characters)'."
-files = ["meeting_notes/inputs.py", "tests/test_inputs_preview.py"]
-test = "tests/test_inputs_preview.py"
-check = '''
-from meeting_notes.inputs import preview
-assert preview("short text") == "short text"
-p = preview("word " * 200, limit=50)
-head = p.split(" (")[0]
-assert len(head) <= 50 and p.endswith("more characters)") and not head.endswith("wor")
 '''
 
 [[tasks]]
@@ -397,55 +362,4 @@ except ValueError as e:
     assert "Paste or upload a transcript first." in str(e)
 else:
     raise AssertionError("blank text must still raise ValueError")
-'''
-
-[[tasks]]
-id = "T0121-14"
-title = "Read the speaker marks of Teams and Zoom"
-complexity = "S"
-objective = "Teams marks a speaker as '<v Priya Shah>', Zoom writes '[Priya Shah] 10:05:12' and notes copied from other tools have bold names. Without the names every task would stay unassigned."
-behaviour = "clean_line(line) in meeting_notes/labels.py also understands three marks around a speaker name: '<v Priya Shah>Hi</v>' gives 'Priya Shah: Hi', '[Priya Shah] 10:05:12' gives 'Priya Shah:', and '**Priya:** Hi' as well as '**Priya**: Hi' give 'Priya: Hi'. The identifier line that Teams writes above each time gives ''. Every other line stays as before."
-hint = "Two changes in meeting_notes/labels.py; every other line stays word for word.\n1. Above clean_line, below TIME, add the new function without_marks(text). It returns the text after these four steps, in this order:\na) an identifier line, re.fullmatch(r'[0-9a-f-]{36}/\\S+', text), gives '' at once;\nb) Teams: with re.sub replace r'^<v ([^>]+)>\\s*' by r'\\1: ', and remove every '</v>';\nc) bold name, only together with a colon: replace r'^\\*\\*([^*:]+)(?::\\*\\*|\\*\\*:)\\s*' by r'\\1: ';\nd) Zoom, only when nothing but a time follows: replace rf'^\\[([^\\]]+)\\](?=\\s+{TIME}$)' by r'\\1'.\n2. In clean_line change only the first line of the function body, text = line.strip(), into: text = without_marks(line.strip()).strip(). All older steps below it then see a line without marks."
-files = ["meeting_notes/labels.py", "tests/test_speakers_marks.py"]
-test = "tests/test_speakers_marks.py"
-needs = ["T0121-11"]
-context = ["meeting_notes/speakers.py"]
-check = '''
-from meeting_notes.labels import clean_line
-from meeting_notes.speakers import split_turns
-assert clean_line("[Alex] 10:05:20") == "Alex:", ("the marks must be gone before the older steps of clean_line run", clean_line("[Alex] 10:05:20"))
-want = [("Priya Shah", "I'll check the pricing page by Friday."), ("Alex", "Thanks.")]
-teams = ("WEBVTT\n\n2a5dc8b4-0a36-4bbc-b5ff-fb5bb64dcd1f/13-0\n00:00:03.850 --> 00:00:05.060\n<v Priya Shah>I'll check the\npricing page by Friday.</v>\n\n"
-         "2a5dc8b4-0a36-4bbc-b5ff-fb5bb64dcd1f/14-0\n00:00:05.500 --> 00:00:07.000\n<v Alex>Thanks.</v>")
-assert split_turns(teams) == want, ("Teams", split_turns(teams))
-zoom = "[Priya Shah] 10:05:12\nI'll check the pricing page by Friday.\n\n[Alex] 10:05:20\nThanks."
-assert split_turns(zoom) == want, ("Zoom", split_turns(zoom))
-bold = "**Priya Shah:** I'll check the pricing page by Friday.\n**Alex**: Thanks."
-assert split_turns(bold) == want, ("bold names", split_turns(bold))
-for line in ("**Important** point", "Priya: a **bold** word", "[later] we meet"):
-    assert clean_line(line) == line, ("this line has no speaker mark", clean_line(line))
-assert clean_line("[10:02] Alex: Hi") == "Alex: Hi" and clean_line("Alex 10:02") == "Alex:"
-'''
-
-[[tasks]]
-id = "T0121-15"
-title = "Turn subtitle files into plain speaker lines"
-complexity = "S"
-objective = "Subtitle files from Teams and Zoom cut one sentence into several parts. A correct quote is then not found in the text, and a real decision is lost."
-behaviour = "validate_transcript(text) in meeting_notes/inputs.py turns a subtitle file, a text with '-->' in it, into plain lines: one line 'Name: words' per turn, without times and numbers. Neighbouring turns of the same speaker become one line, joined with one space. Any other text, and a subtitle file without speaker names, stays as it is."
-hint = "Two changes in meeting_notes/inputs.py; every other line stays word for word. 1. Add the function plain_lines(text). Start with an empty list. For every (name, words) of split_turns(text) from meeting_notes.speakers: when the list is not empty and its last entry has the same name, replace the last entry by (name, its words + ' ' + words); otherwise append (name, words). Return the entries as f'{name}: {words}', joined with '\\n'. 2. In validate_transcript replace only the last line, return text: when '-->' in text, return plain_lines(text) or text; otherwise return text."
-files = ["meeting_notes/inputs.py", "tests/test_inputs_subtitles.py"]
-test = "tests/test_inputs_subtitles.py"
-needs = ["T0121-02", "T0121-11"]
-context = ["meeting_notes/speakers.py"]
-check = '''
-from meeting_notes.inputs import validate_transcript
-t = ("WEBVTT\n\n1\n00:00:01.000 --> 00:00:04.000\nPriya Shah: I'll check the pricing page\n\n2\n00:00:04.000 --> 00:00:06.000\nPriya Shah: by Friday.\n\n"
-     "3\n00:00:06.000 --> 00:00:08.000\nAlex: Thanks.\n\n4\n00:00:08.000 --> 00:00:09.000\nPriya Shah: Bye.")
-got = validate_transcript(t)
-assert got == "Priya Shah: I'll check the pricing page by Friday.\nAlex: Thanks.\nPriya Shah: Bye.", ascii(got)
-plain = "Alex: Hi.\nAlex: We start.\n\nPriya: OK."
-assert validate_transcript(plain) == plain, ("a normal transcript stays as it is", validate_transcript(plain))
-nobody = "1\n00:00:01,000 --> 00:00:04,000\nHello there."
-assert validate_transcript(nobody) == nobody, ("no names, so the text stays", validate_transcript(nobody))
 '''

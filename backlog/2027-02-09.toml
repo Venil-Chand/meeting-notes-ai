@@ -223,23 +223,39 @@ id = "T0209-08"
 title = "Run the whole evaluation and print a table"
 complexity = "M"
 objective = "One command should run every case through the real pipeline with a chosen model and print a readable table."
-behaviour = "run_eval(client, model, cases) and summary_table(results) in evaluation/run_eval.py, plus 'python -m evaluation.run_eval --model NAME'; results are dicts {'name', 'model', 'score'}; the table starts with '| Case |' and has one row per case. A case whose generation fails gets the score {} and its row says 'failed', so one bad answer does not stop the evaluation."
-hint = "for c in cases: try: notes = generate_notes(c.transcript, client, model); score = score_case(c, notes) except (GenerationError, OllamaError): score = {}; then results.append({'name': c.name, 'model': model, 'score': score}). Table header: '| Case | Action items | Owners | Deadlines | Decisions | False decisions | Open questions |', then the '|---|' line, then one row per result such as f\"| {r['name']} | {s['action_items_found']}/{s['action_items_expected']} | ...\"; for an empty score the row is f\"| {r['name']} | failed | | | | | |\". __main__ uses argparse and OllamaClient(timeout=900)."
+behaviour = "run_eval(client, model, cases) and summary_table(results) in evaluation/run_eval.py, plus main() for 'python -m evaluation.run_eval --model NAME'. Results are dicts {'name', 'model', 'score'}. The table has one row per case and shows every score. A case whose generation fails gets the score {} and its row says 'failed', so one bad answer does not stop the evaluation."
+hint = "Imports at the top of the file: argparse; from evaluation.cases import load_cases; from evaluation.scoring import score_case; from meeting_notes.ollama_client import OllamaClient, OllamaError; from meeting_notes.pipeline import GenerationError, generate_notes.\n1. run_eval: for c in cases: try: notes = generate_notes(c.transcript, client, model); score = score_case(c, notes) except (GenerationError, OllamaError): score = {}; then results.append({'name': c.name, 'model': model, 'score': score}).\n2. score_row(name, s) returns one row of the table: nine cells, joined with ' | ', with '| ' in front and ' |' at the end. The cells: name; action_items_found/action_items_expected; owner_correct/action_items_expected; deadline_correct/action_items_expected; extra_action_items; quotes_verified/quotes_total; decisions_found/decisions_expected; false_decisions; open_questions_found/open_questions_expected. A cell with a slash is written like this: f\"{s['owner_correct']}/{s['action_items_expected']}\". Its first lines are for a case whose generation failed: if not s: return f'| {name} | failed' + ' |' * 8.\n3. summary_table(results): the header '| Case | Action items | Owners | Deadlines | Extra tasks | Quotes | Decisions | False decisions | Open questions |', below it '|' + ' --- |' * 9, then score_row(r['name'], r['score']) for every result, joined with line breaks.\n4. main(): argparse with the required option --model; client = OllamaClient(timeout=900); it prints summary_table(run_eval(client, args.model, load_cases())). The file ends with if __name__ == '__main__': main()."
 files = ["evaluation/run_eval.py", "tests/test_eval_run.py"]
 test = "tests/test_eval_run.py"
 context = ["evaluation/scoring.py", "evaluation/cases.py", "meeting_notes/pipeline.py"]
 needs = ["T0209-02", "T0209-07", "T0124-03"]
 check = '''
+import contextlib, io, sys
+import evaluation.run_eval as command
 from evaluation.run_eval import run_eval, summary_table
 from evaluation.cases import load_cases
 from meeting_notes.fake_client import FakeOllamaClient
 pricing = [c for c in load_cases() if c.name == "pricing"]
 results = run_eval(FakeOllamaClient(), "fake-model", pricing)
 assert results[0]["name"] == "pricing" and results[0]["score"]["owner_correct"] == 1
-table = summary_table(results)
-assert table.splitlines()[0].startswith("| Case |") and "| pricing |" in table
+cells = lambda line: [c.strip() for c in line.strip()[1:-1].split("|")]
+table = summary_table(results).splitlines()
+assert cells(table[0]) == cells("| Case | Action items | Owners | Deadlines | Extra tasks | Quotes | Decisions | False decisions | Open questions |"), table[0]
+assert cells(table[2])[0] == "pricing", table
+score = {"action_items_expected": 9, "action_items_found": 8, "owner_correct": 7, "deadline_correct": 6, "extra_action_items": 5, "quotes_total": 4, "quotes_verified": 3,
+         "decisions_expected": 22, "decisions_found": 21, "false_decisions": 2, "open_questions_expected": 12, "open_questions_found": 11}
+row = summary_table([{"name": "demo", "model": "m", "score": score}]).splitlines()[2]
+assert cells(row) == ["demo", "8/9", "7/9", "6/9", "5", "3/4", "21/22", "2", "11/12"], row
 failed = run_eval(FakeOllamaClient(broken=True), "fake-model", pricing)
-assert failed[0]["score"] == {} and "failed" in summary_table(failed).splitlines()[-1]
+assert failed[0]["score"] == {}, f"a case whose generation fails gets the score {{}}, not {failed[0]['score']}"
+row = summary_table(failed).splitlines()[-1]
+assert cells(row) == ["pricing", "failed"] + [""] * 7, f"the row of a case without a score must say failed in its second cell: {row}"
+command.OllamaClient = lambda *args, **kwargs: FakeOllamaClient()
+sys.argv = ["run_eval", "--model", "fake-model"]
+with contextlib.redirect_stdout(io.StringIO()) as out:
+    command.main()
+shown = [cells(line)[0] for line in out.getvalue().splitlines() if line.startswith("|")]
+assert all(c.name in shown for c in load_cases()), ("the command prints one row for every case", shown)
 '''
 
 [[tasks]]
@@ -291,37 +307,25 @@ assert not wrong, "\n".join(wrong)
 '''
 
 [[tasks]]
-id = "T0209-R2"
-reserve = true
-title = "Save evaluation results as JSON"
-complexity = "S"
-objective = "Saving each run's scores lets the next run show whether a change helped."
-behaviour = "save_results(results, path) in evaluation/run_eval.py writes indented JSON."
-hint = "Path(path).write_text(json.dumps(results, indent=2), encoding='utf-8')."
-files = ["evaluation/run_eval.py", "tests/test_eval_save.py"]
-test = "tests/test_eval_save.py"
-needs = ["T0209-08"]
-check = '''
-import json, tempfile, os
-from evaluation.run_eval import save_results
-with tempfile.TemporaryDirectory() as d:
-    p = os.path.join(d, "r.json")
-    save_results([{"name": "pricing", "model": "m", "score": {"owner_correct": 1}}], p)
-    assert json.load(open(p, encoding="utf-8"))[0]["score"]["owner_correct"] == 1
-'''
-
-[[tasks]]
 id = "T0209-R3"
 reserve = true
-title = "Total the scores across cases"
+title = "Add up the scores of all cases"
 complexity = "S"
-objective = "One line of totals ('owners 5/6, deadlines 4/6, false decisions 1') is the quickest way to compare models."
-behaviour = "totals(results) in evaluation/run_eval.py sums every numeric score key across results."
-hint = "collections.Counter(); for r in results: c.update(r['score']); return dict(c)."
+objective = "One row with the totals is the quickest way to compare two models."
+behaviour = "When at least two cases have a score, summary_table ends with one more row that adds up their scores. Its name says how many cases it counts, such as 'Total (5 of 6 cases)', so a failed case is not hidden."
+hint = "In evaluation/run_eval.py only summary_table and the imports change.\n1. from collections import Counter.\n2. After the loop that adds a row for every result, and before the rows are joined: scores = [r['score'] for r in results if r['score']].\n3. Below it: if len(scores) > 1: total = Counter(); for s in scores: total.update(s); then add score_row(f'Total ({len(scores)} of {len(results)} cases)', total) as the last row.\nEvery other line stays word for word."
 files = ["evaluation/run_eval.py", "tests/test_eval_totals.py"]
 test = "tests/test_eval_totals.py"
 needs = ["T0209-08"]
 check = '''
-from evaluation.run_eval import totals
-assert totals([{"score": {"owner_correct": 1, "false_decisions": 0}}, {"score": {"owner_correct": 2, "false_decisions": 1}}]) == {"owner_correct": 3, "false_decisions": 1}
+from evaluation.run_eval import summary_table
+keys = ("action_items_expected", "action_items_found", "owner_correct", "deadline_correct", "extra_action_items", "quotes_total", "quotes_verified",
+        "decisions_expected", "decisions_found", "false_decisions", "open_questions_expected", "open_questions_found")
+first, second = dict(zip(keys, (2, 1, 1, 0, 0, 1, 1, 1, 1, 0, 3, 2))), dict(zip(keys, (4, 4, 3, 2, 1, 4, 3, 2, 1, 0, 1, 1)))
+result = lambda name, score: {"name": name, "model": "m", "score": score}
+cells = lambda line: [c.strip() for c in line.strip()[1:-1].split("|")]
+table = summary_table([result("a", first), result("b", second), result("c", {})]).splitlines()
+assert [cells(line)[0] for line in table[2:]] == ["a", "b", "c", "Total (2 of 3 cases)"], table
+assert cells(table[-1]) == ["Total (2 of 3 cases)", "5/6", "4/6", "2/6", "1", "4/5", "2/3", "0", "3/4"], table[-1]
+assert "Total" not in summary_table([result("a", first), result("c", {})]), "one case needs no total"
 '''

@@ -374,55 +374,6 @@ assert at.session_state["notes"].summary == "My careful edit.", "the question ab
 '''
 
 [[tasks]]
-id = "T0211-05"
-title = "Say clearly when nothing was found"
-complexity = "S"
-objective = "Four 'None recorded.' sections look like a failure. One clear sentence explains the transcript had nothing to extract."
-behaviour = "render_results shows st.info('No decisions, action items or open questions were found in this transcript.') when all three lists are empty."
-hint = "In render_results, directly before the loop for title, key in (...), add: if not (notes.decisions or notes.action_items or notes.open_questions): st.info('No decisions, action items or open questions were found in this transcript.'). Everything else stays word for word."
-files = ["meeting_notes/ui_results.py", "tests/test_ui_empty_state.py"]
-test = "tests/test_ui_empty_state.py"
-needs = ["T0124-07"]
-check = '''
-from streamlit.testing.v1 import AppTest
-def page():
-    from meeting_notes.models import MeetingNotes
-    from meeting_notes.ui_results import render_results
-    render_results(MeetingNotes(summary="Small talk only."))
-at = AppTest.from_function(page).run(timeout=60)
-assert any(i.value == "No decisions, action items or open questions were found in this transcript." for i in at.info)
-def full(notes):
-    from meeting_notes.models import MeetingNotes
-    from meeting_notes.ui_results import render_results
-    render_results(MeetingNotes(**notes))
-for notes in ({"action_items": [{"task": "a"}]}, {"decisions": [{"text": "a"}]}, {"open_questions": [{"text": "a"}]}):
-    at = AppTest.from_function(full, args=(notes,)).run(timeout=60)
-    assert not any("were found" in i.value for i in at.info), f"something was found here: {notes}"
-'''
-
-[[tasks]]
-id = "T0211-06"
-title = "Show how many items each section holds"
-complexity = "S"
-objective = "A count under each heading ('2 action items') lets people scan the result and notice empty sections."
-behaviour = "count_label(n, singular, plural) in meeting_notes/render.py and a caption with the count under the Decisions, Action items and Open questions headings in render_results."
-hint = "count_label returns f'{n} {singular if n == 1 else plural}'. At the top of ui_results.py add from meeting_notes.render import count_label; do not define it a second time there. render_results shows the three lists with one loop: for title, key in (...). Inside this loop, directly below the line st.subheader(title), add two lines: one = key[:-1].replace('_', ' ') and st.caption(count_label(len(d[key]), one, one + 's')). For action_items this gives 'action item' and 'action items'. An older test may expect no captions at all; let it check only that no quote is shown. In your own test copy the pattern of the acceptance check: def page(): with the imports of MeetingNotes and render_results and the notes built INSIDE page(); a variable from outside page() does not exist there."
-files = ["meeting_notes/render.py", "meeting_notes/ui_results.py", "tests/test_ui_counts.py"]
-test = "tests/test_ui_counts.py"
-needs = ["T0124-07"]
-check = '''
-from streamlit.testing.v1 import AppTest
-from meeting_notes.render import count_label
-assert count_label(1, "action item", "action items") == "1 action item" and count_label(0, "decision", "decisions") == "0 decisions"
-def page():
-    from meeting_notes.models import MeetingNotes
-    from meeting_notes.ui_results import render_results
-    render_results(MeetingNotes(action_items=[{"task": "a"}, {"task": "b"}]))
-captions = [c.value for c in AppTest.from_function(page).run(timeout=60).caption]
-assert "2 action items" in captions and "0 decisions" in captions and "0 open questions" in captions
-'''
-
-[[tasks]]
 id = "T0211-07"
 title = "Explain what each section means"
 complexity = "S"
@@ -836,6 +787,8 @@ from streamlit.testing.v1 import AppTest
 os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
 at = AppTest.from_file(os.path.abspath("app.py"))
 at.session_state["transcript"] = "Priya: I'll check the pricing page by Friday."
+from meeting_notes.render import format_duration
+assert [format_duration(s) for s in (4.26, 75, 3600)] == ["4.3 s", "1 min 15 s", "60 min 0 s"], [format_duration(s) for s in (4.26, 75, 3600)]
 at.run(timeout=60)
 assert not [c for c in at.caption if c.value.startswith("Generated with")]
 [b for b in at.button if b.label == "Generate notes"][0].click().run(timeout=60)

@@ -201,7 +201,6 @@ assert [q.text for q in clean_notes(m, "").open_questions] == ["Who owns QA?", "
 
 [[tasks]]
 id = "T0126-R2"
-reserve = true
 title = "Show proposals that were not decided"
 complexity = "M"
 objective = "Hiding removed proposals would lose information. Listing them under 'Proposals not agreed' shows what was discussed without calling it a decision."

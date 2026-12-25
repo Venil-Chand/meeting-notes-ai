@@ -159,24 +159,6 @@ assert any(w.value == "1 action item has no clear owner." for w in at.warning)
 '''
 
 [[tasks]]
-id = "T0128-R1"
-reserve = true
-title = "List the owners for filtering"
-complexity = "S"
-objective = "Grouping by person needs the set of owners, with Unassigned last so it stands out."
-behaviour = "owners_list(notes) in meeting_notes/owners.py returns unique owners sorted case-insensitively with 'Unassigned' last."
-hint = "names = {a.owner for a in notes.action_items}; ordered = sorted(names - {'Unassigned'}, key=str.lower); append 'Unassigned' if present."
-files = ["meeting_notes/owners.py", "tests/test_owners_list.py"]
-test = "tests/test_owners_list.py"
-needs = ["T0122-06"]
-check = '''
-from meeting_notes.owners import owners_list
-from meeting_notes.models import MeetingNotes
-n = MeetingNotes(action_items=[{"task": "a", "owner": "priya"}, {"task": "b"}, {"task": "c", "owner": "Alex"}, {"task": "d", "owner": "Alex"}])
-assert owners_list(n) == ["Alex", "priya", "Unassigned"] and owners_list(MeetingNotes()) == []
-'''
-
-[[tasks]]
 id = "T0128-R2"
 reserve = true
 title = "Capitalise unknown owner names"
@@ -191,24 +173,6 @@ check = '''
 from meeting_notes.owners import resolve_owner
 assert resolve_owner("jordan", ["Alex"]) == "Jordan" and resolve_owner("mary ann", ["Alex"]) == "Mary Ann"
 assert resolve_owner("McKay", ["Alex"]) == "McKay"
-'''
-
-[[tasks]]
-id = "T0128-R3"
-reserve = true
-title = "Count action items per owner"
-complexity = "S"
-objective = "A one-line count per person ('Priya 2, Unassigned 1') shows the workload at a glance."
-behaviour = "owner_counts(notes) in meeting_notes/owners.py returns a dict of owner to number of action items, ordered by count (highest first) then name."
-hint = "Use collections.Counter, then dict(sorted(c.items(), key=lambda kv: (-kv[1], kv[0].lower())))."
-files = ["meeting_notes/owners.py", "tests/test_owners_counts.py"]
-test = "tests/test_owners_counts.py"
-needs = ["T0122-06"]
-check = '''
-from meeting_notes.owners import owner_counts
-from meeting_notes.models import MeetingNotes
-n = MeetingNotes(action_items=[{"task": "a", "owner": "Priya"}, {"task": "b"}, {"task": "c", "owner": "Priya"}])
-assert list(owner_counts(n).items()) == [("Priya", 2), ("Unassigned", 1)]
 '''
 
 [[tasks]]

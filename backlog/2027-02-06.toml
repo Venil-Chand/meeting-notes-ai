@@ -121,7 +121,9 @@ filler = "Alex: We talked about the quarterly roadmap and the hiring plan in det
 t = filler + "Priya: I'll check the pricing page by Friday.\n"
 client, seen = FakeOllamaClient(), []
 n = generate_notes(t, client, "fake-model", on_progress=lambda done, total: seen.append((done, total)))
-assert len(client.calls) >= 5 and seen[-1][0] == seen[-1][1] == len(client.calls)
+parts = seen[-1][1]
+assert parts >= 5 and seen == [(i, parts) for i in range(1, parts + 1)], ("on_progress is called after every part", seen)
+assert len(client.calls) >= parts, (len(client.calls), "calls for", parts, "parts")
 assert [(a.owner, a.deadline) for a in n.action_items] == [("Priya", "Friday")]
 short = FakeOllamaClient()
 generate_notes("Priya: I'll check the pricing page by Friday.", short, "fake-model")
@@ -195,56 +197,16 @@ for text in ("We talked about the roadmap and the hiring plan in detail today.\n
 '''
 
 [[tasks]]
-id = "T0206-R1"
-reserve = true
-title = "Describe progress through a long meeting"
-complexity = "S"
-objective = "A long meeting can take minutes on a laptop. A progress message shows the app is working."
-behaviour = "progress_text(done, total) in meeting_notes/render.py returns 'Processing part D of T'."
-hint = "One f-string."
-files = ["meeting_notes/render.py", "tests/test_progress_text.py"]
-test = "tests/test_progress_text.py"
-check = '''
-from meeting_notes.render import progress_text
-assert progress_text(2, 5) == "Processing part 2 of 5" and progress_text(1, 1) == "Processing part 1 of 1"
-'''
-
-[[tasks]]
-id = "T0206-R2"
-reserve = true
-title = "Refuse extremely long transcripts politely"
-complexity = "S"
-objective = "Dozens of chunks would take hours on a CPU. A clear limit beats an app that seems frozen."
-behaviour = "MAX_CHUNKS = 20 in meeting_notes/pipeline.py; generate_notes raises GenerationError containing 'too long' before any model call when chunking would exceed it."
-hint = "Two places, every other line stays.\nThe constant MAX_CHUNKS = 20 stands directly below CHUNK_CHARS = 12000.\nDirectly below the line chunks = chunk_turns(...), with the same indentation: if len(chunks) > MAX_CHUNKS: raise GenerationError('This transcript is too long to process on this computer.')."
-files = ["meeting_notes/pipeline.py", "tests/test_pipeline_max_chunks.py"]
-test = "tests/test_pipeline_max_chunks.py"
-needs = ["T0206-07"]
-check = '''
-from meeting_notes.pipeline import generate_notes, GenerationError, MAX_CHUNKS
-from meeting_notes.fake_client import FakeOllamaClient
-assert MAX_CHUNKS == 20
-c = FakeOllamaClient()
-try:
-    generate_notes("Alex: We talk.\n" * 12000, c, "fake-model")
-except GenerationError as e:
-    assert "too long" in str(e)
-else:
-    raise AssertionError("expected GenerationError")
-assert c.calls == []
-'''
-
-[[tasks]]
 id = "T0206-R3"
 reserve = true
 title = "Show a progress bar for long meetings"
 complexity = "M"
 objective = "People should see how far a long generation has got."
-behaviour = "app.py passes on_progress to generate_notes and updates an st.progress bar with progress_text."
-hint = "bar = st.progress(0.0); on_progress=lambda d, t: bar.progress(d / t, text=progress_text(d, t)).\nThe test generates notes from a long transcript with the stand-in model, asserts that st.session_state['notes'].action_items is not empty and that 'on_progress' stands in the text of app.py. It does not look for the bar on the page: the page may show it only while it works."
+behaviour = "app.py passes on_progress to generate_notes. An st.progress bar shows how many parts are done, with a text such as 'Part 2 of 5'."
+hint = "Two small steps in app.py, every other line stays word for word.\n1. Directly above the line that calls generate_notes, with the same indentation: bar = st.progress(0.0).\n2. This call gets one more argument: on_progress=lambda done, total: bar.progress(done / total, text=f'Part {done} of {total}').\nThe test generates notes from a long transcript with the stand-in model, asserts that st.session_state['notes'].action_items is not empty and that 'on_progress' stands in the text of app.py. It does not look for the bar on the page: the page may show it only while it works."
 files = ["app.py", "tests/test_app_progress.py"]
 test = "tests/test_app_progress.py"
-context = ["meeting_notes/render.py"]
+context = []
 needs = ["T0206-07", "T0124-08"]
 check = '''
 import os
@@ -258,4 +220,113 @@ assert not (errors := [e.message for e in at.exception]), errors
 assert not at.error, f"the app shows an error after 'Generate notes': {[e.value for e in at.error]}"
 assert at.session_state["notes"].action_items
 assert at.get("progress") or "@st.dialog(" in open("app.py", encoding="utf-8").read(), "a long meeting shows a progress bar"
+'''
+
+[[tasks]]
+id = "T0206-11"
+title = "Write one summary for a long meeting"
+complexity = "M"
+objective = "The summaries of ten parts in a row are longer than anybody reads and say the same things again. One more question to the model turns them into one summary of the whole meeting."
+behaviour = "When a transcript is processed in more than one part, generate_notes sends the joined summaries of the parts to the model once more, as one text. The summary of this answer becomes the summary of the notes; nothing else of the answer is used. When this last question fails or its summary is empty, the joined summaries stay, so no work is lost. A short transcript still needs one call."
+hint = "In meeting_notes/pipeline.py only the function with the loop over the chunks, _generate_long, and the imports change.\n1. Import OllamaError from meeting_notes.ollama_client, if the file does not import it yet.\n2. Directly below the line notes = merge_notes(parts), with the same indentation: if len(parts) > 1: and inside it a try block with two lines: whole = _generate_one(...) with notes.summary as the text and the same other arguments as in the loop; notes.summary = whole.summary or notes.summary. Then except (ValueError, OllamaError): pass, with the comment that the joined summaries stay.\n3. Every other line stays word for word; on_progress is not called for this question.\nAn older test may count one call for each part, in a line that ends with == len(client.calls). There == becomes <=; every other line of that test stays."
+files = ["meeting_notes/pipeline.py", "tests/test_pipeline_long_summary.py"]
+test = "tests/test_pipeline_long_summary.py"
+needs = ["T0206-07", "T0206-09", "T0206-10"]
+check = '''
+import json
+from meeting_notes.fake_client import FakeOllamaClient
+from meeting_notes.ollama_client import OllamaError
+from meeting_notes.pipeline import generate_notes
+t = "Alex: We talked about the roadmap in detail today.\n" * 400 + "Priya: I'll check the pricing page by Friday."
+answer = lambda summary, decisions=(): json.dumps({"summary": summary, "decisions": list(decisions), "action_items": [], "open_questions": []})
+seen = []
+generate_notes(t, FakeOllamaClient(), "fake-model", on_progress=lambda done, total: seen.append(total))
+said = [f"Part {i} was about topic {i}." for i in range(1, seen[-1] + 1)]
+client = FakeOllamaClient(responses=[*map(answer, said), answer("The whole meeting in one sentence.", [{"text": "Buy a boat", "quote": "We agreed to buy a boat."}])])
+notes = generate_notes(t, client, "fake-model")
+assert len(client.calls) == len(said) + 1, (len(client.calls), "calls for", len(said), "parts")
+assert all(s in client.calls[-1][2] for s in said), ("the last question holds the summaries of all parts", client.calls[-1][2][-400:])
+assert notes.summary == "The whole meeting in one sentence.", notes.summary
+assert not notes.decisions, ("only the summary of the last answer is used", notes.decisions)
+class Stops(FakeOllamaClient):
+    def chat_json(self, *args, **kwargs):
+        if len(self.calls) >= len(said):
+            raise OllamaError("stopped")
+        return super().chat_json(*args, **kwargs)
+for client in (Stops(responses=[*map(answer, said)]), FakeOllamaClient(responses=[*map(answer, said), "bad", "bad"]), FakeOllamaClient(responses=[*map(answer, said), answer("")])):
+    notes = generate_notes(t, client, "fake-model")
+    assert all(s in notes.summary for s in said), ("the summaries of the parts stay when the last question fails", notes.summary)
+short = FakeOllamaClient()
+generate_notes("Priya: I'll check the pricing page by Friday.", short, "fake-model")
+assert len(short.calls) == 1, "a short transcript needs one call"
+'''
+
+[[tasks]]
+id = "T0206-12"
+title = "Recognise entries that two neighbouring parts share"
+complexity = "M"
+objective = "Neighbouring parts of a long meeting share one turn, so that no answer loses its question. The model then finds the task, decision or question of this turn twice, often in different words."
+behaviour = "drop_repeated(part, previous, shared) in meeting_notes/chunking.py returns a copy of part, the notes of one part of the meeting, without the entries that previous, the notes of the part before, already has. shared is the text of the turn that both parts contain. An entry is repeated when its quote and the quote of an entry in the same list of previous stand in shared, and more than half of its key words are in that earlier entry. Every other entry stays, also one without a quote."
+hint = "Only additions to meeting_notes/chunking.py; every existing line stays word for word.\n1. Imports at the top of the file: key_words from meeting_notes.commitments and normalize_for_match from meeting_notes.quotes.\n2. from_shared(entry, shared): quote = normalize_for_match(entry.quote); it returns True when quote is not empty and stands in normalize_for_match(shared).\n3. entry_words(entry): the key_words of entry.task for an action item, of entry.text for a decision or a question; hasattr(entry, 'task') tells them apart.\n4. drop_repeated(part, previous, shared): part = part.model_copy(deep=True). For each name in ('decisions', 'action_items', 'open_questions'): earlier is the list of entry_words of those entries in getattr(previous, name) that are from_shared. An entry of getattr(part, name) is repeated when it is from_shared and, with words = entry_words(entry), len(words & e) * 2 > len(words) for at least one e in earlier. Keep the others with setattr(part, name, ...). At the end return part."
+files = ["meeting_notes/chunking.py", "tests/test_chunking_shared.py"]
+test = "tests/test_chunking_shared.py"
+needs = ["T0206-06", "T0127-07", "T0130-01"]
+check = '''
+from meeting_notes.chunking import drop_repeated
+from meeting_notes.models import MeetingNotes
+task, agreed, who = "I'll send the recap of the demo to the client by Friday.", "We agreed to launch the new website on Tuesday.", "Who pays for the translation of the brochure?"
+turn = f"Priya: Yes. {task} {agreed} {who}"
+def notes(tasks=(), decisions=(), questions=()):
+    entries = lambda key, pairs: [{key: words, "quote": quote} for words, quote in pairs]
+    return MeetingNotes(action_items=entries("task", tasks), decisions=entries("text", decisions), open_questions=entries("text", questions))
+names = lambda n: [[a.task for a in n.action_items], [d.text for d in n.decisions], [q.text for q in n.open_questions]]
+before = notes([("Send the recap of the demo to the client", task)], [("Launch the new website on Tuesday", agreed)], [(who, who)])
+after = notes([("Send a demo recap to the client", task.upper()), ("Book the hall", "I'll book the hall.")], [("The new website launches on Tuesday", agreed)], [("Who pays for translating the brochure?", who)])
+got = names(drop_repeated(after, before, turn))
+assert got == [["Book the hall"], [], []], ("only the entry from another turn stays", got)
+assert names(after)[0] == ["Send a demo recap to the client", "Book the hall"], "the notes that are passed in stay unchanged"
+other = notes([("Call the printer", task)])
+assert names(drop_repeated(other, before, turn)) == names(other), "another task from the same sentence has other key words and stays"
+assert names(drop_repeated(after, before, "Alex: Thanks.")) == names(after), "the quotes do not stand in this shared turn, so every entry stays"
+silent = notes([("Send the recap of the demo to the client", "")])
+assert names(drop_repeated(silent, before, turn)) == names(silent), "an entry without a quote stays"
+assert names(drop_repeated(after, MeetingNotes(), turn)) == names(after), "the part before has nothing, so every entry stays"
+'''
+
+[[tasks]]
+id = "T0206-13"
+title = "List an entry from a shared turn only once"
+complexity = "S"
+objective = "The same task twice in the notes, in two wordings, looks like two tasks."
+behaviour = "In the notes of a long transcript a task, decision or question from the turn that two neighbouring parts share is listed once, with the words of the first part, also when the model words it differently in each part."
+hint = "In meeting_notes/pipeline.py only one import and the loop over the chunks in _generate_long change.\n1. Import drop_repeated from meeting_notes.chunking, next to merge_notes.\n2. In the loop the call of _generate_one, with the same arguments as now, first goes into a variable: part = _generate_one(...). Below it: if parts: part = drop_repeated(part, parts[-1], format_turns(chunk[:1])). Then parts.append(part). chunk[:1] is the turn that this part shares with the one before.\nEvery other line stays word for word."
+files = ["meeting_notes/pipeline.py", "tests/test_pipeline_shared_turn.py"]
+test = "tests/test_pipeline_shared_turn.py"
+needs = ["T0206-12", "T0206-07", "T0206-10"]
+check = '''
+import json
+from meeting_notes.chunking import chunk_turns, format_turns
+from meeting_notes.pipeline import generate_notes
+from meeting_notes.speakers import split_turns
+talk = "\n".join(f"Omar: Point {i} of the roadmap was about the numbers of the last month and nothing else." for i in range(200))
+first, second = [format_turns(c).splitlines() for c in chunk_turns(split_turns(talk), 6000, overlap=1)][:2]
+assert first[-1] == second[0], "the last turn of the first part is the first turn of the second part"
+def listed(key, line, *versions):
+    """What the notes list when the shared turn is this line and each of the two parts words its entry differently."""
+    quote, left = line.split(": ", 1)[1], list(versions)
+    class Client:
+        def chat_json(self, model, system, user, schema=None):
+            answer = {"summary": "Talk.", "decisions": [], "action_items": [], "open_questions": []}
+            if line in user:
+                answer[key] = [dict(left.pop(0), quote=quote)]
+            return json.dumps(answer)
+    notes = generate_notes(talk.replace(first[-1], line), Client(), "fake-model")
+    return [e.task if key == "action_items" else e.text for e in getattr(notes, key)]
+tasks = [{"task": words, "owner": "Priya", "deadline": "Friday"} for words in ("Send the recap of the demo to the client", "Send a demo recap to the client")]
+got = listed("action_items", "Priya: I'll send the recap of the demo to the client by Friday.", *tasks)
+assert got == ["Send the recap of the demo to the client"], got
+got = listed("decisions", "Alex: We agreed to launch the new website on Tuesday.", {"text": "Launch the new website on Tuesday"}, {"text": "The new website launches on Tuesday"})
+assert got == ["Launch the new website on Tuesday"], got
+got = listed("open_questions", "Sam: Who pays for the translation of the brochure?", {"text": "Who pays for the translation of the brochure?"}, {"text": "Who pays for translating the brochure?"})
+assert got == ["Who pays for the translation of the brochure?"], got
 '''
