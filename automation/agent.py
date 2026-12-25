@@ -963,14 +963,19 @@ def develop(task, model, stats):
             notes += "\n" + lost[1]
         if files or locked:  # a retry often sends only the corrected file; the others stay as the model last wrote them
             files = {**previous, **files}
-        if own in files and syntax_error({own: files[own]}) and any(not p.startswith("tests/") for p in files):
+        untested = own and (syntax_error({own: files[own]}) if own in files else f"You must write the test file {own}.")
+        if untested and any(not p.startswith("tests/") for p in files):
             stats["own_test_failures"] = stats.get("own_test_failures", 0) + 1
             if stats["own_test_failures"] > 1 or attempt == tries:
-                files[own] = ready  # it cannot get its test right, but its code may be: the check itself becomes the test
+                files[own], untested = ready, ""  # it cannot get its test right, but its code may be: the check itself becomes the test
         if not files:
             problem = "No usable FILE blocks were found. Use the exact reply format."
-        elif own and own not in files:
-            problem = f"You must write the test file {own}."
+        elif untested:
+            problem, test_only, code = untested, locked, {p: c for p, c in files.items() if p != own}
+            if not (syntax_error(code) or twin_function(code, before) or doubled_line(code, before) or misplaced_copy(code, before)):
+                write_all(code)
+                if acceptance(task)[0] == 0:  # the code is right: do not let the model write it all again
+                    problem, test_only = f"The acceptance check passes. Keep the rest and write only {own}. {untested}", [own]
         elif broken := syntax_error(files) or twin_function(files, before) or doubled_line(files, before):
             problem, test_only = broken, locked
         elif lost := lost_tests(task, files, before, outdated) or misplaced_copy(files, before):
@@ -1034,7 +1039,7 @@ def develop(task, model, stats):
                                        f"```python\n{ready}```")
                         again, failed = failed, sorted(set(FAILED_TEST.findall(out)))
                         outdated |= set(re.findall(r"^FAILED (tests/\S+?\.py)::(\w+)", out, re.M))
-                        if (failed and failed == again and all(f in TEST_OWNERS and f in writable and f not in task["files"] for f in failed)
+                        if (failed and set(failed) <= set(again) and all(f in TEST_OWNERS and f in writable and f not in task["files"] for f in failed)
                                 and all("OLLAMA_MODEL" not in o["check"] and acceptance(o)[0] == 0 for o in broken)):
                             # The model had its chance to repair the code. The specifications of both tasks hold, so
                             # only the older test is out of date (stated in the commit).

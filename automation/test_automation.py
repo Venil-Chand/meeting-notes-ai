@@ -214,6 +214,20 @@ def test_develop_keeps_the_check_as_the_test_when_the_models_test_is_never_valid
     assert agent.develop({**TASK, "files": ["tests/test_calc.py"]}, "fake", stats)[0] == "blocked", stats["log"]
 
 
+def test_develop_asks_only_for_the_test_when_the_code_is_right(repo, monkeypatch):
+    code, test = GOOD.split("FILE: tests")[0], "FILE: tests" + GOOD.split("FILE: tests")[1]
+    for first, said in ((code, "You must write the test file"), (GOOD.replace("double(3) == 6", "double(3}) == 6"), "is not valid Python")):
+        prompts, stats = fake_model(monkeypatch, first, test)
+        status, detail, files = agent.develop(TASK, "fake", stats)
+        assert status == "done" and stats["attempts"] == 2 and not stats["test_from_check"], (detail, stats["log"])
+        assert said in stats["log"][0] and said in prompts[1] and "Your finished meeting_notes/calc.py" in prompts[1]
+        assert prompts[1].endswith("Files you may write: tests/test_calc.py (complete file)")
+        assert "return 2 * x" in files["meeting_notes/calc.py"] and "double(3) == 6" in files["tests/test_calc.py"]
+        agent.write_all({"meeting_notes/calc.py": None, "tests/test_calc.py": None})
+    prompts, stats = fake_model(monkeypatch, code.replace("2 * x", "3 * x"), GOOD)  # wrong code is written again, too
+    assert agent.develop(TASK, "fake", stats)[0] == "done" and "meeting_notes/calc.py (complete file)" in prompts[1]
+
+
 def test_develop_never_loses_finished_code_to_a_wrong_test(repo, monkeypatch):
     contradicting, code_only = GOOD.replace("assert double(3) == 6", "assert double(3) == 7"), GOOD.split("FILE: tests")[0]
     _, stats = fake_model(monkeypatch, contradicting, code_only)  # the retry repeats the code and leaves out the test
@@ -733,6 +747,17 @@ def test_develop_says_by_evidence_that_only_an_older_test_is_out_of_date(repo, m
     monkeypatch.setitem(agent.TEST_OWNERS, "tests/test_calc_old.py", {**owner, "check": "from meeting_notes.calc import double\nassert double(1) == 1\n"})
     prompts, stats = fake_model(monkeypatch, GOOD, GOOD, GOOD)
     assert agent.develop(TASK, "fake", stats)[0] == "blocked" and stats["attempts"] == 2, stats["log"]
+
+
+def test_develop_says_so_too_when_its_own_test_failed_at_first(repo, monkeypatch):
+    make_commit(repo, "meeting_notes/calc.py", "def double(x):\n    return x\n", "old", author=("O", "o@x"), committer=("O", "o@x"))
+    old = "from meeting_notes.calc import double\n\ndef test_old():\n    assert double(1) == 1\n"
+    make_commit(repo, "tests/test_a_old.py", old, "old test", author=("O", "o@x"), committer=("O", "o@x"))
+    monkeypatch.setitem(agent.TEST_OWNERS, "tests/test_a_old.py", {"id": "R-90", "title": "Zero", "check": "from meeting_notes.calc import double\nassert double(0) == 0\n"})
+    prompts, stats = fake_model(monkeypatch, GOOD.replace("== 6", "== 7"), GOOD, "FILE: tests/test_a_old.py\n```python\n" + old.replace("== 1", "== 2") + "```\n")
+    status, detail, files = agent.develop(TASK, "fake", stats)
+    assert status == "done" and stats["attempts"] == 3 and stats["updated_tests"] == ["tests/test_a_old.py"], (detail, stats["log"])
+    assert "Only an older test is out of date" in prompts[2] and prompts[2].endswith("Files you may write: tests/test_a_old.py (complete file)")
 
 
 def test_summarize_keeps_only_the_failing_lines():
