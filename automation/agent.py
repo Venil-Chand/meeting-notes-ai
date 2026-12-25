@@ -83,7 +83,7 @@ def run(cmd, timeout=900):
                            errors="replace", timeout=timeout)
         return p.returncode, (p.stdout + p.stderr).strip()  # whole: summarize() picks the lines; a cut tail loses the error
     except subprocess.TimeoutExpired:
-        return 124, f"timed out after {timeout}s"
+        return 124, f"timed out after {timeout}s: something never ends, for example a loop or a replaced function in your test that calls itself"
 
 
 def pytest(*paths):
@@ -586,22 +586,25 @@ def without_needless_imports(path, text):
 
 
 def with_functions_first(text):
-    """Functions of a script go above the first line that needs them, directly or through another function: a small model
-    writes them below it, and when told to move them it lost lines."""
+    """Functions and imports of a script go above the first line that needs them, directly or through another function: a
+    small model writes them below it, and when told to move them it lost lines."""
     try:
         nodes = ast.parse(text).body
     except (SyntaxError, ValueError):
         return text
-    functions = {n.name: n for n in nodes if isinstance(n, ast.FunctionDef)}
+    places = {n.name: n for n in nodes if isinstance(n, ast.FunctionDef)}
+    for n in nodes:
+        for a in n.names if isinstance(n, (ast.Import, ast.ImportFrom)) else ():
+            places.setdefault((a.asname or a.name).split(".")[0], n)
     for i, n in enumerate(nodes):
         if isinstance(n, (ast.FunctionDef, ast.ClassDef)):
             continue
         needed, todo = set(), [n]
         while todo:
-            new = {x.id for x in ast.walk(todo.pop()) if isinstance(x, ast.Name)} & functions.keys() - needed
+            new = {x.id for x in ast.walk(todo.pop()) if isinstance(x, ast.Name)} & places.keys() - needed
             needed |= new
-            todo += [functions[f] for f in new]
-        late = [f for f in nodes[i + 1:] if isinstance(f, ast.FunctionDef) and f.name in needed]
+            todo += [places[f] for f in new]
+        late = [f for f in nodes[i + 1:] if any(f is places[name] for name in needed)]
         if late:
             lines, at = text.splitlines(), start(n) - 1
             while at and lines[at - 1].startswith("#"):

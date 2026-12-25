@@ -879,6 +879,11 @@ def test_functions_move_above_the_line_that_needs_them():
     assert agent.with_functions_first(f"{head}{call}\n\n{go}\n\n{show}\n\nst.write('end')\n") == f"{head}\n\n{go}\n\n{show}\n\n{call}\n\nst.write('end')\n"
     for right in (f"{head}\n\n{go}\n\n{show}\n\n{call}", f"{show}\n\nclass A:\n    def a(self):\n        late()\n\n\ndef late():\n    return 1\n", "def broken(:\n"):
         assert agent.with_functions_first(right) == right
+    use, late = "def go():\n    st.write(now())\n", "from clock import now"
+    moved = agent.with_functions_first(f"{head}\n\n{use}\n\ngo()\n{late}\nst.write(now())\n")
+    assert moved.index(late) < moved.index("\ngo()") and moved.count(late) == 1 and moved.endswith("go()\nst.write(now())\n"), moved
+    for right in (f"{head}{late}\n\n\n{use}\n\ngo()\n{late}\n", f"{head}\n\n{use}\n\nif ready:\n    {late}\n    go()\n"):
+        assert agent.with_functions_first(right) == right
 
 
 def test_needless_imports_go():
