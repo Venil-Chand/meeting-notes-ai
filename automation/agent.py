@@ -526,6 +526,36 @@ def import_line(name):
     return f"import {name}" if name in sys.stdlib_module_names else f"from typing import {name}" if name in typing.__all__ else ""
 
 
+def taken_from(path):
+    """The names that other files of the project import from this one."""
+    code = "\n".join(p.read_text(encoding="utf-8") for d in ("", "meeting_notes", "evaluation", "tests") for p in (ROOT / d).glob("*.py"))
+    module = re.escape(path[:-3].replace("/", "."))
+    return set(re.findall(r"\w+", " ".join(re.findall(rf"^\s*from {module} import (\([^)]*\)|.*)", code, re.M))))
+
+
+def with_functions_outside(path, text):
+    """A function that another file imports goes directly above the function it stands in: a small model put it there in
+    every attempt, also after it was told. One that uses values of the outer function stays."""
+    try:
+        body = ast.parse(text).body
+    except (SyntaxError, ValueError):
+        return text
+    bound = lambda nodes: {getattr(n, "asname", None) or getattr(n, "name", None) or getattr(n, "id", None) or n.arg for n in nodes  # noqa: E731
+                           if isinstance(n, (ast.arg, ast.alias, ast.FunctionDef)) or isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load)}
+    wanted = taken_from(path) - {defined(n) for n in body}
+    for outer in body:
+        for f in outer.body if isinstance(outer, ast.FunctionDef) else ():
+            own = set(ast.walk(f))
+            if isinstance(f, ast.FunctionDef) and f.name in wanted and not (
+                    {n.id for n in own if isinstance(n, ast.Name)} - bound(own)) & bound(set(ast.walk(outer)) - own - {outer}):
+                lines = text.splitlines()
+                moved = [line[f.col_offset:] for line in lines[start(f) - 1:f.end_lineno]]
+                del lines[start(f) - 1:f.end_lineno]
+                lines[start(outer) - 1:start(outer) - 1] = [*moved, "", ""]
+                return with_functions_outside(path, "\n".join(lines) + "\n")
+    return text
+
+
 def with_needed_names(path, old, text):
     """A function or constant that the answer left out comes back while another file imports it: no task deletes one, but
     a small model puts a new function in place of an old one, and did so again after it was told."""
@@ -534,9 +564,7 @@ def with_needed_names(path, old, text):
     except (SyntaxError, ValueError):
         return text
     if lost := was.keys() - now.keys():
-        code = "\n".join(p.read_text(encoding="utf-8") for d in ("", "meeting_notes", "evaluation", "tests") for p in (ROOT / d).glob("*.py"))
-        module = re.escape(path[:-3].replace("/", "."))
-        wanted = set(re.findall(r"\w+", " ".join(re.findall(rf"^\s*from {module} import (\([^)]*\)|.*)", code, re.M))))
+        wanted = taken_from(path)
         for n in [was[key] for key in was if key in lost & wanted]:
             text = splice(text, "\n".join(old.splitlines()[start(n) - 1:n.end_lineno]))
     return text
@@ -626,7 +654,8 @@ def with_functions_first(text):
 
 def repaired(path, old, text):
     """The file with those slips corrected that have only one right answer."""
-    return without_needless_imports(path, with_functions_first(with_missing_imports(with_needed_names(path, old, text))))
+    text = with_missing_imports(with_needed_names(path, old, with_functions_outside(path, text)))
+    return without_needless_imports(path, with_functions_first(text))
 
 
 def summarize(problem, limit=25):

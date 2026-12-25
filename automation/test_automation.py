@@ -1179,6 +1179,18 @@ def test_a_function_that_another_module_has_is_imported_not_copied(repo):
     assert agent.twin_function({"meeting_notes/selfcheck.py": main}, {"meeting_notes/selfcheck.py": None}) == ""
 
 
+def test_a_function_that_another_file_imports_moves_out_of_the_function_it_stands_in(repo):
+    """is_unclear stood inside filter_decisions in all seven answers, and pipeline.py imports it."""
+    agent.write_all({"meeting_notes/pipeline.py": "from meeting_notes.calc import keep, is_unclear\n"})
+    nested = ("def keep(items):\n    \"\"\"Keep some.\"\"\"\n\n    def is_unclear(item):\n        text = item.strip()\n        return not text\n\n"
+              "    return [item for item in items if is_unclear(item)]\n")
+    fixed = agent.repaired("meeting_notes/calc.py", None, nested)
+    assert fixed.startswith("def is_unclear(item):\n    text = item.strip()\n    return not text\n\n\ndef keep(items):\n"), fixed
+    assert fixed.count("def is_unclear") == 1 and agent.repaired("meeting_notes/calc.py", None, fixed) == fixed
+    for stays in (nested.replace("not text", "text in items"), nested.replace("is_unclear", "is_short")):  # needs items; nobody imports it
+        assert agent.repaired("meeting_notes/calc.py", None, stays) == stays
+
+
 def test_a_line_repeated_beside_a_change_goes_back_to_the_model():
     """The answer added a line above 'kept = clean(notes)' and wrote that line again. A later task then found two places for its change."""
     old = "def f(notes):\n    kept = clean(notes)\n    return kept\n"
