@@ -223,7 +223,7 @@ title = "Disable Generate until a transcript is ready"
 complexity = "S"
 objective = "A Generate button that does nothing before a transcript is chosen confuses people."
 behaviour = "app.py disables 'Generate notes' while st.session_state has no transcript and shows st.caption('Choose a transcript first.')."
-hint = "Before the button: ready = bool(st.session_state.get('transcript')). Then the existing call st.button('Generate notes') gets the argument disabled=not ready. What stands behind this call on the same line, or st.session_state.pop('try_again', False), stays there, and the whole indented block under the line stays exactly as it is; do not call st.button a second time. After that block, at the left margin: if not ready: st.caption('Choose a transcript first.'). Above the button nothing changes: the line replace = st.checkbox('Replace my edits') ... must stay above it, because the block under the button uses replace, and so must the 'Show example results' block if app.py has one."
+hint = "Three small changes in app.py; every other line stays.\n1. Directly above the line that starts with if st.button('Generate notes' write this new line, without indentation:\nready = bool(st.session_state.get('transcript'))\n2. In that line itself the call st.button('Generate notes') becomes st.button('Generate notes', disabled=not ready). What stands behind the call on the same line, or st.session_state.pop('try_again', False), stays there.\n3. Directly below the indented block of this button write, without indentation:\nif not ready:\n    st.caption('Choose a transcript first.')"
 files = ["app.py", "tests/test_app_generate_disabled.py"]
 test = "tests/test_app_generate_disabled.py"
 needs = ["T0124-08"]
@@ -260,6 +260,7 @@ button("Use this sample")[0].click().run(timeout=60)
 assert not (errors := [e.message for e in at.exception]), errors
 assert len(button("Clear transcript and results")) == 1
 button("Generate notes")[0].click().run(timeout=60)
+assert not at.error, f"the app shows an error after 'Generate notes': {[e.value for e in at.error]}"
 assert at.session_state["notes"].action_items
 button("Clear transcript and results")[0].click().run(timeout=60)
 assert not (errors := [e.message for e in at.exception]), errors
@@ -273,7 +274,7 @@ title = "Explain what is happening while notes are generated"
 complexity = "S"
 objective = "On a laptop CPU generation takes a while. Naming the model and, for long meetings, the part being processed reassures people."
 behaviour = "progress_message(model, done=None, total=None) in meeting_notes/render.py returns the texts in the check. app.py uses it as the spinner text and shows a progress bar, with the same function for its text, only for meetings that are processed in parts."
-hint = "render.py: if done is None: return f'Generating notes with {model}. This can take a minute on a laptop.'; otherwise return f'Generating notes with {model}: part {done} of {total}.'\napp.py, only around the call of generate_notes; everything else stays:\n1. These lines go directly above the line that starts with with st.spinner(, with the same indentation. If there are older lines there that make a progress bar or an on_progress function, these take their place:\narea = st.empty()\ndef on_progress(done, total):\n    if total > 1:\n        area.progress(done / total, text=progress_message(MODEL, done, total))\nMODEL stands for the chosen model, written as in the call of generate_notes.\n2. The spinner gets the text progress_message(MODEL).\n3. The call of generate_notes gets on_progress=on_progress, if it does not have it yet.\nA short meeting then leaves no empty bar behind.\nThe test compares both texts of progress_message and asserts that 'progress_message(' stands in the text of app.py; it does not look for the bar on the page."
+hint = "render.py: if done is None: return f'Generating notes with {model}. This can take a minute on a laptop.'; otherwise return f'Generating notes with {model}: part {done} of {total}.'\napp.py: import progress_message from meeting_notes.render, too. All other changes are around the call of generate_notes; everything else stays:\n1. These lines go directly above the line that starts with with st.spinner(, with the same indentation. If there are older lines there that make a progress bar or an on_progress function, these take their place:\narea = st.empty()\ndef on_progress(done, total):\n    if total > 1:\n        area.progress(done / total, text=progress_message(MODEL, done, total))\nMODEL stands for the chosen model, written as in the call of generate_notes.\n2. The spinner gets the text progress_message(MODEL).\n3. The call of generate_notes gets on_progress=on_progress, if it does not have it yet.\nA short meeting then leaves no empty bar behind.\nThe test compares both texts of progress_message and asserts that 'progress_message(' stands in the text of app.py; it does not look for the bar on the page."
 files = ["meeting_notes/render.py", "app.py", "tests/test_render_progress_message.py"]
 test = "tests/test_render_progress_message.py"
 needs = ["T0124-08", "T0206-07"]
@@ -295,6 +296,7 @@ def texts_for(transcript):
     at.run(timeout=60)
     [b for b in at.button if b.label == "Generate notes"][0].click().run(timeout=60)
     assert not (errors := [e.message for e in at.exception]), errors
+    assert not at.error, f"the app shows an error after 'Generate notes': {[e.value for e in at.error]}"
     assert at.session_state["notes"].action_items
     return set(said)
 promise = "Priya: I'll check the pricing page by Friday."
@@ -330,6 +332,7 @@ at.run(timeout=60)
 generate = [b for b in at.button if b.label == "Generate notes"]
 assert len(generate) == 1 and generate[0].proto.shortcut.lower() == "alt+g", [b.proto.shortcut for b in generate]
 generate[0].click().run(timeout=60)
+assert not at.error, f"the app shows an error after 'Generate notes': {[e.value for e in at.error]}"
 assert at.session_state["notes"].action_items
 '''
 
@@ -729,6 +732,7 @@ at.session_state["transcript"] = "Priya: I'll check the pricing page by Friday."
 at.run(timeout=60)
 [b for b in at.button if b.label == "Generate notes"][0].click().run(timeout=60)
 assert not (errors := [e.message for e in at.exception]), errors
+assert not at.error, f"the app shows an error after 'Generate notes': {[e.value for e in at.error]}"
 assert at.session_state["notes"].action_items and not fold(at).proto.expanded, "folded directly after generating: draw the page again with st.rerun() once the new notes are stored"
 '''
 

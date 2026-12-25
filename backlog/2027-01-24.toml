@@ -173,6 +173,7 @@ at = AppTest.from_file(os.path.abspath("app.py")).run(timeout=60)
 [b for b in at.button if b.label == "Use this sample"][0].click().run()
 [b for b in at.button if b.label == "Generate notes"][0].click().run()
 assert not (errors := [e.message for e in at.exception]), errors
+assert not at.error, f"the app shows an error after 'Generate notes': {[e.value for e in at.error]}"
 assert isinstance(at.session_state["notes"], MeetingNotes)
 text = " ".join(m.value for m in at.markdown)
 assert "Priya" in text and "Friday" in text
