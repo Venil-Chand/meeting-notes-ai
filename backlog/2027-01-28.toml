@@ -213,3 +213,30 @@ for value, name in {"Priya (implied)": "Priya", "Priya Shah (Assumed)": "Priya S
 assert resolve_owner("not specified", ["Priya Shah"]) == "Unassigned"
 assert resolve_owner("priya (implied)", ["Priya Shah", "Sam"]) == "Priya Shah"
 '''
+
+[[tasks]]
+id = "T0128-11"
+title = "Leave a promise of the whole group without an owner"
+complexity = "S"
+objective = "'We'll send the recap' was given to the person who said it, although nobody took the task personally. Unassigned shows that somebody still has to pick it up."
+behaviour = "is_group_promise(owner, quote, transcript) in meeting_notes/owners.py is True when the quote is a promise of the group, starting with we'll or we will, also behind one opening word such as And or Good, and the owner is only the person who said it. owner_from_quote then returns 'Unassigned'. An owner who did not say the quote stays, because somebody named that person."
+hint = "1. Directly above def owner_from_quote add the function is_group_promise(owner, quote, transcript). It returns False when re.match(r\"\\W*(?:\\w+\\W+)?we(?:'ll| will)\\b\", quote, re.IGNORECASE) finds nothing. Otherwise find who said it: go through split_turns(transcript) and take the speaker of the first turn whose text contains the stripped quote, both in lower case. Return speaker.lower().startswith(owner.lower()): the full name 'priya shah' starts with the owner 'priya', not the other way round. Without such a turn return False.\n2. owner_from_quote uses it: one new line directly below its docstring and above its first step, if is_group_promise(owner, quote, transcript): return 'Unassigned'. Without this line nothing changes in the notes. Every other line of the file stays word for word."
+files = ["meeting_notes/owners.py", "tests/test_owners_group.py"]
+test = "tests/test_owners_group.py"
+needs = ["T0128-05", "T0128-06"]
+check = '''
+from meeting_notes.models import MeetingNotes
+from meeting_notes.owners import clean_owners, is_group_promise
+t = "Alex: The client liked the demo.\nPriya Shah: Great. We'll send the recap to the client by Friday.\nAlex: I'll book the next call. And we will print the banner."
+assert is_group_promise("Priya", "We'll send the recap to the client by Friday.", t), "Priya Shah said this for the whole group"
+assert is_group_promise("Alex", "And we will print the banner.", t), "one opening word may stand in front of we will"
+assert not is_group_promise("Alex", "We'll send the recap to the client by Friday.", t), "Alex did not say this"
+assert not is_group_promise("Alex", "I'll book the next call.", t) and not is_group_promise("Priya Shah", "", t)
+def owner(name, quote):
+    return clean_owners(MeetingNotes(action_items=[{"task": "Do it", "owner": name, "quote": quote}]), t).action_items[0].owner
+found = owner("Priya", "We'll send the recap to the client by Friday.")
+assert found == "Unassigned", f"owner_from_quote has to use is_group_promise: Unassigned, not {found}"
+assert owner("Alex", "We'll send the recap to the client by Friday.") == "Alex", "Alex did not say this, so somebody named Alex: the owner stays"
+assert owner("Alex", "I'll book the next call.") == "Alex" and owner("I", "I'll book the next call.") == "Alex", "promises with I'll stay as they are"
+assert owner("Priya Shah", "") == "Priya Shah"
+'''

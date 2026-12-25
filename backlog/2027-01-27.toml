@@ -80,11 +80,11 @@ assert find_assignments(t) == [
 
 [[tasks]]
 id = "T0127-05"
-title = "Record shared 'we will' tasks as unassigned"
+title = "Record tasks that nobody has taken yet as unassigned"
 complexity = "S"
-objective = "'We'll send the recap' is a task with no single owner. It should still be captured, marked Unassigned, so someone picks it up."
-behaviour = "find_shared_commitments(transcript) in meeting_notes/commitments.py returns {task, owner: 'Unassigned', quote} for sentences starting with We'll or We will that are not questions and whose task does not start with see, think or try."
-hint = "Only add the new function at the end of meeting_notes/commitments.py; every existing line stays word for word. Use the same two loops as find_commitments: over split_turns(transcript), then over the sentences of the text. Steps for each sentence:\n1. Skip it when it ends with '?'.\n2. m = re.match(r\"(We'll|We will)\\s+(.+)\", sentence). Skip the sentence without a match.\n3. task = m.group(2).rstrip('.!').strip(). Skip the sentence when nothing is left of the task.\n4. The task still has its original letters here. Skip it when task.split()[0].lower() is one of see, think, try.\n5. Only now write its first letter large, task[0].upper() + task[1:], and append the dict with task, owner 'Unassigned' and the sentence as quote.\nExample: 'We will see.' and 'We will ...' give nothing."
+objective = "'We'll send the recap' and 'Somebody should order a headset' are tasks with no single owner. They should still be captured, marked Unassigned, so someone picks them up."
+behaviour = "find_shared_commitments(transcript) in meeting_notes/commitments.py returns {task, owner: 'Unassigned', quote} for sentences that are not questions, start with We'll, We will or with Somebody or Someone and should, must, has to or needs to, and whose task starts with a clear task verb: ask, book, buy, call, check, contact, draft, email, finish, invite, order, prepare, print, publish, send, share, tell, update or write. 'We'll go with green' is a decision and 'We will need a room' is a wish, so both give nothing."
+hint = "Only add a tuple SHARED_VERBS with the 19 verbs named above and below it the new function, both at the end of meeting_notes/commitments.py; every existing line stays word for word. Use the same two loops as find_commitments: over split_turns(transcript), then over the sentences of the text. Steps for each sentence:\n1. Skip it when it ends with '?'.\n2. m = re.match(r\"(We'll|We will|(?:Somebody|Someone) (?:should|must|has to|needs to))\\s+(.+)\", sentence). Skip the sentence without a match.\n3. task = m.group(2).rstrip('.!').strip(). Skip the sentence when nothing is left of the task.\n4. The task still has its original letters here. Skip it when task.split()[0].lower() is not in SHARED_VERBS.\n5. Only now write its first letter large, task[0].upper() + task[1:], and append the dict with task, owner 'Unassigned' and the sentence as quote.\nExample: 'We will see.' and 'We will ...' give nothing."
 files = ["meeting_notes/commitments.py", "tests/test_commitments_shared.py"]
 test = "tests/test_commitments_shared.py"
 needs = ["T0121-03"]
@@ -94,7 +94,10 @@ t = "Alex: We'll send the recap to the client. We will see.\nPriya: Will we need
 got = find_shared_commitments(t)
 assert [c["task"] for c in got] == ["Send the recap to the client"], ("only this one is a task; 'We will see' is none", [c["task"] for c in got])
 assert got == [{"task": "Send the recap to the client", "owner": "Unassigned", "quote": "We'll send the recap to the client."}], got
-assert find_shared_commitments("Sam: We will ... We'll think about it.") == []
+assert find_shared_commitments("Sam: We will ... We'll think about it. We'll go with green. We will need a room.") == [], "only the clear task verbs count"
+assert [c["task"] for c in find_shared_commitments("Ben: We will print the banner this week.\nKim: We'll ask the hall. We'll invite the neighbours!")] == ["Print the banner this week", "Ask the hall", "Invite the neighbours"]
+some = find_shared_commitments("Nina: Somebody should order a new headset for the desk.\nOmar: Someone needs to call the bank! Someone should have asked me. Somebody has to book the hall?")
+assert [(c["task"], c["owner"]) for c in some] == [("Order a new headset for the desk", "Unassigned"), ("Call the bank", "Unassigned")], some
 '''
 
 [[tasks]]
@@ -102,15 +105,15 @@ id = "T0127-06"
 title = "Combine all commitment rules in transcript order"
 complexity = "S"
 objective = "Later steps need one list of rule-found tasks, without duplicates and in the order they were said."
-behaviour = "all_commitments(transcript) in meeting_notes/commitments.py merges find_commitments, find_accepted_requests and find_assignments, removes duplicates by (owner, lower-case task) and sorts by where each quote appears in the transcript."
-hint = "items = find_commitments(t) + find_accepted_requests(t) + find_assignments(t); dedupe with a seen set; sorted(items, key=lambda c: t.find(c['quote']))."
+behaviour = "all_commitments(transcript) in meeting_notes/commitments.py merges find_commitments, find_accepted_requests, find_assignments and find_shared_commitments, removes duplicates by (owner, lower-case task) and sorts by where each quote appears in the transcript."
+hint = "items = find_commitments(t) + find_accepted_requests(t) + find_assignments(t) + find_shared_commitments(t); dedupe with a seen set; sorted(items, key=lambda c: t.find(c['quote']))."
 files = ["meeting_notes/commitments.py", "tests/test_commitments_all.py"]
 test = "tests/test_commitments_all.py"
-needs = ["T0127-01", "T0127-03", "T0127-04"]
+needs = ["T0127-01", "T0127-03", "T0127-04", "T0127-05"]
 check = '''
 from meeting_notes.commitments import all_commitments
-t = "Alex: Jordan will draft the plan.\nAlex: Sam, can you update the FAQ?\nSam: Sure.\nPriya: I'll book the room. I'll book the room.\nJordan: Fine."
-assert [(c["owner"], c["task"]) for c in all_commitments(t)] == [("Jordan", "Draft the plan"), ("Sam", "Update the FAQ"), ("Priya", "Book the room")]
+t = "Alex: Jordan will draft the plan.\nAlex: Sam, can you update the FAQ?\nSam: Sure.\nPriya: I'll book the room. I'll book the room.\nJordan: Fine. We'll send the recap."
+assert [(c["owner"], c["task"]) for c in all_commitments(t)] == [("Jordan", "Draft the plan"), ("Sam", "Update the FAQ"), ("Priya", "Book the room"), ("Unassigned", "Send the recap")]
 '''
 
 [[tasks]]
@@ -227,11 +230,11 @@ assert owners == ["Priya", "Sam"], ("Sam promised another task", owners)
 
 [[tasks]]
 id = "T0127-10"
-title = "Find promises that start with OK or Sure"
+title = "Find promises that start with OK, Sure or Then"
 complexity = "S"
 objective = "People say 'OK, I'll call the bank' or 'Sure, I'll write to them'. If the model misses such a promise, the rules must find it. A task 'Do that' helps nobody."
-behaviour = "find_commitments in meeting_notes/commitments.py also finds a promise behind one opening word and a comma: ok, okay, yes, yeah, sure, right, fine, alright, great, no problem or of course. The quote stays the whole sentence. find_commitments and find_accepted_requests skip a task that only points back to something said before, such as 'Do that', 'Do it by Friday', 'Make it by tomorrow', 'Move it to Friday' or 'Take care of it'."
-hint = "Two changes in meeting_notes/commitments.py; every other line stays word for word.\n1. In find_commitments there is one line m = re.match(r\"(I'll|I will|I'm going to|I can(?= take))...\", sentence, re.IGNORECASE). Its pattern stays as it is; only its second argument changes from sentence to start. Directly above this line stands the new line start = re.sub(r\"^(?:ok|okay|yes|yeah|sure|right|fine|alright|great|no problem|of course),\\s+\", '', sentence, flags=re.IGNORECASE). All lines below it stay as they are: the task still comes from m.group(2), and the quote is still sentence.\n2. Below the imports add the constant POINTS_BACK = r\"(?:do|make|move|handle|sort|look into|take care of) (?:that|it|this)\\b\". The tasks that only point back are taken out at the very end: find_commitments ends with return commitments, and find_accepted_requests also ends with a return of its complete list. Change only this last return in both functions to return [c for c in NAME if not re.match(POINTS_BACK, c['task'], re.IGNORECASE)], where NAME is the name the list already has in that function. Nothing inside the loops changes for this."
+behaviour = "find_commitments in meeting_notes/commitments.py also finds a promise behind one opening word and a comma: ok, okay, yes, yeah, sure, right, fine, alright, great, no problem or of course; and behind then, so, and or but, as in 'Then I'll ring the college' or 'OK, then I'll ring them'. The quote stays the whole sentence. find_commitments and find_accepted_requests skip a task that only points back to something said before, such as 'Do that', 'Do it by Friday', 'Make it by tomorrow', 'Move it to Friday' or 'Take care of it'."
+hint = "Two changes in meeting_notes/commitments.py; every other line stays word for word.\n1. In find_commitments there is one line m = re.match(r\"(I'll|I will|I'm going to|I can(?= take))...\", sentence, re.IGNORECASE). Its pattern stays as it is; only its second argument changes from sentence to start. Directly above this line stands the new line start = re.sub(r\"^(?:(?:ok|okay|yes|yeah|sure|right|fine|alright|great|no problem|of course),\\s+)?(?:(?:then|so|and|but)\\s+(?=I))?\", '', sentence, flags=re.IGNORECASE). All lines below it stay as they are: the task still comes from m.group(2), and the quote is still sentence.\n2. Below the imports add the constant POINTS_BACK = r\"(?:do|make|move|handle|sort|look into|take care of) (?:that|it|this)\\b\". The tasks that only point back are taken out at the very end: find_commitments ends with return commitments, and find_accepted_requests also ends with a return of its complete list. Change only this last return in both functions to return [c for c in NAME if not re.match(POINTS_BACK, c['task'], re.IGNORECASE)], where NAME is the name the list already has in that function. Nothing inside the loops changes for this."
 files = ["meeting_notes/commitments.py", "tests/test_commitments_openers.py"]
 test = "tests/test_commitments_openers.py"
 needs = ["T0127-02", "T0127-03"]
@@ -241,6 +244,8 @@ t = ("Lucy: Sure, I'll write to the parents by Monday.\nSam: OK, I'll call the b
 got = [(c["owner"], c["task"], c["quote"]) for c in find_commitments(t)]
 assert got == [("Lucy", "Write to the parents by Monday", "Sure, I'll write to the parents by Monday."), ("Sam", "Call the bank", "OK, I'll call the bank."),
                ("Sam", "Take the slides", "No problem, I can take the slides."), ("Mia", "Book the hall", "Yes, I will book the hall.")], got
+then = [(c["task"], c["quote"]) for c in find_commitments("Mia: Then I'll ring the college on Thursday.\nLeo: OK, then I'll ask them. So I'll wait. And it is late.")]
+assert then == [("Ring the college on Thursday", "Then I'll ring the college on Thursday."), ("Ask them", "OK, then I'll ask them."), ("Wait", "So I'll wait.")], then
 assert find_commitments("Sam: OK, I'll do that.\nMia: I'll take care of it by Friday.\nSam: I will make it by tomorrow. Sure, I'll move it to Friday.") == [], "these tasks only point back"
 assert find_commitments("Sam: OK, I'll think about it. OK, will I?") == []
 assert find_accepted_requests("Alex: Sam, can you do that?\nSam: Sure.") == [], "Do that is no task"

@@ -349,3 +349,32 @@ c = Recording()
 generate_notes("Priya: I'll check the pricing page by Friday.", c, "fake-model")
 assert c.schema == s, "generate_notes must send answer_schema() with the request"
 '''
+
+[[tasks]]
+id = "T0124-11"
+title = "Show the model the shape of its answer"
+complexity = "S"
+objective = "Gemma 4 ended every list after one entry and skipped real decisions and tasks. With the shape of the answer in front of it the same model listed all of them, with exact quotes and without invented additions to a deadline."
+behaviour = "SYSTEM_PROMPT in meeting_notes/prompts.py ends with the sentence 'Shape of the answer, with as many entries in each list as the meeting has:' and, on the next line, a JSON example of the answer with the keys summary, decisions, action_items and open_questions. Each of the three lists shows two entries with all their fields, and every value is '...'."
+hint = "Change only the text of SYSTEM_PROMPT: add the sentence and the JSON line at its end; every line above stays word for word. SYSTEM_PROMPT stays a plain string, so the curly brackets stand as they are.\nThe JSON stands on one single line and is valid JSON with double quotes. summary comes first. An entry of decisions and an entry of open_questions have the fields text and quote; an entry of action_items has task, owner, deadline and quote, in this order. Write two entries into every list, so the model sees that a list can have several. Every value is \"...\", because small models copy invented examples into their notes."
+files = ["meeting_notes/prompts.py", "tests/test_prompts_shape.py"]
+test = "tests/test_prompts_shape.py"
+needs = ["T0124-01"]
+check = '''
+import json
+from meeting_notes.prompts import SYSTEM_PROMPT
+lines = [line.strip() for line in SYSTEM_PROMPT.splitlines() if line.strip()]
+at = [i for i, line in enumerate(lines) if "as many entries in each list as the meeting has" in line]
+assert len(at) == 1, f"the sentence about the shape stands in SYSTEM_PROMPT once, not {len(at)} times"
+line = (lines[at[0] + 1:] or [""])[0]
+assert line.startswith("{") and line.endswith("}"), f"directly below this sentence stands the whole JSON example on one line, not: {line!r}"
+shape = json.loads(line)
+fields = {"decisions": ["text", "quote"], "action_items": ["task", "owner", "deadline", "quote"], "open_questions": ["text", "quote"]}
+assert list(shape) == ["summary", *fields], list(shape)
+for name, keys in fields.items():
+    assert [list(entry) for entry in shape[name]] == [keys, keys], f"{name} shows two entries with the fields {keys}, not {shape[name]}"
+    assert all(value == "..." for entry in shape[name] for value in entry.values()), f"every value is '...', not {shape[name]}"
+assert shape["summary"] == "...", shape["summary"]
+for phrase in ("Unassigned", "Not specified", "exact words", "confirmed", "next Friday"):
+    assert phrase in SYSTEM_PROMPT, f"the rules above stay; this is missing now: {phrase}"
+'''

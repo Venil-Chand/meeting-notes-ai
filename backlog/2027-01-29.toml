@@ -202,7 +202,7 @@ title = "Remove the owner's name from the task text"
 complexity = "S"
 objective = "'Priya to check the pricing page' repeats the owner, who has a column of their own."
 behaviour = "clean_task_text(task, owner) in meeting_notes/owners.py removes a leading '<owner> to', '<owner> will' or '<owner>:' (case-insensitive) and capitalises the first letter."
-hint = "re.sub(rf'^{re.escape(owner)}(?:\\s+(?:to|will)\\s+|\\s*:\\s*)', '', task, flags=re.IGNORECASE); the spaces around to and will are needed, so the task 'Sam Tomlinson will call the bank' of the owner Sam stays as it is. Then text[:1].upper() + text[1:]."
+hint = "Add the function directly above def normalize_owner; nothing else in the file changes. Its steps: text = re.sub(rf'^{re.escape(owner)}(?:\\s+(?:to|will)\\s+|\\s*:\\s*)', '', task, flags=re.IGNORECASE); the spaces around to and will are needed, so the task 'Sam Tomlinson will call the bank' of the owner Sam stays as it is. Then return text[:1].upper() + text[1:]."
 files = ["meeting_notes/owners.py", "tests/test_owners_task_text.py"]
 test = "tests/test_owners_task_text.py"
 check = '''
