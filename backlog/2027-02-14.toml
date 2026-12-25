@@ -27,15 +27,25 @@ id = "T0214-02"
 title = "Write the release notes"
 complexity = "S"
 objective = "People trying the app for the first time need a short list of what it does, in plain words."
-behaviour = "docs/release-notes.md with a '## 1.0.0' section listing the features (transcript input, generation, decisions, action items, open questions, editing, Markdown and CSV exports, privacy, evaluation, Gemma 4 default) and linking limitations.md."
-hint = "One bullet per feature; end with a link to limitations.md."
+behaviour = "docs/release-notes.md has the title '# Release notes' on its first line, the heading '## 1.0.0' and below it one list line for each feature (transcript input, generation, decisions, action items, open questions, editing, Markdown and CSV exports, privacy, evaluation, Gemma 4 default), each a complete sentence. The last line links limitations.md."
+hint = "Write complete sentences of your own from the facts below; every line of text starts with a capital letter and ends with a full stop. Describe only these facts.\nThe file is Markdown: its very first line is '# Release notes', with nothing above it. Then '## 1.0.0' and the sentence that this is the first release. Then one list line for each feature that says what people can do with it, with at least five words.\nFacts: a transcript is pasted, uploaded or taken from an invented sample. A local model in Ollama writes the notes; Gemma 4 is the default. The notes hold a summary, confirmed decisions, action items with owner and deadline, and open questions. Every entry shows its quote from the transcript. All notes can be edited. They are saved as Markdown, the action items also as CSV. Privacy: transcripts stay on the computer. An evaluation scores a model on invented meetings.\nThe last line says that the known limits are described in [limitations.md](limitations.md)."
 files = ["docs/release-notes.md", "tests/test_docs_release_notes.py"]
 test = "tests/test_docs_release_notes.py"
 check = '''
 text = open("docs/release-notes.md", encoding="utf-8").read()
-assert "## 1.0.0" in text and "limitations.md" in text
+lines = text.splitlines()
+assert lines[0] == "# Release notes", f"the first line must be '# Release notes', not {lines[0]!r}"
+heads = [l for l in lines if l.startswith("#")]
+assert heads == ["# Release notes", "## 1.0.0"], f"only these two headings: # Release notes and ## 1.0.0; the page has {heads}"
+assert "(limitations.md)" in text, "end with the link [limitations.md](limitations.md)"
 for word in ("transcript", "action item", "decision", "open question", "Markdown", "CSV", "privacy", "evaluation", "Gemma 4"):
-    assert word.lower() in text.lower(), word
+    assert word.lower() in text.lower(), f"this feature is missing: {word}"
+points = [l for l in lines if l.startswith("- ")]
+assert len(points) >= 7 and all(len(p.split()) > 5 for p in points), f"one list line for each feature, a whole sentence with at least five words: {points}"
+for line in lines:
+    words = line.lstrip("-*0123456789. ")
+    if words and not line.startswith(("#", "|")):
+        assert words[0].isupper() and line.rstrip()[-1] in ".:!?", f"write complete sentences, one paragraph on one line, with a capital letter first and a full stop at the end: {line}"
 '''
 
 [[tasks]]
@@ -43,17 +53,22 @@ id = "T0214-03"
 title = "Add a documentation index"
 complexity = "S"
 objective = "With several guides, one page linking them all in a sensible order is the natural starting point."
-behaviour = "docs/index.md links every other .md file in docs/ with a one-line description each."
-hint = "Take the files in docs/ from the list of project files above and write '- [Title](file.md): description' lines."
+behaviour = "docs/index.md has the title '# Documentation' and one list line, with a link and a true description, for every other .md file in docs/."
+hint = "The first line is '# Documentation'. Then one line for every .md file in docs/ that stands in the list of project files above, and for no other file: '- [Title](file.md): One sentence that says what the reader finds there.'\nFacts for the sentences: install-windows.md has every step from the download to the start on Windows. setup-macos-linux.md has the same for macOS and Linux. user-guide.md explains how to bring in a transcript and how to generate, edit and download notes. choosing-a-model.md compares the size and memory of models. troubleshooting.md lists the messages of the app and what to do. limitations.md says what the app cannot do well. evaluation.md explains how to score a model on invented meetings. release-notes.md lists what the first release can do. development.md is for maintainers and explains how the project is built, tested and released. Any other file in the list gets a sentence that fits its name."
+needs = ["T0210-08", "T0210-09", "T0213-01", "T0213-02", "T0213-03", "T0213-04", "T0213-06", "T0214-02"]
 files = ["docs/index.md", "tests/test_docs_index.py"]
 test = "tests/test_docs_index.py"
 check = '''
 import os, re
 text = open("docs/index.md", encoding="utf-8").read()
+assert text.splitlines()[0] == "# Documentation", "the first line must be '# Documentation'"
 links = re.findall(r"\]\(([^)]+\.md)\)", text)
 docs = {f for f in os.listdir("docs") if f.endswith(".md") and f != "index.md"}
-assert docs and docs <= {os.path.basename(l) for l in links}, docs - {os.path.basename(l) for l in links}
-assert all(os.path.exists(os.path.join("docs", l)) for l in links)
+missing, broken = docs - {os.path.basename(l) for l in links}, [l for l in links if not os.path.exists(os.path.join("docs", l))]
+assert docs and not missing, f"these files in docs/ have no line: {sorted(missing)}"
+assert not broken, f"these files are not in docs/, so delete their lines: {broken}"
+short = [l for l in text.splitlines() if l.startswith("- ") and len(l.split("): ")[-1].split()) < 4]
+assert not short, f"write a whole sentence behind each link: {short}"
 '''
 
 [[tasks]]
@@ -168,15 +183,20 @@ reserve = true
 title = "Describe how to report a problem"
 complexity = "S"
 objective = "Users who hit a problem should know what to include and never to include real transcripts."
-behaviour = "docs/reporting-problems.md explains what to include, how to run 'python -m meeting_notes.selfcheck', and warns not to paste real meeting content; docs/index.md links the new page."
-hint = "Three short sections: what to include, how to collect it, what never to include. Add one line for the page to docs/index.md in the same style as its other lines and keep all of them."
+behaviour = "docs/reporting-problems.md has the title '# Report a problem' and the headings '## What to include', '## How to collect it' and '## What never to include', each on a line of its own. It explains how to run 'python -m meeting_notes.selfcheck' and warns not to paste real meeting content; docs/index.md links the new page."
+hint = "Write complete sentences of your own from the facts below; every line of text starts with a capital letter and ends with a full stop. Describe only these facts.\nReports go to https://github.com/Venil-Chand/meeting-notes-ai/issues.\nWhat to include: what you did, what you expected and what happened; the message of the app word for word; the version from the sidebar, the operating system and the name of the model.\nHow to collect it: in the project folder with the environment activated, python -m meeting_notes.selfcheck prints the versions of Python, Streamlit and Pydantic and whether Ollama can be reached; copy these lines into the report.\nWhat never to include: a real transcript or real notes, because the page is public. A short invented transcript that shows the same problem is enough.\ndocs/index.md: add one line for the page in the same style as its other lines and keep all of them."
 needs = ["T0214-03"]
 files = ["docs/reporting-problems.md", "docs/index.md", "tests/test_docs_reporting.py"]
 test = "tests/test_docs_reporting.py"
 check = '''
 text = open("docs/reporting-problems.md", encoding="utf-8").read()
-assert "python -m meeting_notes.selfcheck" in text and "real" in text.lower() and "transcript" in text.lower()
-assert "reporting-problems.md" in open("docs/index.md", encoding="utf-8").read()
+lines = text.splitlines()
+for h in ("# Report a problem", "## What to include", "## How to collect it", "## What never to include"):
+    assert h in lines, f"the heading {h!r} must stand on a line of its own; the page has {[l for l in lines if l.startswith('#')]}"
+for fact in ("python -m meeting_notes.selfcheck", "https://github.com/Venil-Chand/meeting-notes-ai/issues", "real", "invented"):
+    assert fact in text, f"the page does not say: {fact}"
+assert "transcript" in text.lower()
+assert "(reporting-problems.md)" in open("docs/index.md", encoding="utf-8").read(), "docs/index.md needs a line with the link (reporting-problems.md)"
 '''
 
 [[tasks]]

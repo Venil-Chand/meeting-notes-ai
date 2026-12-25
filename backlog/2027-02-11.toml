@@ -135,7 +135,7 @@ title = "Explain what to do when no model is installed"
 complexity = "M"
 objective = "A new user has Ollama but no model yet. The app must say which command to run instead of offering a model that does not exist."
 behaviour = "When Ollama answers but lists no models, render_sidebar shows st.sidebar.warning(no_models_message()). Without models, also when Ollama is not running, the 'Ollama model' select box is empty and the returned model is None; no made-up model name is offered."
-hint = "1. Import from meeting_notes.model_choice both choose_model and no_models_message. If no_models_message is missing there, add it: it returns a sentence containing 'ollama pull gemma4:e4b'.\n2. render_sidebar starts with try / except / else around client.list_models(): the except part keeps its existing warning and sets models = []; the else part shows st.sidebar.warning(no_models_message()) if the list is empty. This is the only place for the new warning: an if after the whole try statement would also run when Ollama is not running, and then two warnings appear.\n3. With models the select box stays as it is. Without models it is st.sidebar.selectbox('Ollama model', [], index=None, placeholder='No model available') and the returned model is None; the name 'fake-model' disappears from this file.\nKeep help texts, the timeout field, anything else in the sidebar and the returned dictionary."
+hint = "1. Import from meeting_notes.model_choice both choose_model and no_models_message. If no_models_message is missing there, add it: it returns a sentence containing 'ollama pull gemma4:e4b'.\n2. In render_sidebar the try and except around client.list_models() get an else part directly below the except part. Together they look like this:\n    try:\n        models = client.list_models()\n    except Exception as e:\n        st.sidebar.warning(friendly_error(e))\n        models = []\n    else:\n        if not models:\n            st.sidebar.warning(no_models_message())\nThese are the only two warnings about models in this file. The part if models: ... else: further down gets none, because it also runs when Ollama is not running.\n3. With models the select box stays as it is. Without models it is st.sidebar.selectbox('Ollama model', [], index=None, placeholder='No model available') and the returned model is None; the name 'fake-model' disappears from this file.\nKeep help texts, the timeout field, anything else in the sidebar and the returned dictionary."
 files = ["meeting_notes/ui_sidebar.py", "meeting_notes/model_choice.py", "tests/test_sidebar_no_models.py"]
 test = "tests/test_sidebar_no_models.py"
 needs = ["T0123-09", "T0207-06"]
@@ -160,7 +160,7 @@ for page, words in ((empty, "ollama pull gemma4:e4b"), (offline, "Start Ollama")
     at = AppTest.from_function(page).run(timeout=60)
     assert not (errors := [e.message for e in at.exception]), errors
     shown = [w.value for w in at.sidebar.warning]
-    assert len(shown) == 1 and words in shown[0], f"page {page.__name__}(): exactly one warning, with the words '{words}', not {shown}"
+    assert len(shown) == 1 and words in shown[0], f"page {page.__name__}(): exactly one warning, with the words '{words}', not {shown}; no_models_message() stands only in the else part directly below the except part"
     offered = [o for s in at.sidebar.selectbox for o in s.options]
     assert offered == [] and at.session_state["settings"]["model"] is None, offered
 '''

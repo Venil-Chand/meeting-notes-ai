@@ -29,19 +29,24 @@ id = "T0213-02"
 title = "Write the user guide"
 complexity = "S"
 objective = "A short guide through paste, upload, samples, generating, editing and downloading answers most questions before they are asked."
-behaviour = "docs/user-guide.md with '# User guide' and sections 'Bring in a transcript', 'Generate notes', 'Edit the notes' and 'Download', explaining Unassigned, Not specified, Markdown, CSV, UTF-8 and samples, and naming the choices, buttons and tabs exactly as the app shows them, with the same capital letters."
-hint = "Write short list lines, not long sentences. Every name from the app stands in bold and keeps its capital letters.\n1. '## Bring in a transcript': one list line for each choice of **Transcript source**, starting with the name of the choice, like '- **Try a sample**: ...'. The three choices are Paste (paste the text, then press the button Use this transcript), Upload a file (a UTF-8 .txt file; it is used at once, without another button) and Try a sample (choose a sample, then press the button Use this sample).\n2. '## Generate notes': press the button Generate notes; it takes from under a minute to several minutes, so leave the page alone until the notes appear. To stop, reload the page and choose the transcript again.\n3. '## Edit the notes': the tab Notes shows the result, the tab Edit and download changes it. A change counts after Enter or a click somewhere else. Buttons: Add action item, Delete action item 1, Undo delete, Reset to generated notes. One line each on what Unassigned (nobody was named) and Not specified (no deadline was named) mean.\n4. '## Download': the buttons Download notes (Markdown) and Download action items (CSV), one line each.\nDescribe only these; do not invent other features."
+behaviour = "docs/user-guide.md has the title '# User guide' and the headings '## Bring in a transcript', '## Generate notes', '## Edit the notes' and '## Download', each on a line of its own. In complete sentences it explains the samples, UTF-8, Unassigned, Not specified, Markdown and CSV, and it names the choices, buttons and tabs in bold, exactly as the app shows them."
+hint = "Write complete sentences of your own from the facts below; every line of text starts with a capital letter and ends with a full stop. Describe only these facts.\nEvery name from the app stands in bold and keeps its capital letters.\n1. '## Bring in a transcript': one list line for each choice of **Transcript source**, starting with the name of the choice, like '- **Try a sample**: Choose ...'. Paste: the text goes into the field, then the button Use this transcript. Upload a file: a .txt file saved as UTF-8; it is used at once, without another button. Try a sample: pick one of the invented meetings, then the button Use this sample.\n2. '## Generate notes': the button Generate notes starts it. It takes from under a minute to several minutes; the page stays open until the notes appear. Reloading the page stops it, and the transcript must be chosen again then.\n3. '## Edit the notes': the tab Notes shows the result, the tab Edit and download changes it. A change counts after Enter or a click somewhere else. One list line for each button: Add action item, Delete action item 1, Undo delete, Reset to generated notes (brings back the notes as the model wrote them). Two more list lines: Unassigned stands for a task without a named owner, Not specified for a task without a named deadline.\n4. '## Download': the button Download in the tab Edit and download opens a menu with two entries. Download notes (Markdown) saves all notes as a text file; Download action items (CSV) saves the action items as a table for a spreadsheet program."
 context = ["app.py", "meeting_notes/ui_input.py", "meeting_notes/ui_edit.py"]
 files = ["docs/user-guide.md", "tests/test_docs_user_guide.py"]
 test = "tests/test_docs_user_guide.py"
 check = '''
 text = open("docs/user-guide.md", encoding="utf-8").read()
+lines = text.splitlines()
 for h in ("# User guide", "## Bring in a transcript", "## Generate notes", "## Edit the notes", "## Download"):
-    assert h in text, h
+    assert h in lines, f"the heading {h!r} must stand on a line of its own; the page has {[l for l in lines if l.startswith('#')]}"
 for word in ("Unassigned", "Not specified", "Markdown", "CSV", "UTF-8", "sample"):
-    assert word in text, word
-for label in ("Try a sample", "Use this transcript", "Generate notes", "Download notes (Markdown)", "Download action items (CSV)"):
-    assert label in text, label
+    assert word in text, f"the page does not explain: {word}"
+for label in ("Paste", "Upload a file", "Try a sample", "Use this transcript", "Use this sample", "Generate notes", "Edit and download", "Add action item", "Undo delete", "Reset to generated notes", "Download", "Download notes (Markdown)", "Download action items (CSV)"):
+    assert f"**{label}**" in text, f"write this name from the app in bold: **{label}**"
+for line in lines:
+    words = line.lstrip("-*0123456789. ")
+    if words and not line.startswith(("#", "|")):
+        assert words[0].isupper() and line.rstrip()[-1] in ".:!?", f"write complete sentences, one paragraph on one line, with a capital letter first and a full stop at the end: {line}"
 '''
 
 [[tasks]]
@@ -127,7 +132,7 @@ title = "Help people choose a model"
 complexity = "S"
 objective = "The right model depends on the computer's memory. Clear guidance with sizes and licences helps people pick one that runs well."
 behaviour = "docs/choosing-a-model.md, titled '# Choosing a model', with a table of at least three Ollama models (name, download size, memory needed, licence) starting with gemma4:e4b, how to switch in the 'Ollama model' sidebar box, and a note that larger models are slower on a CPU."
-hint = "Use these checked facts and no others. gemma4:e4b: 9.6 GB download, about 12 GB of free RAM, Apache 2.0, the default. qwen3.5:9b: 6.6 GB download, about 9 GB of free RAM, Apache 2.0. qwen3.5:4b: 3.3 GB download, about 6 GB of free RAM, Apache 2.0. Say that the RAM figures are estimates: the download size plus two to three GB. Each model is installed with ollama pull <name>. Write the word licence in small letters in at least one sentence, for example: the licence of each model is shown in the table. Mention RAM and CPU explicitly and that longer meetings take several minutes on a CPU."
+hint = "Use these checked facts and no others. gemma4:e4b: 6.6 GB download, about 9 GB of free RAM, Apache 2.0, the default. gemma4:e2b: 4.6 GB download, about 7 GB of free RAM, Apache 2.0, the smaller Gemma 4. qwen3.5:9b: 6.6 GB download, about 9 GB of free RAM, Apache 2.0. qwen3.5:4b: 3.3 GB download, about 6 GB of free RAM, Apache 2.0. Say that the RAM figures are estimates: the download size plus two to three GB. Each model is installed with ollama pull <name>. Write the word licence in small letters in at least one sentence, for example: the licence of each model is shown in the table. Mention RAM and CPU explicitly and that longer meetings take several minutes on a CPU."
 files = ["docs/choosing-a-model.md", "tests/test_docs_models.py"]
 test = "tests/test_docs_models.py"
 check = '''
@@ -135,6 +140,9 @@ text = open("docs/choosing-a-model.md", encoding="utf-8").read()
 assert "# Choosing a model" in text and text.count("|") >= 12
 for needle in ("gemma4:e4b", "RAM", "licen", "CPU", "Ollama model"):
     assert needle in text, needle
+rows = [line for line in text.splitlines() if line.startswith("|")]
+for name, size in (("gemma4:e4b", "6.6 GB"), ("qwen3.5:9b", "6.6 GB"), ("qwen3.5:4b", "3.3 GB")):
+    assert any(name in row and size in row for row in rows), f"the table needs a row for {name} with its download size {size}; it has {rows}"
 '''
 
 [[tasks]]
@@ -213,12 +221,20 @@ reserve = true
 title = "Answer frequent questions"
 complexity = "S"
 objective = "A few questions come up every time: does it need the internet, which languages work, can it use another model."
-behaviour = "docs/faq.md with at least six questions as '## ' headings ending in '?', mentioning the internet and languages."
-hint = "Short answers, one paragraph each. Facts: after the model has been downloaded the app needs no internet connection; transcripts stay on the computer; the interface is in English and was tested with English meetings only, so other languages may give weaker notes; it does not record or transcribe audio."
+behaviour = "docs/faq.md has the title '# Frequently asked questions' and at least six questions as '## ' headings that end in '?', each with a short true answer in complete sentences. It mentions the internet and languages."
+hint = "Write complete sentences of your own from the facts below; every line of text starts with a capital letter and ends with a full stop. Describe only these facts.\nThe title is '# Frequently asked questions'. One '## ' heading for each question, below it one short paragraph.\nInternet: once the model has been downloaded, the app needs no internet connection.\nWhere transcripts are kept: only in the memory of the running app; it writes no file, and closing or reloading the page removes them, so notes worth keeping must be downloaded.\nLanguages: the interface is in English and was tested with English meetings only; other languages may give weaker notes.\nAudio: the app does not record or transcribe; it needs the written transcript.\nAnother model: it is chosen in the box Ollama model in the sidebar; a new one is installed with ollama pull and its name.\nMistakes: the notes can be wrong, so every entry shows its quote from the transcript; read them before sharing."
 files = ["docs/faq.md", "tests/test_docs_faq.py"]
 test = "tests/test_docs_faq.py"
 check = '''
 text = open("docs/faq.md", encoding="utf-8").read()
-qs = [l for l in text.splitlines() if l.startswith("## ") and l.rstrip().endswith("?")]
-assert len(qs) >= 6 and "internet" in text.lower() and "language" in text.lower()
+lines = text.splitlines()
+for h in ("# Frequently asked questions",):
+    assert h in lines, f"the heading {h!r} must stand on a line of its own; the page has {[l for l in lines if l.startswith('#')]}"
+qs = [l for l in lines if l.startswith("## ") and l.rstrip().endswith("?")]
+assert len(qs) >= 6 and "internet" in text.lower() and "language" in text.lower(), f"at least six questions, also on the internet and on languages; the page has {qs}"
+assert "sidebar" in text, "say that another model is chosen in the box Ollama model in the sidebar"
+for line in lines:
+    words = line.lstrip("-*0123456789. ")
+    if words and not line.startswith(("#", "|")):
+        assert words[0].isupper() and line.rstrip()[-1] in ".:!?", f"write complete sentences, one paragraph on one line, with a capital letter first and a full stop at the end: {line}"
 '''
