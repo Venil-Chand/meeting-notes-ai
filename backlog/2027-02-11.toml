@@ -636,12 +636,12 @@ def boxes(block):
 found = dict(boxes(at.main))
 assert list(found) == ["summary", "decisions", "action_items", "open_questions"], f"these keyed containers were found: {list(found)}"
 for key, heading, words in (("summary", "Summary", "Prices."), ("decisions", "Decisions", "Launch on Tuesday"), ("action_items", "Action items", "Send the slides"), ("open_questions", "Open questions", "Who pays?")):
-    assert [h.value for h in found[key].get("subheader")] == [heading] and any(words in m.value for m in found[key].markdown), key
+    assert [h.value for h in found[key].get("subheader")] == [heading] and any(words in m.value for m in found[key].markdown), f"with st.container(key='{key}'): holds the heading {heading!r} and, indented below it, all other lines of that section"
 for key, pen in {"decisions": "#9ff0b4", "action_items": "#ffe14d", "open_questions": "#ffb0d0"}.items():
     head = f".st-key-{key} h3"
     assert back(head) == pen and css(head)["color"] == "#1d2450", (head, RULES[head])
-    assert pen in css(f".st-key-{key} li").get("border-left", "") and "none" in css(f".st-key-{key} ul")["list-style"], key
-    assert "serif" in css(f'.st-key-{key} [data-testid="stCaptionContainer"] p')["font-family"], key
+    assert pen in css(f".st-key-{key} li").get("border-left", "") and "none" in css(f".st-key-{key} ul")["list-style"], f"{key}: border-left of li needs the colour {pen}, list-style of ul needs none"
+    assert "serif" in css(f'.st-key-{key} [data-testid="stCaptionContainer"] p')["font-family"], f"{key}: the quotes need the font-family 'Source Serif', Georgia, serif"
 assert css(".st-key-summary p")["font-size"] == "1.25rem" and page_style().count("{") == len(RULES)
 '''
 
@@ -776,8 +776,8 @@ reserve = true
 title = "Explain how the app works in the sidebar"
 complexity = "S"
 objective = "A short 'How it works' note answers the first questions: what happens to the transcript and what the model does."
-behaviour = "render_sidebar shows an st.expander('How it works') with three short steps mentioning Ollama and that transcripts stay on this computer."
-hint = "with st.sidebar.expander('How it works'): st.markdown('1. ... 2. ... 3. ...')."
+behaviour = "render_sidebar shows st.sidebar.expander('How it works') with three short numbered steps: choose a transcript; Ollama writes the notes while the words stay on this computer; compare the notes with the quotes, edit and download them."
+hint = "Directly above the return line of render_sidebar: with st.sidebar.expander('How it works'): and inside it one st.markdown with the three steps, each on its own line, '1. ...', '2. ...' and '3. ...'. Step 2 contains the words Ollama and stay on this computer."
 files = ["meeting_notes/ui_sidebar.py", "tests/test_sidebar_how_it_works.py"]
 test = "tests/test_sidebar_how_it_works.py"
 needs = ["T0123-09"]
@@ -786,26 +786,37 @@ import os
 from streamlit.testing.v1 import AppTest
 os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
 at = AppTest.from_file(os.path.abspath("app.py")).run(timeout=60)
+assert not (errors := [e.message for e in at.exception]), errors
 exp = [e for e in at.sidebar.expander if e.label == "How it works"]
-assert exp and "Ollama" in " ".join(m.value for m in exp[0].markdown)
+assert len(exp) == 1, "the sidebar has one st.sidebar.expander('How it works')"
+text = " ".join(m.value for m in exp[0].markdown)
+for words in ("1. ", "2. ", "3. ", "Ollama", "stay on this computer"):
+    assert words in text, f"{words!r} is missing in the steps: {text!r}"
 '''
 
 [[tasks]]
 id = "T0211-R2"
 reserve = true
-title = "Point to the guides from the sidebar"
+title = "Link to the guides from the sidebar"
 complexity = "S"
 objective = "People who get stuck should find the user guide and troubleshooting page without searching."
-behaviour = "help_links() in meeting_notes/ui_sidebar.py returns Markdown links to docs/user-guide.md, docs/troubleshooting.md and docs/privacy.md on GitHub, shown in the sidebar."
-hint = "Base URL https://github.com/Venil-Chand/meeting-notes-ai/blob/main/docs/."
+behaviour = "help_links() in meeting_notes/ui_sidebar.py returns one line of Markdown with three links, User guide, Troubleshooting and Privacy, to docs/user-guide.md, docs/troubleshooting.md and docs/privacy.md on GitHub. render_sidebar shows this line at its end."
+hint = "Every address is https://github.com/Venil-Chand/meeting-notes-ai/blob/main/docs/ and the file name. A Markdown link is [text](address); join the three links with ', '.\nDirectly above the return line of render_sidebar: st.sidebar.markdown(help_links()). Without this line nobody sees the links."
 files = ["meeting_notes/ui_sidebar.py", "tests/test_sidebar_links.py"]
 test = "tests/test_sidebar_links.py"
 needs = ["T0123-09"]
 check = '''
+import os
+from streamlit.testing.v1 import AppTest
 from meeting_notes.ui_sidebar import help_links
+os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
+at = AppTest.from_file(os.path.abspath("app.py")).run(timeout=60)
+assert not (errors := [e.message for e in at.exception]), errors
 md = help_links()
-for page in ("user-guide.md", "troubleshooting.md", "privacy.md"):
-    assert f"https://github.com/Venil-Chand/meeting-notes-ai/blob/main/docs/{page}" in md
+for text, page in (("User guide", "user-guide.md"), ("Troubleshooting", "troubleshooting.md"), ("Privacy", "privacy.md")):
+    link = f"[{text}](https://github.com/Venil-Chand/meeting-notes-ai/blob/main/docs/{page})"
+    assert link in md, f"{link} is missing in {md!r}"
+assert md in [m.value for m in at.sidebar.markdown], "the sidebar does not show the links yet: st.sidebar.markdown(help_links()) in render_sidebar"
 '''
 
 [[tasks]]
