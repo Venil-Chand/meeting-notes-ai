@@ -334,6 +334,14 @@ def with_needed_imports(old, text):
     return with_needed_imports(old, fixed) if fixed != text else text
 
 
+def nearest(lines, find):
+    """The lines of the file that are most like SEARCH lines it does not have, with a heading, or ''."""
+    code = [line for line in lines if line.strip()]
+    runs = ["\n".join(code[k:k + len(find)]) for k in range(len(code) - len(find) + 1)]
+    near = difflib.get_close_matches("\n".join(find), runs, 1, 0.6)
+    return f"\nThe nearest lines in the file are:\n{near[0]}" if near and "\n".join(find) not in runs else ""
+
+
 def merge(path, old, new):
     """(old with the changed parts of new put in, a note for the model about parts that could not be used)."""
     if not EDIT.search(new):
@@ -361,7 +369,7 @@ def merge(path, old, new):
             if place(lines, [line for line in text if line], []):  # the change is already there
                 continue
             if not (found := place(lines, find, text, near=True)):
-                missed.append("\n".join(find))
+                missed.append("\n".join(find) + nearest(lines, find))
                 continue
         first, last, text = found
         below = next((line for line in lines[last + 1:] if line.strip()), "")

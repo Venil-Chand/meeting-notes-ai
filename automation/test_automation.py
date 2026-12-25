@@ -532,7 +532,8 @@ def test_develop_names_the_places_it_could_not_find_in_a_script(repo, monkeypatc
     prompts, stats = fake_model(monkeypatch, place.format("last = one") + test, place.format("last = 1"))
     status, detail, files = agent.develop(task, "fake", stats)
     assert status == "done" and stats["attempts"] == 2 and files["app.py"].endswith("value = 1\nlast = 2\n"), (detail, stats["log"])
-    assert "not in app.py exactly once" in prompts[1] and "last = one" in prompts[1]
+    assert "not in app.py exactly once" in prompts[1]
+    assert "last = one\nThe nearest lines in the file are:\nlast = 1\n" in prompts[1]
     assert "send only the places that still have to change" in prompts[1]
 
 
