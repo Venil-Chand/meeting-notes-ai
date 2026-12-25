@@ -779,22 +779,33 @@ FINISHED = set()  # ids of the tasks done so far; filled in main()
 MAX_EXTRA_TESTS = 2
 # When one of these came back unchanged, only 5 of 223 recorded further attempts solved the task: the next task is a
 # better use of the time, and a later run tries this one again with other seeds.
-STUCK = re.compile(r"The acceptance check failed|The full test suite failed\. Your change broke|Your change breaks|\S+ is not valid Python")
+STUCK = re.compile(r"The acceptance check failed|The full test suite failed\. Your change broke|Your change breaks|\S+ is not valid (?:Python|JSON)")
 FAILED_TEST = re.compile(r"^(?:FAILED|ERROR) (tests/[\w/.-]+\.py)", re.M)
 MODULE = re.compile(r"(meeting_notes|evaluation)/.*\.py$")
 
 
 def syntax_error(files):
-    """Which written file is not valid Python, and where, or ''. The page of a broken app.py only seems to lack its buttons."""
+    """Which written Python or JSON file cannot be read, and where, or ''. The page of a broken app.py only seems to lack its buttons."""
     for path, text in files.items():
-        if path.endswith(".py"):
+        kind = {"py": "Python", "json": "JSON"}.get(path.rpartition(".")[2])
+        if kind:
             try:
-                ast.parse(text)
+                (ast.parse if kind == "Python" else json.loads)(text)
             except (SyntaxError, ValueError) as e:
                 line = getattr(e, "lineno", None) or 1
                 near = "\n".join(text.splitlines()[max(line - 4, 0):line + 1])
-                return f"{path} is not valid Python: {getattr(e, 'msg', e)}. The mistake is in or just above these lines:\n{near}"
+                return f"{path} is not valid {kind}: {getattr(e, 'msg', e)}. The mistake is in or just above these lines:\n{near}"
     return ""
+
+
+def without_extra_brackets(text):
+    """A long JSON file of a small model often ends with one closing bracket too many. Nothing else is cut."""
+    text = text.strip()
+    try:
+        end = json.JSONDecoder().raw_decode(text)[1]
+    except ValueError:
+        return text + "\n"
+    return (text if text[end:].strip("]} \t\r\n") else text[:end]) + "\n"
 
 
 def twin_function(files, before):
@@ -939,6 +950,7 @@ def develop(task, model, stats):
         for p in sorted(partial & set(files) | places):
             files[p], note = merge(p, bases[p], files[p])
             notes += note
+        files |= {p: without_extra_brackets(c) for p, c in files.items() if p.endswith(".json")}
         problem, newly_writable = None, []
         for p in [p for p in files if p.startswith("tests/") and p in previous]:
             if syntax_error({p: files[p]}) and not syntax_error({p: previous[p]}):

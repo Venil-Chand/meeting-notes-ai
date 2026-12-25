@@ -970,6 +970,29 @@ def test_an_answer_that_repeats_the_same_lines_is_cut():
     assert agent.without_runaway(start + "    x = [\n" + "        0,\n" * 7 + "    ]\n") is None
 
 
+def test_json_files_of_the_model():
+    """A bracket too many at the end is cut; every other mistake is reported with its file and lines."""
+    good = '{"name": "a", "transcript": {"welcome": ["Mia: Hi."]}}'
+    assert agent.without_extra_brackets(good + "\n}\n") == agent.without_extra_brackets(good) == good + "\n"
+    assert agent.without_extra_brackets(good + "\n{}") == good + "\n{}\n" and agent.without_extra_brackets('{"a": 1') == '{"a": 1\n'
+    assert agent.syntax_error({"evaluation/cases/a.json": good}) == ""
+    said = agent.syntax_error({"evaluation/cases/a.json": '{"name": "a",\n "words": ["b" "c"]}'})
+    assert said.startswith("evaluation/cases/a.json is not valid JSON: Expecting ',' delimiter.") and '["b" "c"]' in said
+    assert agent.STUCK.match(said)
+
+
+def test_develop_repairs_a_json_file_on_every_attempt(repo, monkeypatch):
+    """The first answer has a real mistake in the file, the second one bracket too many."""
+    task = {**TASK, "files": ["evaluation/cases/a.json", "tests/test_calc.py"],
+            "check": "import json\nassert json.load(open('evaluation/cases/a.json'))['n'] == 4\n"}
+    test = ("FILE: tests/test_calc.py\n```python\nimport json\n\ndef test_case():\n"
+            "    assert json.load(open('evaluation/cases/a.json'))['n'] == 4\n```\n")
+    _, stats = fake_model(monkeypatch, *(f"FILE: evaluation/cases/a.json\n```json\n{t}\n```\n{test}" for t in ('{"n" 4}', '{"n": 4}\n}')))
+    status, detail, files = agent.develop(task, "fake", stats)
+    assert status == "done" and stats["attempts"] == 2, (detail, stats["log"])
+    assert "evaluation/cases/a.json is not valid JSON" in stats["log"][0] and files["evaluation/cases/a.json"] == '{"n": 4}\n'
+
+
 def test_chat_stops_an_answer_that_keeps_writing_tests(repo, monkeypatch):
     class Model(http.server.BaseHTTPRequestHandler):
         def do_POST(self):
