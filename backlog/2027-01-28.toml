@@ -139,7 +139,7 @@ title = "Warn when action items have no clear owner"
 complexity = "M"
 objective = "An unassigned task is easy to forget. A short warning above the action items prompts people to assign it before sharing."
 behaviour = "unassigned_message(notes) in meeting_notes/ui_results.py returns '1 action item has no clear owner.', 'N action items have no clear owner.' or None; render_results shows it with st.warning."
-hint = "n = sum(a.owner == 'Unassigned' for a in notes.action_items). In render_results show the message above the lists, directly before the loop for title, key in (...): message = unassigned_message(notes); if message: st.warning(message). The loop itself stays as it is."
+hint = "n = sum(a.owner == 'Unassigned' for a in notes.action_items). Two words of the sentence change with the number, so write one line for each case: if n == 1: return '1 action item has no clear owner.' and below it if n > 1: return f'{n} action items have no clear owner.' and at the end return None. In render_results show the message above the lists, directly before the loop for title, key in (...): message = unassigned_message(notes); if message: st.warning(message). The loop itself stays as it is."
 files = ["meeting_notes/ui_results.py", "tests/test_ui_unassigned.py"]
 test = "tests/test_ui_unassigned.py"
 needs = ["T0124-07"]
