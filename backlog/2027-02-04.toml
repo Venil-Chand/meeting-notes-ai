@@ -7,7 +7,7 @@ title = "Export meeting notes as Markdown"
 complexity = "M"
 objective = "People share notes by pasting them into chat, email or docs. A fixed Markdown layout keeps exports predictable."
 behaviour = "notes_to_markdown(notes, title='Meeting notes') in meeting_notes/export_md.py produces exactly the layout in the check: '# title', then '## Summary', '## Decisions' (bullets with '  > quote' lines), '## Action items' ('- **task** — Owner: X; Deadline: Y' plus quote line) and '## Open questions', separated by blank lines, ending with one newline."
-hint = "Build a list of lines with one empty string between blocks (after the title, after each heading and after each section) and none between bullets. Return '\\n'.join(lines).rstrip('\\n') + '\\n', so the text ends with exactly one newline. Write the '  > quote' line only when the quote is not empty."
+hint = "Build a list called lines and add one text after the other with lines.append(...). It starts with f'# {title}' (with a space after #) and an empty string. Then each of the four sections adds, in this order:\n1. its heading: '## Summary', '## Decisions', '## Action items' or '## Open questions'\n2. an empty string\n3. its content. For the summary this is notes.summary. For the others a loop adds the bullet of every entry and then, only when its quote is not empty, the line with '  > ' and the quote. There is no empty string inside the loop.\n4. an empty string again, after the loop. Without it the next heading sticks to this section.\nReturn '\\n'.join(lines).rstrip('\\n') + '\\n', so the text ends with exactly one newline.\nThe test uses notes with an entry in every section, as in the check. Empty sections are the next task."
 files = ["meeting_notes/export_md.py", "tests/test_export_md_layout.py"]
 test = "tests/test_export_md_layout.py"
 context = ["meeting_notes/models.py"]
@@ -23,7 +23,7 @@ expected = ("# Meeting notes\n\n## Summary\n\nPricing review.\n\n## Decisions\n\
             "## Open questions\n\n- Redesign the website?\n")
 got, want = ([*text.split("\n"), "<end of the text>"] for text in (notes_to_markdown(n), expected))
 for i, (is_, must) in enumerate(zip(got, want)):
-    assert is_ == must, f"line {i + 1} must be {must!r}{'' if must else ' (an empty line)'}, but it is {is_!r}. It follows the line {got[i - 1]!r}"
+    assert is_ == must, f"line {i + 1} must be {must!r}{'' if must else ' (an empty line)'}, but it is {is_!r}" + (f". It follows the line {got[i - 1]!r}" if i else "") + (". Every section ends with an empty string, added after its last entry" if not must and is_.startswith("## ") else "")
 assert notes_to_markdown(n) == expected
 assert notes_to_markdown(n, title="Pricing sync").startswith("# Pricing sync\n")
 '''

@@ -7,7 +7,7 @@ title = "Show only the input the user chose"
 complexity = "M"
 objective = "The sample picker stays on the page even when someone pastes or uploads their own transcript, which looks as if the sample were still in use."
 behaviour = "render_input() in meeting_notes/ui_input.py returns the chosen transcript source. app.py shows the sample picker, its read-only transcript, 'Use this sample' and 'Show example results' only while 'Try a sample' is chosen, below the 'Transcript source' choice."
-hint = "In ui_input.py add return source as the last line of render_input. In app.py the order matters: 1. source = render_input() directly after the caption, before any sample line; delete the old render_input() line further down. 2. Then one block if source == 'Try a sample': that contains, indented, ALL of these existing lines: name = st.selectbox('Sample transcript', ...), the disabled st.text_area('Transcript', ...), use_sample_button(name), and the complete if st.button('Show example results'): block with everything inside it. None of these four may remain outside the block or appear twice. Everything else stays once and in its order; the line replace = st.checkbox('Replace my edits') ... stays above the button 'Generate notes'."
+hint = "In ui_input.py add return source as the last line of render_input. In app.py change these places and nothing else: 1. Where the sample lines stand now, write first source = render_input() and directly below it the block if source == 'Try a sample': with these three existing lines, indented and otherwise unchanged: name = st.selectbox('Sample transcript', ...), use_sample_button(name) and the disabled st.text_area('Transcript', ...). The old lines without indentation must be gone, so all of them belong under SEARCH, together with the old line render_input() if it stands next to them. 2. If the old line render_input() stands further down, delete it there, because the function is called only once. 3. The line with st.button('Show example results') stays where it is, with its whole block below it. Only its condition grows: directly after the if comes source == 'Try a sample' and. Without this, the page would use name although no sample is chosen."
 files = ["meeting_notes/ui_input.py", "app.py", "tests/test_app_input_choice.py"]
 test = "tests/test_app_input_choice.py"
 needs = ["T0121-07", "T0121-08", "T0120-08"]
@@ -199,7 +199,7 @@ title = "Introduce the app and name the browser tab"
 complexity = "S"
 objective = "The first line should tell a visitor what the app makes, and the browser tab should carry the app's name."
 behaviour = "app.py sets the browser tab title 'Meeting Notes AI' with st.set_page_config as its first Streamlit call. The caption under the title says in full sentences that the app turns a transcript into a summary, decisions, action items and open questions, and that it runs on your computer."
-hint = "Directly after the imports write st.set_page_config(page_title='Meeting Notes AI'), then st.title(...), then one st.caption(...) that replaces the old caption. Write real sentences, without '...'. Keep everything else in app.py."
+hint = "Directly below the last import of app.py write st.set_page_config(page_title='Meeting Notes AI') once, not between the imports, then st.title(...), then one st.caption(...) that replaces the old caption. Write real sentences, without '...'. Keep everything else in app.py. Your test looks at at.caption[0] and never counts the captions of the page, because later tasks add more."
 files = ["app.py", "tests/test_app_intro.py"]
 test = "tests/test_app_intro.py"
 needs = ["T0120-07"]
@@ -208,6 +208,7 @@ import os, re
 from streamlit.testing.v1 import AppTest
 src = open("app.py", encoding="utf-8").read()
 assert re.search(r"set_page_config\(\s*page_title\s*=\s*['\"]Meeting Notes AI['\"]", src), "name the browser tab with st.set_page_config(page_title=...)"
+assert src.count("set_page_config(") == 1, "app.py calls st.set_page_config more than once; keep only the call directly below the last import"
 os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
 at = AppTest.from_file(os.path.abspath("app.py")).run(timeout=60)
 assert not (errors := [e.message for e in at.exception]), errors
@@ -222,8 +223,8 @@ id = "T0211-02"
 title = "Disable Generate until a transcript is ready"
 complexity = "S"
 objective = "A Generate button that does nothing before a transcript is chosen confuses people."
-behaviour = "app.py disables 'Generate notes' while st.session_state has no transcript and shows st.caption('Choose a transcript first.')."
-hint = "Three small changes in app.py; every other line stays.\n1. Directly above the line that starts with if st.button('Generate notes' write this new line, without indentation:\nready = bool(st.session_state.get('transcript'))\n2. In that line itself the call st.button('Generate notes') becomes st.button('Generate notes', disabled=not ready). What stands behind the call on the same line, or st.session_state.pop('try_again', False), stays there.\n3. Directly below the indented block of this button write, without indentation:\nif not ready:\n    st.caption('Choose a transcript first.')"
+behaviour = "app.py disables 'Generate notes' while st.session_state has no transcript and shows st.caption('Choose a transcript first.') once."
+hint = "Two places in app.py; every other line stays.\n1. Directly above the line that starts with if st.button('Generate notes' write these three new lines, without indentation:\nready = bool(st.session_state.get('transcript'))\nif not ready:\n    st.caption('Choose a transcript first.')\n2. In that line itself the call st.button('Generate notes') becomes st.button('Generate notes', disabled=not ready); other arguments of the call stay. What stands behind the call on the same line, or st.session_state.pop('try_again', False), stays there. The indented block below it stays as it is."
 files = ["app.py", "tests/test_app_generate_disabled.py"]
 test = "tests/test_app_generate_disabled.py"
 needs = ["T0124-08"]
@@ -232,7 +233,9 @@ import os
 from streamlit.testing.v1 import AppTest
 os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
 at = AppTest.from_file(os.path.abspath("app.py")).run(timeout=60)
-assert [b for b in at.button if b.label == "Generate notes"][0].disabled and any(c.value == "Choose a transcript first." for c in at.caption)
+assert [b for b in at.button if b.label == "Generate notes"][0].disabled, "without a transcript the button is disabled"
+shown = [c.value for c in at.caption].count("Choose a transcript first.")
+assert shown == 1, f"the page shows 'Choose a transcript first.' {shown} times and must show it once"
 at.session_state["transcript"] = "Alex: hi"
 at.run(timeout=60)
 assert not [b for b in at.button if b.label == "Generate notes"][0].disabled
@@ -274,7 +277,7 @@ title = "Explain what is happening while notes are generated"
 complexity = "S"
 objective = "On a laptop CPU generation takes a while. Naming the model and, for long meetings, the part being processed reassures people."
 behaviour = "progress_message(model, done=None, total=None) in meeting_notes/render.py returns the texts in the check. app.py uses it as the spinner text and shows a progress bar, with the same function for its text, only for meetings that are processed in parts."
-hint = "render.py: if done is None: return f'Generating notes with {model}. This can take a minute on a laptop.'; otherwise return f'Generating notes with {model}: part {done} of {total}.'\napp.py: import progress_message from meeting_notes.render, too. All other changes are around the call of generate_notes; everything else stays:\n1. These lines go directly above the line that starts with with st.spinner(, with the same indentation. If there are older lines there that make a progress bar or an on_progress function, these take their place:\narea = st.empty()\ndef on_progress(done, total):\n    if total > 1:\n        area.progress(done / total, text=progress_message(MODEL, done, total))\nMODEL stands for the chosen model, written as in the call of generate_notes.\n2. The spinner gets the text progress_message(MODEL).\n3. The call of generate_notes gets on_progress=on_progress, if it does not have it yet.\nA short meeting then leaves no empty bar behind.\nThe test compares both texts of progress_message and asserts that 'progress_message(' stands in the text of app.py; it does not look for the bar on the page."
+hint = "render.py: if done is None: return f'Generating notes with {model}. This can take a minute on a laptop.'; otherwise return f'Generating notes with {model}: part {done} of {total}.'\napp.py: import progress_message from meeting_notes.render, too. The page has a progress bar already, directly above the call of generate_notes: bar = st.progress(0.0). Change it where it stands. No line moves, no function is added, and everything else stays:\n1. st.progress(0.0) becomes st.empty(). It shows nothing until it is used, so a short meeting leaves no empty bar behind.\n2. on_progress calls bar.progress only if total > 1 (a lambda ends with: if total > 1 else None). The text of the bar is now progress_message(settings['model'], done, total).\n3. The spinner gets the text progress_message(settings['model']).\nThe test compares both texts of progress_message and asserts that 'progress_message(' stands in the text of app.py; it does not look for the bar on the page."
 files = ["meeting_notes/render.py", "app.py", "tests/test_render_progress_message.py"]
 test = "tests/test_render_progress_message.py"
 needs = ["T0124-08", "T0206-07"]
@@ -284,7 +287,12 @@ from streamlit.testing.v1 import AppTest
 from meeting_notes.render import progress_message
 assert progress_message("gemma4:e4b") == "Generating notes with gemma4:e4b. This can take a minute on a laptop."
 assert progress_message("gemma4:e4b", 2, 3) == "Generating notes with gemma4:e4b: part 2 of 3."
-assert "progress_message(" in open("app.py", encoding="utf-8").read(), "use progress_message in app.py"
+code = open("app.py", encoding="utf-8").read().splitlines()
+assert any("progress_message(" in line for line in code), "use progress_message in app.py"
+spinner = [i for i, line in enumerate(code) if "with st.spinner(" in line][0]
+bars = [i for i, line in enumerate(code) if "st.empty()" in line]
+assert bars, "bar = st.empty() takes the place of bar = st.progress(0.0) in app.py"
+assert min(abs(i - spinner) for i in bars) <= 15, f"the progress bar, st.empty() in line {bars[0] + 1} of app.py, stands far from the button 'Generate notes'. Delete it and its function there; it belongs next to with st.spinner( in line {spinner + 1}"
 os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
 import meeting_notes.render as render
 said, real = [], render.progress_message
@@ -303,11 +311,12 @@ promise = "Priya: I'll check the pricing page by Friday."
 start = "Generating notes with fake-model. This can take a minute on a laptop."
 import re
 try:
-    assert texts_for(promise) == {start} and not at.get("progress"), f"a short meeting shows only the spinner text and no bar: {said}"
+    assert texts_for(promise) == {start}, f"a short meeting shows only the spinner text: {said}"
+    assert not at.get("progress"), "a short meeting still shows a progress bar: write st.empty() instead of st.progress(0.0)"
     texts_for("Alex: We looked at the numbers of the last month together.\n" * 300 + promise)
     part = re.fullmatch(r"Generating notes with fake-model: part (\d+) of (\d+)\.", said[-1])
     assert start in said and part and part[1] == part[2] != "1", f"a long meeting ends with 'part N of N': {said}"
-    assert at.get("progress") or "@st.dialog(" in open("app.py", encoding="utf-8").read(), "a long meeting shows a progress bar: area.progress(...)"
+    assert at.get("progress") or "@st.dialog(" in open("app.py", encoding="utf-8").read(), "a long meeting shows a progress bar: bar.progress(...)"
 finally:
     render.progress_message = real
 '''
@@ -318,7 +327,7 @@ title = "Generate notes with a keyboard shortcut"
 complexity = "S"
 objective = "Keyboard users can already send a pasted transcript with Ctrl+Enter. A shortcut for the next step lets them get their notes without the mouse."
 behaviour = "The 'Generate notes' button in app.py has the keyboard shortcut Alt+G, which Streamlit shows on the button."
-hint = "Add the argument shortcut='Alt+G' to the existing st.button('Generate notes', ...) call in app.py and keep its other arguments. Change nothing else in app.py. In the test, the button's proto.shortcut holds the keys in lower case."
+hint = "Add the argument shortcut='Alt+G' to the existing st.button('Generate notes', ...) call in app.py and keep its other arguments. This line is not the one of the button 'Clear transcript and results'; copy it exactly as it stands in the file. Change nothing else in app.py. In the test, the button's proto.shortcut holds the keys in lower case."
 files = ["app.py", "tests/test_app_shortcut.py"]
 test = "tests/test_app_shortcut.py"
 needs = ["T0124-08"]
@@ -342,7 +351,7 @@ title = "Keep the page still while notes are generated"
 complexity = "M"
 objective = "With a local model this takes minutes. One click on any field in that time draws the page again, and Streamlit throws the unfinished notes away without a word."
 behaviour = "app.py generates the notes in a window that covers the page: a function with the decorator @st.dialog('Generating notes', dismissible=False) shows the progress text and calls generate_notes. As soon as the notes or the message of a failure are stored, the window closes and the page shows them."
-hint = "Two places in app.py; every other line stays.\n1. A new function directly above the first line that belongs to the 'Generate notes' button. It starts with these two lines, both without indentation:\n@st.dialog('Generating notes', dismissible=False)\ndef run_generation(model, timeout):\nMove into it, complete and in the same order, everything the button's block does to generate: area, on_progress, with st.spinner(...), try and except with all their lines. In the moved lines the chosen model is now called model and the chosen timeout is called timeout. The very last line of the function, below the except block and outside of with st.spinner, is st.rerun(): it closes the window and draws the page with the new notes.\n2. In the button's block one line takes the place of what was moved: run_generation(MODEL, TIMEOUT). MODEL and TIMEOUT stand for the chosen model and timeout, written as they were written in the moved lines. The question about 'Replace my edits' stays in the block.\nThe test starts with assert '@st.dialog(' in open('app.py', encoding='utf-8').read(). Then it presses 'Generate notes' with the stand-in model and asserts at.session_state['notes'].action_items.\nAn older test may still look for the progress bar on the page after the notes are generated. The bar stands in the window now, which is closed by then: in that test replace only the question for the bar with assert at.session_state['notes']."
+hint = "Two places in app.py; every other line stays.\n1. A new function directly above the first line that belongs to the 'Generate notes' button. It starts with these two lines, both without indentation:\n@st.dialog('Generating notes', dismissible=False)\ndef run_generation(model, timeout):\nMove into it, complete and in the same order, everything the button's block does to generate: with st.spinner(...), the progress bar with on_progress, try and except with all their lines. In the moved lines the chosen model is now called model and the chosen timeout is called timeout, also inside on_progress. The very last line of the function, below the except block and outside of with st.spinner, is st.rerun(): it closes the window and draws the page with the new notes.\n2. In the button's block one line takes the place of what was moved: run_generation(settings['model'], settings['timeout']). The question about 'Replace my edits' stays in the block.\n3. Everything that was moved is gone from its old place: put all those old lines under SEARCH, down to the last line of except. Afterwards generate_notes( and st.empty() each stand only once in app.py, both inside run_generation.\nThe test starts with assert '@st.dialog(' in open('app.py', encoding='utf-8').read(). Then it presses 'Generate notes' with the stand-in model and asserts at.session_state['notes'].action_items.\nAn older test may still look for the progress bar on the page after the notes are generated. The bar stands in the window now, which is closed by then: in that test replace only the question for the bar with assert at.session_state['notes']."
 files = ["app.py", "tests/test_app_generation_window.py"]
 test = "tests/test_app_generation_window.py"
 needs = ["T0207-10", "T0211-03", "T0211-04"]
@@ -354,6 +363,8 @@ windows = [f for f in ast.walk(ast.parse(source)) if isinstance(f, ast.FunctionD
 assert len(windows) == 1, "one function has the decorator @st.dialog('Generating notes', dismissible=False)"
 assert "dismissible=False" in ast.unparse(windows[0].decorator_list[0]), "a click beside the window must not close it: dismissible=False"
 assert "generate_notes(" in ast.unparse(windows[0]), "generate_notes must be called inside the window's function"
+assert source.count("generate_notes(") == 1, "generate_notes( stands twice in app.py: delete the old lines below run_generation(settings['model'], settings['timeout']) in the button's block, from with st.spinner( to the end of except"
+assert "st.empty()" in ast.unparse(windows[0]), "the progress bar, st.empty(), must stand inside the window's function; outside, the bar of a long meeting appears behind the window"
 def generate(at, model):
     os.environ["MEETING_NOTES_FAKE_MODEL"] = model
     [b for b in at.button if b.label == "Generate notes"][0].click().run(timeout=60)
@@ -603,7 +614,7 @@ title = "Use the new look in the app"
 complexity = "S"
 objective = "The style rules have no effect until the page loads them, and the marked transcript needs a wide page."
 behaviour = "app.py calls st.set_page_config once, as its first Streamlit call, with page_title='Meeting Notes AI', page_icon=':material/ink_highlighter:' and layout='wide', and directly after it st.html(page_style()) with page_style from meeting_notes.look."
-hint = "Two small changes in app.py: give the existing st.set_page_config call the two new arguments, and add the import and the line st.html(page_style()) right below that call. Everything else stays."
+hint = "Two small changes in app.py: give the existing st.set_page_config call the two new arguments, and add the import and the line st.html(page_style()) right below that call. If st.set_page_config stands twice in app.py, delete the second call. Everything else stays."
 files = ["app.py", "tests/test_app_look.py"]
 test = "tests/test_app_look.py"
 needs = ["T0211-20", "T0211-16"]
@@ -613,7 +624,7 @@ from streamlit.testing.v1 import AppTest
 from meeting_notes.look import page_style
 os.environ["MEETING_NOTES_FAKE_MODEL"] = "1"
 calls = [n for n in ast.walk(ast.parse(open("app.py", encoding="utf-8").read())) if isinstance(n, ast.Call) and getattr(n.func, "attr", "") == "set_page_config"]
-assert len(calls) == 1, f"{len(calls)} calls of st.set_page_config"
+assert len(calls) == 1, f"{len(calls)} calls of st.set_page_config; keep only the one directly above st.title and delete the other"
 given = {k.arg: k.value.value for k in calls[0].keywords}
 assert given == {"page_title": "Meeting Notes AI", "page_icon": ":material/ink_highlighter:", "layout": "wide"}, given
 at = AppTest.from_file(os.path.abspath("app.py")).run(timeout=60)
@@ -659,8 +670,8 @@ id = "T0211-24"
 title = "Fold the input away once there are notes"
 complexity = "M"
 objective = "After generating, the notes stand far below the input. People want to see the result first."
-behaviour = "In app.py the whole transcript input (the 'Transcript source' choice and, for 'Try a sample', the sample picker with its buttons) stands inside st.expander('Transcript'), which is open while there are no notes and folded once notes exist, also directly after generating. The buttons 'Generate notes' and 'Clear transcript and results' stay outside."
-hint = "One change in app.py; no other line moves.\nPut with st.expander('Transcript', expanded=not st.session_state.get('notes')): directly above source = render_input() and indent that line and the complete block if source == 'Try a sample': below it. The keyword is expanded, not open."
+behaviour = "In app.py the whole transcript input (the 'Transcript source' choice and, for 'Try a sample', the sample picker with its buttons) stands inside st.expander('Transcript'), which is open while there are no notes and folded once notes exist, also directly after generating. 'Show example results' is offered only while there are no notes. The buttons 'Generate notes' and 'Clear transcript and results' stay outside."
+hint = "Two changes in app.py; no other line moves.\n1. Put with st.expander('Transcript', expanded=not st.session_state.get('notes')): directly above source = render_input() and indent that line and the complete block if source == 'Try a sample': below it. The keyword is expanded, not open.\n2. The line with st.button('Show example results') gets one more condition, directly after its if: not st.session_state.get('notes') and."
 files = ["app.py", "tests/test_app_folded_input.py"]
 test = "tests/test_app_folded_input.py"
 needs = ["T0211-09", "T0211-26"]
@@ -676,12 +687,15 @@ def fold(at):
 at = AppTest.from_file(os.path.abspath("app.py")).run(timeout=60)
 box = fold(at)
 assert box.proto.expanded, "open while there are no notes"
+offered = lambda: "Show example results" in [b.label for b in at.button]
+assert offered(), "the example stays on offer while there are no notes"
 assert [r.label for r in box.radio] == ["Transcript source"] and "Use this sample" in [b.label for b in box.button], "the input stands inside the expander"
 assert "Generate notes" in [b.label for b in at.button] and "Generate notes" not in [b.label for b in box.button]
 at.session_state["transcript"] = "Priya: Hi."
 at.session_state["notes"] = MeetingNotes(summary="Prices.")
 at.run(timeout=60)
 assert not fold(at).proto.expanded, "folded once notes exist"
+assert not offered(), "'Show example results' disappears once notes exist"
 [r for r in at.radio if r.label == "Transcript source"][0].set_value("Paste").run(timeout=60)
 assert [t for t in at.text_area if t.label == "Meeting transcript"], "the input still works"
 at = AppTest.from_file(os.path.abspath("app.py"))
@@ -699,9 +713,10 @@ title = "Show an example of marked notes on the start page"
 complexity = "M"
 objective = "At the first visit nobody knows what the app does. Three marked sentences explain it faster than a text."
 behaviour = "example_talk() in meeting_notes/marked.py returns marked_transcript for a fictional conversation of three lines: Priya promises something (action item), Alex states what was agreed (decision) and Tomas asks something (open question). While there are no notes, app.py shows the title and the caption in the left column and the example in the right column; once notes exist, only the title and the caption."
-hint = "marked.py: the conversation 'Priya: I\\'ll update the pricing page by Friday.', 'Alex: Then we agree, the new plans go live on Monday.', 'Tomas: Do customers keep their old price when they renew?' and MeetingNotes with one action item, one decision and one open question whose quotes are the words of these lines.\napp.py: replace the two lines st.title(...) and st.caption(...) by: when st.session_state.get('notes'): head = st.container(); else: head, example = st.columns([6, 5], gap='large', vertical_alignment='center') and example.html(example_talk()). Then head.title(...) and head.caption(...) with the same texts as before."
+hint = "marked.py: ActionItem, Decision and OpenQuestion are classes of their own in meeting_notes.models; add them to the import of MeetingNotes. An ActionItem has task, owner and quote, a Decision and an OpenQuestion have text and quote. The conversation is one text of three lines, joined with a line break ('\\n'.join): 'Priya: I\\'ll update the pricing page by Friday.', 'Alex: Then we agree, the new plans go live on Monday.', 'Tomas: Do customers keep their old price when they renew?' and MeetingNotes with one action item, one decision and one open question whose quotes are the words of these lines.\napp.py: replace the two lines st.title(...) and st.caption(...) by: when st.session_state.get('notes'): head = st.container(); else: head, example = st.columns([6, 5], gap='large', vertical_alignment='center') and, directly below it in the same else block, example.html(example_talk()). These two lines belong together, and example is used nowhere else: further down the page the notes may have been cleared in the meantime, and then example would not exist. After the else block come head.title(...) and head.caption(...) with the same texts as before."
 files = ["app.py", "meeting_notes/marked.py", "tests/test_app_example.py"]
 test = "tests/test_app_example.py"
+context = ["meeting_notes/models.py"]
 needs = ["T0211-19", "T0211-16"]
 check = '''
 import os
@@ -778,7 +793,7 @@ complexity = "M"
 reserve = true
 objective = "After waiting, people want to know which model answered and how long it took, so they can choose a faster one next time."
 behaviour = "After a successful generation app.py stores 'Generated with <model> in <duration>.' in st.session_state['generation_info'] and shows it as a caption above the notes, also after later reruns."
-hint = "import time and format_duration from meeting_notes.render; add format_duration(seconds) there only if it is missing: '4.3 s' under a minute, 'M min S s' otherwise. Directly above the statement that calls generate_notes( a new line: started = time.monotonic(). Below that statement it would come too late and the time would always be 0.0 s. After the call succeeds: st.session_state['generation_info'] = f\"Generated with {model} in {format_duration(time.monotonic() - started)}.\" using the model variable passed to generate_notes. Where the notes are shown: if st.session_state.get('generation_info'): st.caption(st.session_state['generation_info']). Keep everything else."
+hint = "import time and format_duration from meeting_notes.render; add format_duration(seconds) there only if it is missing: under a minute the seconds with one decimal place, so 4.26 gives '4.3 s'; from a minute on whole minutes and whole seconds, so 75 gives '1 min 15 s' and 3600 gives '60 min 0 s'. Directly above the statement that calls generate_notes( a new line: started = time.monotonic(). Below that statement it would come too late and the time would always be 0.0 s. After the call succeeds: st.session_state['generation_info'] = f\"Generated with {model} in {format_duration(time.monotonic() - started)}.\" using the model variable passed to generate_notes. Where the notes are shown: if st.session_state.get('generation_info'): st.caption(st.session_state['generation_info']). Keep everything else."
 files = ["app.py", "meeting_notes/render.py", "tests/test_app_generation_info.py"]
 test = "tests/test_app_generation_info.py"
 needs = ["T0211-10"]
