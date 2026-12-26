@@ -13,6 +13,7 @@ import json
 import os
 import platform
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -30,6 +31,8 @@ import ops
 ROOT = ops.ROOT
 OLLAMA = "http://127.0.0.1:11434"
 PY = sys.executable
+# A test whose loop fills a list without end would take the whole runner down; here it ends as a MemoryError.
+LIMIT = ["prlimit", "--data=4294967296"] if shutil.which("prlimit") else []  # Linux only
 MAX_ATTEMPTS = 4
 ALREADY_PASSES = "acceptance check already passes before any change"
 REAL_MODEL_ATTEMPTS = 2  # a check that runs the real model can take many minutes per attempt on a CPU
@@ -79,7 +82,7 @@ FILE: path/to/file.py
 
 def run(cmd, timeout=900):
     try:
-        p = subprocess.run(cmd, cwd=ROOT, env=ENV, capture_output=True, text=True, encoding="utf-8",
+        p = subprocess.run([*LIMIT, *cmd], cwd=ROOT, env=ENV, capture_output=True, text=True, encoding="utf-8",
                            errors="replace", timeout=timeout)
         return p.returncode, (p.stdout + p.stderr).strip()  # whole: summarize() picks the lines; a cut tail loses the error
     except subprocess.TimeoutExpired:
@@ -117,7 +120,7 @@ def acceptance(task):
         test = Path(tmp) / "test_acceptance.py"
         test.write_text("def test_acceptance():\n" + textwrap.indent(textwrap.dedent(task["check"]).strip(), "    ") + "\n",
                         encoding="utf-8")
-        (Path(tmp) / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
+        (Path(tmp) / "pytest.ini").write_text("[pytest]\nverbosity_assertions = 2\n", encoding="utf-8")  # whole values, never 'Draft the a...the room'
         return run([PY, "-m", "pytest", "-q", "-vv", "--tb=long", "-p", "no:cacheprovider", "-c", str(Path(tmp) / "pytest.ini"),
                     "--rootdir", tmp, str(test)],
                    timeout=3700 if "OLLAMA_MODEL" in task["check"] else 600)  # a real model needs minutes per case on a CPU
@@ -658,6 +661,18 @@ def repaired(path, old, text):
     return without_needless_imports(path, with_functions_first(text))
 
 
+def growing_loops():
+    """The places where a loop adds to the very list it goes through."""
+    places = []
+    for path in ["app.py", *sorted(f"{d}/{f.name}" for d in ("meeting_notes", "evaluation", "tests") for f in (ROOT / d).glob("*.py"))]:
+        for loop in ast.walk(ast.parse(read(path) or "")):
+            if isinstance(loop, ast.For):
+                places += [f"{path}, line {c.lineno}: {ast.unparse(c)}" for c in ast.walk(loop)
+                           if isinstance(c, ast.Call) and isinstance(c.func, ast.Attribute)
+                           and c.func.attr in ("append", "extend", "insert") and ast.unparse(c.func.value) == ast.unparse(loop.iter)]
+    return places
+
+
 def summarize(problem, limit=25):
     """The lines a small model needs: pytest's failing statement (>) and explanation (E), not the whole log."""
     problem, sep, ready_made = problem.partition("\nIf unsure, write ")  # a suggested test file is kept whole
@@ -738,6 +753,12 @@ def summarize(problem, limit=25):
     if "AppTest script run timed out" in problem:
         hints.append("Hint: the page never finishes. Either it calls st.rerun() in every run: compare first, and store and rerun only "
                      "if the new value differs from the stored one. Or a test waits for a real model: set MEETING_NOTES_FAKE_MODEL there.")
+    if "IndexError: no such group" in problem:
+        hints.append("Hint: group(1) is what a pair of brackets in the pattern found, and this pattern has no brackets. Write group() for the whole match.")
+    if "MemoryError" in problem or "something never ends" in problem:
+        hints.append("Hint: this loop never ends, because it adds to the very list it goes through. Change the entries in place, or "
+                     "collect the results in a new list:\n" + "\n".join(places[:3]) if (places := growing_loops())
+                     else "Hint: something never ends, for example a loop that adds to the list it goes through.")
     if re.search(r"There are multiple .{0,20}elements with the same", problem):  # Streamlit does not say where
         drawn = {}
         for path in ["app.py", *sorted(f"meeting_notes/{f.name}" for f in (ROOT / "meeting_notes").glob("*.py"))]:
@@ -911,7 +932,9 @@ def syntax_error(files):
             except (SyntaxError, ValueError) as e:
                 line = getattr(e, "lineno", None) or 1
                 near = "\n".join(text.splitlines()[max(line - 4, 0):line + 1])
-                return f"{path} is not valid {kind}: {getattr(e, 'msg', e)}. The mistake is in or just above these lines:\n{near}"
+                twice = ("\nA change block has exactly one line =======: above it the old lines, below it the new ones. Send the block "
+                         "again without the second =======." if re.search(r"^={7}$", text, re.M) else "")
+                return f"{path} is not valid {kind}: {getattr(e, 'msg', e)}. The mistake is in or just above these lines:\n{near}{twice}"
     return ""
 
 
@@ -1069,7 +1092,7 @@ def develop(task, model, stats):
             files[p], note = merge(p, bases[p], files[p])
             notes += note
         files |= {p: without_extra_brackets(c) for p, c in files.items() if p.endswith(".json")}
-        problem, newly_writable, spoiled = None, [], ""
+        problem, newly_writable, spoiled, meets_check = None, [], "", False
         for p in sorted(places):  # a broken file was hardly ever repaired piece by piece: its last sound version comes back
             if (error := syntax_error({p: files[p]})) and not syntax_error({p: bases[p]}):
                 spoiled = spoiled or error
@@ -1118,6 +1141,7 @@ def develop(task, model, stats):
             if rc:
                 problem = "The acceptance check failed:\n" + out
             else:
+                meets_check = True
                 impl = {p: before[p] for p in files if not p.startswith("tests/")}
 
                 def check_as_test():
@@ -1236,7 +1260,8 @@ def develop(task, model, stats):
         copied = [p for p, c in files.items() if p in task["files"] and before.get(p) and c.strip() == before[p].strip()]
         if copied:  # small models often repeat a long file and forget the change: ask for the changed functions only
             partial |= {p for p in copied if MODULE.match(p)}
-            failure += f"\nYou returned {', '.join(copied)} without any change, so the behaviour is still missing."
+            if not meets_check:  # otherwise the file needs no change and the problem is another one
+                failure += f"\nYou returned {', '.join(copied)} without any change, so the behaviour is still missing."
         if files and not spoiled and all(previous.get(p) == c for p, c in files.items()):
             failure += "\nYour last answer repeated the previous code exactly, so it failed the same way. Take a different approach."
         if newly_writable:  # keep the instruction about old tests, which summarize() would drop

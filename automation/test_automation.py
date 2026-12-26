@@ -531,6 +531,26 @@ def test_develop_does_not_treat_an_unchanged_old_test_as_an_edit(repo, monkeypat
     assert "you may now write them" in prompts[1] and "without any change" not in prompts[2]
 
 
+def test_a_failed_check_shows_the_whole_values(repo):
+    rc, out = agent.acceptance({"check": "got = ['Draft the agenda and book the room']\nassert got == ['Draft the agenda', 'Book the room']"})
+    first = next(line for line in out.splitlines() if line.startswith("E "))
+    assert rc and "['Draft the agenda and book the room'] == ['Draft the agenda', 'Book the room']" in first, first
+
+
+def test_develop_does_not_blame_an_unchanged_file_when_the_check_passed(repo, monkeypatch):
+    units = "UNIT = 'cm'\n"
+    make_commit(repo, "meeting_notes/units.py", units, "old", author=("O", "o@x"), committer=("O", "o@x"))
+    make_commit(repo, "meeting_notes/calc.py", "LIMIT = 10\n\n\ndef double(x):\n    return x\n", "old", author=("O", "o@x"), committer=("O", "o@x"))
+    make_commit(repo, "tests/test_limit.py", "from meeting_notes.calc import LIMIT\n\ndef test_limit():\n    assert LIMIT == 10\n",
+                "old test", author=("O", "o@x"), committer=("O", "o@x"))
+    same = f"FILE: meeting_notes/units.py\n```python\n{units}```\n"
+    task = {**TASK, "files": [*TASK["files"], "meeting_notes/units.py"]}
+    prompts, stats = fake_model(monkeypatch, LIMIT.replace("LIMIT = 10", "LIMIT = 11") + same, LIMIT)
+    status, detail, files = agent.develop(task, "fake", stats)
+    assert status == "done" and stats["attempts"] == 2 and "full test suite failed" in stats["log"][0], (detail, stats["log"])
+    assert "without any change" not in prompts[1]
+
+
 def test_develop_offers_no_old_test_when_the_new_code_uses_an_unknown_name(repo, monkeypatch):
     make_commit(repo, "meeting_notes/calc.py", "def double(x):\n    return x\n", "old", author=("O", "o@x"), committer=("O", "o@x"))
     make_commit(repo, "tests/test_zero.py", "from meeting_notes.calc import double\n\ndef test_zero():\n    assert double(0) == 0\n",
@@ -1024,6 +1044,33 @@ def test_summarize_says_where_a_wrongly_imported_name_lives(repo):
     make_commit(repo, "meeting_notes/decisions.py", "def keep(d):\n    def is_unclear(d):\n        return False\n    return is_unclear(d)\n", "y")
     out = agent.summarize("x\nE   ImportError: cannot import name 'is_unclear' from 'meeting_notes.decisions' (C:\\x\\decisions.py)")
     assert "is_unclear stands inside another function of meeting_notes/decisions.py" in out
+
+
+@pytest.mark.skipif(not agent.LIMIT, reason="prlimit exists only on Linux")
+def test_run_ends_a_program_that_fills_the_memory(repo):
+    rc, out = agent.run([agent.PY, "-c", "rows = []\nwhile True: rows.append(bytearray(10**8))"], timeout=60)
+    assert rc == 1 and "MemoryError" in out
+
+
+def test_summarize_explains_a_missing_group():
+    text = agent.summarize("The acceptance check failed:\n>   word = m.group(1)\nE   IndexError: no such group")
+    assert text.endswith("Write group() for the whole match.") and "Hint" not in agent.summarize("x\nE   IndexError: list index out of range")
+
+
+def test_summarize_names_the_loop_that_feeds_itself(repo):
+    agent.write_all({"meeting_notes/parsing.py": "def clean(data):\n    for entry in data['items']:\n        if entry:\n"
+                     "            data['items'].append(entry.copy())\n    for entry in data['items'][:]:\n        data['items'].append(entry)\n"})
+    for error in ("object type name: MemoryError", "timed out after 600s: something never ends, for example a loop"):
+        text = agent.summarize("The acceptance check failed:\n" + error)
+        assert "meeting_notes/parsing.py, line 4: data['items'].append(entry.copy())" in text and "line 6" not in text
+    assert "never ends" not in agent.summarize("The acceptance check failed:\nE   assert 1 == 2")
+
+
+def test_a_change_block_with_two_dividing_lines_is_explained():
+    old = "a = 1\nb = 2\n"
+    new, _ = agent.merge("app.py", old, "<<<<<<< SEARCH\na = 1\n=======\na = 3\n=======\na = 4\n>>>>>>> REPLACE\n")
+    assert "exactly one line =======" in agent.syntax_error({"app.py": new})
+    assert "=======" not in agent.syntax_error({"app.py": "a = (\n"})
 
 
 def test_run_keeps_the_error_that_comes_before_a_long_trace(repo):
