@@ -12,3 +12,8 @@ Riley: "I'll handle Monday and Wednesday."'''
 
 def sample_names():
     return list(SAMPLES)
+
+def get_sample(name):
+    if name not in SAMPLES:
+        raise KeyError(f"Unknown sample {name!r}. Available: {', '.join(SAMPLES)}")
+    return SAMPLES[name]
