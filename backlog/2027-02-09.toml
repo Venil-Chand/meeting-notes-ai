@@ -304,7 +304,7 @@ def wrong_answers(c):
     return out + [f"{c.name}: the expected open question {q} needs one line with a question mark and all these words" for q in c.open_questions if not said(q, ("?",))]
 import json, pathlib, tempfile
 with tempfile.TemporaryDirectory() as d:
-    pathlib.Path(d, "x.json").write_text(json.dumps({"name": "x", "transcript": {"hello": ["Mia: Hi.", "Tom: Hello."], "end": ["Mia: Bye."]}}), encoding="utf-8")
+    pathlib.Path(d, "x.json").write_text(json.dumps({"name": "x", "decisions": [], "open_questions": [], "action_items": [], "transcript": {"hello": ["Mia: Hi.", "Tom: Hello."], "end": ["Mia: Bye."]}}), encoding="utf-8")
     assert load_cases(d)[0].transcript == "Mia: Hi.\nTom: Hello.\nMia: Bye.", "EvalCase must join the lines of all topics with line breaks when the transcript is an object"
 cases = {x.name: x for x in load_cases()}
 c = cases["long_meeting"]

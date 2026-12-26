@@ -170,7 +170,7 @@ title = "Split two commitments made in one sentence"
 complexity = "S"
 objective = "'I'll draft the agenda and book the room' is two tasks. Splitting them keeps each owner-task pair clear."
 behaviour = "find_commitments splits a task on ' and ' followed by a verb from a small list (book, send, draft, check, update, write, call, email, share, prepare) into separate items with the same owner and quote."
-hint = "parts = re.split(r' and (?=(?:book|send|draft|check|update|write|call|email|share|prepare)\\b)', task); one item per part, each with a large first letter: part[0].upper() + part[1:]."
+hint = "Change only find_commitments; every other function stays word for word. In find_commitments everything above the append stays, too, above all the rules that skip a sentence, because they also hold for a sentence that is split. Only the last step changes: instead of appending one dict with task, append one dict per part, in a loop over re.split(r' and (?=(?:book|send|draft|check|update|write|call|email|share|prepare)\\b)', task). The task of a part is part[0].upper() + part[1:]; owner and quote are the same as before. Two parts give two dicts; do not join them again."
 files = ["meeting_notes/commitments.py", "tests/test_commitments_split.py"]
 test = "tests/test_commitments_split.py"
 needs = ["T0127-01"]

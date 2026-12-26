@@ -134,7 +134,7 @@ title = "Reconcile open questions on every generation"
 complexity = "S"
 objective = "This makes the core example hold end to end: whatever the model says, the redesign stays open and questions answered later disappear."
 behaviour = "clean_notes in meeting_notes/pipeline.py applies reconcile_questions(notes, transcript) (before evidence checks, if those exist)."
-hint = "If clean_notes does not exist yet, add it (returning notes) and call it at the end of generate_notes; then add notes = reconcile_questions(notes, transcript) before any verify_evidence call."
+hint = "If clean_notes does not exist yet, add it (returning notes) and call it at the end of generate_notes; then add notes = reconcile_questions(notes, transcript) before any verify_evidence call. If a test of yours has a question that gets an answer, let the very next turn, by another person, begin with Yes, for example Ana: Is the room booked? and then Ben: Yes, it is."
 files = ["meeting_notes/pipeline.py", "tests/test_pipeline_questions.py"]
 test = "tests/test_pipeline_questions.py"
 context = ["meeting_notes/questions.py"]
@@ -175,7 +175,7 @@ title = "Let only a direct reply answer a question with yes or no"
 complexity = "M"
 objective = "A 'Yes' later in the meeting usually answers another question, and 'Not sure yet' is no answer at all. Counting them hides questions that are still open."
 behaviour = "answered_later in meeting_notes/questions.py: a yes/no answer counts only in the first turn by another person after the question and is compared as a whole first word (yes, no, yeah, yep, nope, sure, definitely, correct, right, exactly). A reply that contains not sure, don't know, no idea, let me check, come back to, next week or next meeting never answers the question. The rule with a key word plus agreed, decided, let's go with, we will or we'll still applies to every later turn."
-hint = "Keep the code that finds the question and its asker. Replace only the loop over the later turns: take the texts of the later turns by other people, in order. Skip a text that contains one of the unsure phrases. For the very first of these texts only: compare its first word, found with re.match(r'[a-z]+', text.strip().lower()), with the set of answer words; a match means answered. startswith is wrong here, because 'not sure' starts with 'no'. For every text: keep the existing rule with a key word of the question plus agreed, decided, let's go with, we will or we'll. Count the texts with enumerate so that skipping an unsure first reply does not make the second reply the first one."
+hint = "1. The set of answer words (usually YES_WORDS) needs all ten words named above: add the missing ones, for example correct, right and exactly. Next to it stands a new tuple UNSURE with the seven phrases that never answer a question. 2. In answered_later keep the code that finds the question and its asker. Directly below it collect replies: the lower-cased texts of all later turns by other people, in order. 3. The yes/no rule looks only at replies[0], the first reply, and stands before the loop. It counts when there is a first reply, none of the UNSURE phrases is in it, and its first word is one of the answer words. Find the first word with first = re.match(r'[a-z]+', replies[0].strip()); the word is first.group(), without a number in the brackets, because the pattern has no group. startswith is wrong here, because 'not sure' starts with 'no'. 4. The loop then goes over all replies and skips those with an UNSURE phrase. Delete the old yes/no test from this loop, that is the if with startswith and the return True below it; otherwise a later Yes still counts. Only the existing rule with a key word of the question plus agreed, decided, let's go with, we will or we'll stays in the loop."
 files = ["meeting_notes/questions.py", "tests/test_questions_direct_reply.py"]
 test = "tests/test_questions_direct_reply.py"
 needs = ["T0131-04"]
@@ -183,10 +183,10 @@ check = '''
 from meeting_notes.questions import answered_later
 t = ("Leo: Who is going to update the price list?\nMia: Good question.\nMia: We dropped the status email, right?\nTom: Yes, everyone was fine with that.\n"
      "Ana: Should we invite the sales team?\nMia: Not sure yet.\nAna: The report stays online only, correct?\nTom: Correct, no printed report.")
-assert not answered_later("Who is going to update the price list?", t), "the later Yes answers another question"
+assert not answered_later("Who is going to update the price list?", t), "the later Yes answers another question: only the first reply, replies[0], may answer with yes or no. Delete the old yes/no test with startswith from the loop over the replies"
 assert answered_later("We dropped the status email, right?", t)
-assert not answered_later("Should we invite the sales team?", t), "'Not sure' is not 'no'"
-assert answered_later("The report stays online only, correct?", t)
+assert not answered_later("Should we invite the sales team?", t), "'Not sure yet.' is the first reply and no answer. The next reply, 'Correct, no printed report.', must not count in its place"
+assert answered_later("The report stays online only, correct?", t), "'Correct, ...' is an answer: correct, right and exactly belong to the set of answer words"
 u = "Ana: Can we afford new laptops?\nTom: I don't know, we'll look at the laptops budget next week."
 assert not answered_later("Can we afford new laptops?", u)
 '''

@@ -21,7 +21,10 @@ n = MeetingNotes(summary="Pricing review.", decisions=[{"text": "Keep the price"
 expected = ("# Meeting notes\n\n## Summary\n\nPricing review.\n\n## Decisions\n\n- Keep the price\n  > We keep it.\n\n"
             "## Action items\n\n- **Check the pricing page** — Owner: Priya; Deadline: Friday\n  > I'll check the pricing page by Friday.\n\n"
             "## Open questions\n\n- Redesign the website?\n")
-assert notes_to_markdown(n) == expected, repr(notes_to_markdown(n))
+got, want = ([*text.split("\n"), "<end of the text>"] for text in (notes_to_markdown(n), expected))
+for i, (is_, must) in enumerate(zip(got, want)):
+    assert is_ == must, f"line {i + 1} must be {must!r}{'' if must else ' (an empty line)'}, but it is {is_!r}. It follows the line {got[i - 1]!r}"
+assert notes_to_markdown(n) == expected
 assert notes_to_markdown(n, title="Pricing sync").startswith("# Pricing sync\n")
 '''
 

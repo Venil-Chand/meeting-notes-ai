@@ -7,7 +7,7 @@ title = "Never take IDs, warnings or proposals from the model"
 complexity = "M"
 objective = "In tests with a real model most action items came back without a quote, because the answer format does not require one. The format also offers internal fields: a repeated id would crash the page."
 behaviour = "parse_notes in meeting_notes/parsing.py ignores id, warnings and not_decided in an answer, so every action item gets its own new id. generate_notes sends answer_schema() with every request, also with the second one after an unreadable answer. answer_schema offers exactly summary, decisions, action_items and open_questions; decisions and open questions have text and quote, action items have task, owner, deadline and quote; all of them are required."
-hint = "1. In parse_notes, after the answer has become a dict called data and before MeetingNotes.model_validate: build a new dict without the keys 'warnings' and 'not_decided', and when data['action_items'] is a list, replace every dict in it by a copy without the key 'id'; keep the existing conversions. 2. In meeting_notes/pipeline.py every client.chat_json(...) call sends schema=answer_schema(), also the one for the second try; add it where it is missing. 3. answer_schema exists in meeting_notes/parsing.py. Change it only if it offers a field that is not named above: then remove that field with pop(name, None) before the required lists are set. Keep everything else in both files."
+hint = "1. In parse_notes the existing conversions stay word for word, above all the loop over 'decisions', 'open_questions' and 'action_items' with all three names. The new lines stand directly below that loop, not inside it, and before MeetingNotes.model_validate. First assign data a new dict: a dict comprehension over data.items() that leaves out the keys 'warnings' and 'not_decided'. Then, only if data['action_items'] is a list, assign data['action_items'] a new list: a list comprehension over the old one, in which an entry that is a dict becomes a dict comprehension over its own items without the key 'id', and any other entry stays as it is, because model_validate reports it. Never call append on a list inside a loop over that same list: such a loop never ends. 2. In meeting_notes/pipeline.py every client.chat_json(...) call sends schema=answer_schema(), also the one for the second try. When all of them do so already, leave pipeline.py out of your answer. 3. answer_schema exists in meeting_notes/parsing.py. Change it only if it offers a field that is not named above: then remove that field with pop(name, None) before the required lists are set. Send only the changed places and keep everything else in both files."
 files = ["meeting_notes/parsing.py", "meeting_notes/pipeline.py", "tests/test_answer_schema.py"]
 test = "tests/test_answer_schema.py"
 needs = ["T0122-08", "T0124-03", "T0126-08", "T0130-06", "T0203-01", "T0207-03", "T0124-10"]
@@ -32,6 +32,10 @@ n = parse_notes('{"summary": "S", "action_items": [{"task": "Book a room", "id":
 ids = [a.id for a in n.action_items]
 assert len(set(ids)) == 2 and "1" not in ids, ids
 assert n.warnings == [] and n.not_decided == [], (n.warnings, n.not_decided)
+try:
+    parse_notes('{"summary": "S", "action_items": ["Book a room"]}')
+except ValueError:
+    pass  # an entry that is plain text and no dict is reported as before; it must not end in an AttributeError
 '''
 
 [[tasks]]
