@@ -1,0 +1,52 @@
+import streamlit as st
+from typing import Any
+
+from meeting_notes.render import count_label, format_action_item
+from meeting_notes.summary_checks import summary_warnings
+
+
+def unassigned_message(notes: Any) -> str | None:
+    n = sum(a.owner == 'Unassigned' for a in notes.action_items)
+    if n == 1:
+        return '1 action item has no clear owner.'
+    if n > 1:
+        return f'{n} action items have no clear owner.'
+    return None
+
+
+def render_results(notes: Any, transcript: str = '') -> None:
+    d = notes.model_dump()
+
+    st.subheader('Summary')
+    st.markdown(d['summary'])
+
+    for w in getattr(notes, 'warnings', []):
+        st.warning(w)
+
+    if transcript and d['summary']:
+        for warning in summary_warnings(d['summary'], transcript):
+            st.warning(warning)
+
+    if not (notes.decisions or notes.action_items or notes.open_questions):
+        st.info('No decisions, action items or open questions were found in this transcript.')
+
+    message = unassigned_message(notes)
+    if message:
+        st.warning(message)
+
+    if getattr(notes, 'not_decided', None):
+        with st.expander('Proposals not agreed'):
+            for item in notes.not_decided:
+                st.markdown(f'- {item.text}')
+
+    for title, key in [('Decisions', 'decisions'), ('Action items', 'action_items'), ('Open questions', 'open_questions')]:
+        st.subheader(title)
+        one = key[:-1].replace('_', ' ')
+        st.caption(count_label(len(d[key]), one, one + 's'))
+        for item in d[key]:
+            if key == 'action_items':
+                st.markdown('- ' + format_action_item(item))
+            else:
+                st.markdown('- ' + item['text'])
+            if item.get('quote'):
+                st.caption(f'"{item["quote"]}"')

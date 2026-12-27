@@ -36,7 +36,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: automated-development
+  group: automated-development-late-9
   cancel-in-progress: false
 
 env:

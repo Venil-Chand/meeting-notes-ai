@@ -1,0 +1,1 @@
+{"name":"questions","transcript":"Mia: Hello everyone.\nTom: What is the budget?\nAna: It is five thousand dollars.\nMia: I'll check by Monday.\nTom: Thanks.\nAna: How do we proceed?","decisions":[],"action_items":[{"task_keywords":["check"],"owner":"Mia","deadline":"Monday"}],"open_questions":[["proceed"]]}
