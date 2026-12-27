@@ -53,6 +53,17 @@ def parse_notes(raw) -> MeetingNotes:
             value = [{'text': v} if isinstance(v, str) else v for v in value]
         data[key] = value
 
+    # Remove 'warnings' and 'not_decided' from the input data to prevent them from being validated
+    data = {k: v for k, v in data.items() if k not in ('warnings', 'not_decided')}
+    
+    # Remove 'id' from action_items entries so they get new IDs on validation
+    if isinstance(data['action_items'], list):
+        data['action_items'] = [
+            {k: v for k, v in item.items() if k != 'id'} 
+            if isinstance(item, dict) else item 
+            for item in data['action_items']
+        ]
+
     try:
         return MeetingNotes.model_validate(data)
     except ValidationError as e:
