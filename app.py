@@ -1,5 +1,6 @@
 import streamlit as st
 
+import meeting_notes
 from meeting_notes.look import page_style
 
 st.set_page_config(page_title='Meeting Notes AI', page_icon=':material/ink_highlighter:', layout='wide')
@@ -67,7 +68,7 @@ with st.expander('Transcript', expanded=not st.session_state.get('notes')):
         if name:
             st.text_area('Transcript', SAMPLES[name], disabled=True, help='Read-only transcript for the selected sample')
 
-st.sidebar.caption(f'Version {__import__("meeting_notes").__version__}. Transcripts stay on this computer.')
+st.sidebar.caption(f'Version {meeting_notes.__version__}. Transcripts stay on this computer.')
 
 settings = render_sidebar(make_client())
 

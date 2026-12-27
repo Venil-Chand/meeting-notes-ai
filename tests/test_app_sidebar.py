@@ -10,5 +10,5 @@ def test_version_and_privacy_in_sidebar():
     assert meeting_notes.__version__ in side and "stay on this computer" in side, side
 
 
-def test_version_is_010():
-    assert meeting_notes.__version__ == '0.1.0'
+def test_version_is_100():
+    assert meeting_notes.__version__ == '1.0.0'
