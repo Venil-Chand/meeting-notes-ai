@@ -94,3 +94,61 @@ def find_accepted_requests(transcript: str) -> List[Dict[str, str]]:
                     })
 
     return accepted_requests
+
+
+def find_assignments(transcript: str) -> List[Dict[str, str]]:
+    """Find tasks assigned directly to someone in a transcript.
+    
+    Returns a list of dicts with keys 'task', 'owner', and 'quote'.
+    Matches sentences '<Name>, please <task>.' and '<Name> will <task>.' where Name is one of the speakers.
+    Skips sentences whose task starts with be, not or never.
+    """
+    if not transcript:
+        return []
+
+    names = {speaker for speaker, _ in split_turns(transcript)}
+    assignments = []
+
+    for speaker, text in split_turns(transcript):
+        text = text.strip().strip('"')
+        sentences = re.split(r'(?<=[.!?])\s+', text)
+        
+        for sentence in sentences:
+            # Pattern 1: '<Name>, please <task>.'
+            m1 = re.match(r'^([A-Z][a-z]+), please (.+?)[.!]?$', sentence, re.IGNORECASE)
+            if m1:
+                name = m1.group(1)
+                task_part = m1.group(2).rstrip('.!')
+                
+                # Check if the name is a speaker
+                if name in names:
+                    task = task_part[0].upper() + task_part[1:]
+                    
+                    # Skip tasks starting with be, not or never
+                    if not re.match(r'(be|not|never)\b', task, re.IGNORECASE):
+                        assignments.append({
+                            "task": task,
+                            "owner": name,
+                            "quote": sentence.strip()
+                        })
+                continue
+            
+            # Pattern 2: '<Name> will <task>.'
+            m2 = re.match(r'^([A-Z][a-z]+) will (.+?)[.!]?$', sentence, re.IGNORECASE)
+            if m2:
+                name = m2.group(1)
+                task_part = m2.group(2).rstrip('.!')
+                
+                # Check if the name is a speaker
+                if name in names:
+                    task = task_part[0].upper() + task_part[1:]
+                    
+                    # Skip tasks starting with be, not or never
+                    if not re.match(r'(be|not|never)\b', task, re.IGNORECASE):
+                        assignments.append({
+                            "task": task,
+                            "owner": name,
+                            "quote": sentence.strip()
+                        })
+
+    return assignments
