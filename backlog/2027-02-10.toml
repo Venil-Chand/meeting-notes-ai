@@ -152,7 +152,7 @@ behaviour = "find_commitments in meeting_notes/commitments.py also finds a promi
 hint = "Change only the loop over the sentences in find_commitments; no other line has to move. Before that loop build pairs = [(s.strip(), clause) for s in sentences for clause in re.split(r\",\\s+(?:but|and|so)\\s+(?=(?:I'll|I will|I'm going to|I can take)\\b)\", s.strip(), flags=re.IGNORECASE)]. Change the loop line for sentence in sentences: to for sentence, clause in pairs: and in the call of re.match in that loop write clause instead of sentence. sentence stays the complete sentence for the question test and for the quote. Keep everything else in the file."
 files = ["meeting_notes/commitments.py", "tests/test_commitments_second_half.py"]
 test = "tests/test_commitments_second_half.py"
-needs = ["T0127-01"]
+needs = ["T0127-01", "T0127-02"]
 context = ["meeting_notes/speakers.py"]
 check = '''
 from meeting_notes.commitments import find_commitments

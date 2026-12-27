@@ -77,7 +77,7 @@ title = "Add a release check command"
 complexity = "M"
 objective = "Before tagging, one command should confirm the basics: version format, pinned requirements, guides present, every sample has an example."
 behaviour = "meeting_notes/release_check.py, runnable as 'python -m meeting_notes.release_check', prints each check and 'Release check passed' (exit 0) or the failures (exit 1); it reads requirements.txt in the current folder, checks that each line pins with '==' and names each line that does not, and checks that the folder docs exists. A missing requirements.txt is a failure, too."
-hint = "Use Path('requirements.txt') and Path('docs'), relative to the current folder; each of the two that does not exist is a failure with its name in the text. Skip empty lines and comments. Collect the failures in a list, print each one; sys.exit(1 if failures else 0). Keep imports light. End the file with: if __name__ == '__main__': main(). The test first writes requirements.txt with the line pydantic into tmp_path and creates the folder docs there, then calls monkeypatch.chdir(tmp_path) and expects main() to end with SystemExit and code 1."
+hint = "Use Path('requirements.txt') and Path('docs'), relative to the current folder; each of the two that does not exist is a failure with its name in the text. Check docs also when requirements.txt is missing: no return and no exit before both were checked. Skip empty lines and comments. Collect the failures in a list, print each one; sys.exit(1 if failures else 0). Keep imports light. End the file with: if __name__ == '__main__': main(). The test first writes requirements.txt with the line pydantic into tmp_path and creates the folder docs there, then calls monkeypatch.chdir(tmp_path) (never os.chdir) and expects main() to end with SystemExit and code 1."
 files = ["meeting_notes/release_check.py", "tests/test_release_check.py"]
 test = "tests/test_release_check.py"
 needs = ["T0214-01"]
@@ -183,7 +183,7 @@ title = "Check in a test that every requirement is pinned"
 complexity = "S"
 objective = "Unpinned dependencies can break an install months later."
 behaviour = "requirement_lines() in meeting_notes/release_check.py returns the non-empty, non-comment lines of requirements.txt; a test asserts each contains '=='."
-hint = "[l.strip() for l in Path('requirements.txt').read_text().splitlines() if l.strip() and not l.startswith('#')]. Create the file if it does not exist; keep any existing functions in it."
+hint = "[l.strip() for l in Path('requirements.txt').read_text().splitlines() if l.strip() and not l.startswith('#')]. Create the file if it does not exist; keep any existing functions in it. One test with the two lines of the check is enough; a test never writes to the real requirements.txt."
 files = ["meeting_notes/release_check.py", "tests/test_requirements_pinned.py"]
 test = "tests/test_requirements_pinned.py"
 check = '''

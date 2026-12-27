@@ -99,7 +99,7 @@ title = "Clean every action item's deadline"
 complexity = "M"
 objective = "The deadline rules only matter if applied: normalise, follow later changes, then add a stated date."
 behaviour = "clean_deadlines(notes, transcript) in meeting_notes/deadlines.py returns a copy of notes with each deadline = resolve_deadline(revised_deadline(normalize_deadline(d), transcript), transcript)."
-hint = "notes = notes.model_copy(deep=True); loop over notes.action_items and set item.deadline. Use only functions that exist in deadlines.py; add any missing one in the same file."
+hint = "notes = notes.model_copy(deep=True); loop over notes.action_items and set item.deadline for every item, also when the result is 'Not specified': no condition around it. Use only functions that exist in deadlines.py; add any missing one in the same file."
 files = ["meeting_notes/deadlines.py", "tests/test_deadlines_clean.py"]
 test = "tests/test_deadlines_clean.py"
 context = ["meeting_notes/models.py"]
@@ -111,6 +111,8 @@ t = "Priya: I'll check the pricing page by Friday.\nSam: I'll send the slides by
 n = MeetingNotes(action_items=[{"task": "Check the pricing page", "owner": "Priya", "deadline": "by friday", "quote": "I'll check the pricing page by Friday."},
                                {"task": "Send the slides", "owner": "Sam", "deadline": "Monday", "quote": "I'll send the slides by Monday."}])
 assert [a.deadline for a in clean_deadlines(n, t).action_items] == ["Friday", "Tuesday"]
+n.action_items[0].deadline = "  "
+assert clean_deadlines(n, t).action_items[0].deadline == "Not specified", "store the cleaned deadline also when it is 'Not specified'"
 '''
 
 [[tasks]]
@@ -157,7 +159,7 @@ title = "Read every way a model says that there is no deadline"
 complexity = "S"
 objective = "The model has to fill in every field. When no deadline was named, small models write words such as 'N/A' or 'None'; the notes must then say 'Not specified'."
 behaviour = "normalize_deadline(text) in meeting_notes/deadlines.py also returns 'Not specified' for none, n/a, na, null, tbd, tbc, unknown, unspecified, not specified, not mentioned, not stated, not given, not set, no deadline, no date, - and ?, whatever the capitals. A remark in brackets at the end, one of (implied), (inferred), (assumed), (tentative), (likely) and (unclear), is removed: 'today (implied)' gives 'today'. Every other bracket stays, as in 'Friday (15 March)'."
-hint = "Change only normalize_deadline; every other line of the file stays word for word.\n1. Above the function add the constant NO_DEADLINE, a set with the listed words in lower case.\n2. In the function, after the spaces, the full stop at the end and a leading 'by ' have been removed as now, and before the names of days and months are capitalised: t = re.sub(r'\\s*\\((?:implied|inferred|assumed|tentative|likely|unclear)\\)$', '', t, flags=re.IGNORECASE).\n3. Directly below it: when t.lower() is in NO_DEADLINE, or t is empty, return 'Not specified'."
+hint = "Change only normalize_deadline; every other line of the file stays word for word.\n1. Above the function add the constant NO_DEADLINE, a set with these texts: 'none', 'n/a', 'na', 'null', 'tbd', 'tbc', 'unknown', 'unspecified', 'not specified', 'not mentioned', 'not stated', 'not given', 'not set', 'no deadline', 'no date', '-', '?'.\n2. In the function, after the spaces, the full stop at the end and a leading 'by ' have been removed as now, and before the names of days and months are capitalised: t = re.sub(r'\\s*\\((?:implied|inferred|assumed|tentative|likely|unclear)\\)$', '', t, flags=re.IGNORECASE).\n3. Directly below it: when t.lower() is in NO_DEADLINE, or t is empty, return 'Not specified'."
 files = ["meeting_notes/deadlines.py", "tests/test_deadlines_none.py"]
 test = "tests/test_deadlines_none.py"
 needs = ["T0129-01", "T0129-02", "T0129-08"]
