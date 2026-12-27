@@ -23,3 +23,14 @@ def normalize_deadline(text: str | None) -> str:
             result.append(w)
     
     return ' '.join(result)
+
+
+def is_explicit_date(text: str) -> bool:
+    MONTHS = r'january|february|march|april|may|june|july|august|september|october|november|december'
+    DAY = r'\d{1,2}(st|nd|rd|th)?'
+    PATTERNS = [
+        r'^' + DAY + r' (' + MONTHS + r')( \d{4})?$',
+        r'^(' + MONTHS + ') ' + DAY + r'(, \d{4})?$',
+        r'^\d{4}-\d{2}-\d{2}$'
+    ]
+    return any(re.match(p, text.strip(), re.IGNORECASE) for p in PATTERNS)
