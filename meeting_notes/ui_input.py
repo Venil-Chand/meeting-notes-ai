@@ -1,0 +1,43 @@
+import streamlit as st
+
+from meeting_notes.inputs import decode_upload, validate_transcript, describe_transcript
+from meeting_notes.samples import get_sample
+
+
+def read_upload(file) -> str:
+    """Read an uploaded file and return its validated transcript text."""
+    return validate_transcript(decode_upload(file.getvalue()))
+
+
+def use_sample_button(name):
+    if st.button('Use this sample'):
+        text = validate_transcript(get_sample(name))
+        st.session_state['transcript'] = text
+        st.success(describe_transcript(text))
+
+
+def render_input():
+    source = st.radio('Transcript source', ['Paste', 'Upload a file', 'Try a sample'], index=2)
+    
+    if source == 'Paste':
+        with st.form('paste_form'):
+            text = st.text_area('Meeting transcript')
+            submitted = st.form_submit_button('Use this transcript')
+        
+        if submitted:
+            try:
+                validated_text = validate_transcript(text)
+                st.session_state['transcript'] = validated_text
+                st.success(describe_transcript(validated_text))
+            except ValueError as e:
+                st.error(str(e))
+
+    elif source == 'Upload a file':
+        uploaded = st.file_uploader('Upload a UTF-8 text file', type=['txt', 'vtt', 'srt'])
+        if uploaded is not None:
+            try:
+                text = read_upload(uploaded)
+                st.session_state['transcript'] = text
+                st.success(describe_transcript(text))
+            except ValueError as e:
+                st.error(str(e))
