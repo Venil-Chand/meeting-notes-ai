@@ -34,3 +34,19 @@ def is_explicit_date(text: str) -> bool:
         r'^\d{4}-\d{2}-\d{2}$'
     ]
     return any(re.match(p, text.strip(), re.IGNORECASE) for p in PATTERNS)
+
+
+def resolve_deadline(deadline: str, transcript: str) -> str:
+    if deadline.lower() == "not specified":
+        return "Not specified"
+
+    m = re.search(
+        re.escape(deadline) + r"(?:, (?:that's|which is|i\.e\.) |\s*\()([^.)]+)",
+        transcript,
+        re.I
+    )
+    
+    if m and is_explicit_date(m.group(1).strip()):
+        return f'{deadline} ({m.group(1).strip()})'
+    
+    return deadline
