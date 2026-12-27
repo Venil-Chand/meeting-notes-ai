@@ -1,0 +1,64 @@
+import re
+CUES = ('maybe', 'should we', 'what if', 'how about', 'we could', 'perhaps')
+
+
+def is_suggestion(text: str) -> bool:
+    return any(c in text.lower() for c in CUES)
+
+
+def is_deferral(text: str) -> bool:
+    import re
+    low = text.lower()
+    pattern1 = r'\b(revisit|park it|come back to|undecided|disagree|disagreed)\b'
+    pattern2 = r'\b(decide|decided|decision|discuss|talk|look at|pick|continue)\b.*\b(after|later|next)\b'
+    return bool(re.search(pattern1, low)) or bool(re.search(pattern2, low))
+
+
+def is_rejection(text: str) -> bool:
+    import re
+    pattern = r"\b(decided against|let's not|we won't|we will not|rejected|ruled out|no to)\b"
+    return bool(re.search(pattern, text.lower()))
+
+
+NOTHING_DECIDED = re.compile(r"\b(not|no|nothing|never|haven't|hasn't|didn't)(\s+\w+)?\s+(decide|decided|decision|agree|agreed)\b")
+POSTPONED = re.compile(r'\b(decide|revisit|park it|come back to)\b')
+
+
+def is_confirmed_decision(text: str) -> bool:
+    import re
+    low = text.lower()
+    if 'decided against' in low:
+        return False
+    pattern = r"\b(agreed|decided|let's go with|approved|final call|signed off)\b|\bdecision:"
+    return bool(re.search(pattern, low))
+
+
+def classify_statement(text: str) -> str:
+    if is_rejection(text):
+        return 'rejected'
+    low = text.lower()
+    if NOTHING_DECIDED.search(low):
+        return 'deferred'
+    if is_confirmed_decision(text) and not is_suggestion(text) and not POSTPONED.search(low):
+        return 'decision'
+    if is_deferral(text):
+        return 'deferred'
+    if is_suggestion(text):
+        return 'suggestion'
+    return 'other'
+
+
+def filter_decisions(decisions) -> tuple[list, list]:
+    kept, removed = [], []
+    for d in decisions:
+        source = d.quote if d.quote else d.text
+        if classify_statement(source) == 'decision':
+            kept.append(d)
+        else:
+            removed.append(d)
+    return kept, removed
+
+
+def undecided_questions(removed) -> list:
+    from meeting_notes.models import OpenQuestion
+    return [OpenQuestion(text=f'Undecided: {d.text}', quote=d.quote) for d in removed if classify_statement(d.quote or d.text) in ('suggestion', 'deferred')]
