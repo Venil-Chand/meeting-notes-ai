@@ -49,3 +49,48 @@ def find_commitments(transcript: str) -> List[Dict[str, str]]:
             })
 
     return commitments
+
+
+def find_accepted_requests(transcript: str) -> List[Dict[str, str]]:
+    """Find requests that were accepted in a transcript.
+    
+    Returns a list of dicts with keys 'task', 'owner', and 'quote'.
+    Matches sentences like '<Name>, can/could/would you <task>?' where the next turn
+    is by that Name and starts with sure, yes, yeah, ok, okay, will do, of course or no problem.
+    """
+    if not transcript:
+        return []
+
+    turns = split_turns(transcript)
+    accepted_requests = []
+
+    for i in range(len(turns)):
+        speaker, text = turns[i]
+        
+        # Look for a request pattern: Name, can/could/would you <task>?
+        m = re.search(r'([A-Z][a-z]+), (?:can|could|would) you (.+?)\?', text)
+        if not m:
+            continue
+        
+        name = m.group(1)
+        task_part = m.group(2)
+        
+        # Check if the next turn is by that person and starts with an acceptance word
+        if i + 1 < len(turns):
+            next_speaker, next_text = turns[i + 1]
+            
+            if next_speaker == name:
+                # Normalize the response text
+                response = next_text.lower().strip(' "')
+                
+                # Check for acceptance words with word boundary
+                if re.match(r'(sure|yes|yeah|ok|okay|will do|of course|no problem)\b', response):
+                    task = task_part[0].upper() + task_part[1:]
+                    
+                    accepted_requests.append({
+                        "task": task,
+                        "owner": name,
+                        "quote": text.strip()
+                    })
+
+    return accepted_requests
