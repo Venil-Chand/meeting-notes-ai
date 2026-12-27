@@ -1102,6 +1102,17 @@ def test_two_endless_pages_stop_the_test_run(tmp_path):
     assert rc == 1 and "2 failed" in out and out.count("FAILED ") == 2 and "two pages never finish" in out, out
 
 
+def test_a_test_that_changes_the_folder_cannot_affect_the_next_one(tmp_path):
+    (tmp_path / "conftest.py").write_text((agent.ROOT / "tests" / "conftest.py").read_text(encoding="utf-8"), encoding="utf-8")
+    (tmp_path / "test_folder.py").write_text(
+        "import os\nSTART = os.getcwd()\n\n\ndef test_a(tmp_path):\n    os.chdir(tmp_path)\n\n\n"
+        "def test_b():\n    assert os.getcwd() == START\n", encoding="utf-8")
+    (tmp_path / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
+    rc, out = agent.run([agent.PY, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-c", str(tmp_path / "pytest.ini"),
+                         "--rootdir", str(tmp_path), str(tmp_path)])
+    assert rc == 0, out
+
+
 def test_an_answer_that_repeats_the_same_lines_is_cut():
     start, block = "FILE: meeting_notes/a.py\n```python\ndef drop(notes):\n", "    for item in notes:\n        pass\n\n"
     assert agent.without_runaway(start + block * 7) is None

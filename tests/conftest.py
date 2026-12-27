@@ -1,5 +1,5 @@
 """Environment isolation: every test starts from the real environment plus what its own file sets on import, so
-a test that switches to another fake model or Ollama address cannot affect the next one. Only tests marked
+a test that switches to another fake model, Ollama address or folder cannot affect the next one. Only tests marked
 `ollama` can reach the real model server: any other test would be slow and give a different result each time."""
 import os
 import socket
@@ -27,9 +27,10 @@ def pytest_make_collect_report(collector):
 
 @pytest.fixture(autouse=True)
 def isolated_environment(request):
-    before = dict(os.environ)
+    before, folder = dict(os.environ), os.getcwd()
     os.environ.update(_set_on_import.get(request.path, {}))
     yield
+    os.chdir(folder)
     _restore(before)
 
 
