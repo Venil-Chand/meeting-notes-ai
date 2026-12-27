@@ -50,3 +50,48 @@ def resolve_deadline(deadline: str, transcript: str) -> str:
         return f'{deadline} ({m.group(1).strip()})'
     
     return deadline
+
+
+def revised_deadline(deadline: str, transcript: str) -> str:
+    """Return the new deadline if a 'make it', 'move it to', etc. phrase is found in the turn right after the last mention of the deadline."""
+    from meeting_notes.speakers import split_turns
+    
+    turns = split_turns(transcript)
+    if not turns:
+        return deadline
+    
+    # Find the last index whose text contains the deadline (case-insensitive)
+    deadline_lower = deadline.lower()
+    last_idx = None
+    for i, (speaker, text) in enumerate(turns):
+        if deadline_lower in text.lower():
+            last_idx = i
+    
+    if last_idx is None:
+        return deadline
+    
+    next_idx = last_idx + 1
+    if next_idx >= len(turns):
+        return deadline
+    
+    next_speaker, next_text = turns[next_idx]
+    
+    # Search for the pattern in the next turn's text
+    m = re.search(
+        r'(?:make it|move it to|push it to|change it to)\s+(.+?)(?:\s+instead|\s+please|[,.?!]|$)',
+        next_text,
+        re.I
+    )
+    
+    if not m:
+        return deadline
+    
+    candidate = m.group(1).strip()
+    
+    # Check if the candidate looks like a time (digit, weekday, month, or word such as tomorrow, week, noon)
+    time_pattern = r'\d|\b(today|tonight|tomorrow|noon|morning|afternoon|evening|week|weekend|month|quarter|year|(mon|tues|wednes|thurs|fri|satur|sun)day|january|february|march|april|may|june|july|august|september|october|november|december)\b'
+    
+    if re.search(time_pattern, candidate, re.I):
+        return candidate
+    
+    return deadline
