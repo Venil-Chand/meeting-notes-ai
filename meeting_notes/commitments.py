@@ -9,6 +9,8 @@ def find_commitments(transcript: str) -> List[Dict[str, str]]:
     
     Returns a list of dicts with keys 'task', 'owner', and 'quote'.
     Matches sentences starting with 'I'll', 'I will', 'I'm going to', or 'I can take'.
+    Skips sentences whose task starts with think, be, try, see, consider, not, never, have to or let you know, 
+    and sentences ending with '?'.
     """
     if not transcript:
         return []
@@ -31,6 +33,14 @@ def find_commitments(transcript: str) -> List[Dict[str, str]]:
                 continue
             
             task = task[0].upper() + task[1:]
+            
+            # Skip questions
+            if sentence.endswith('?'):
+                continue
+            
+            # Skip hedged commitments (think, be, try, see, consider, not, never, have to, let you know)
+            if re.match(r'(think|be|try|see|consider|not|never|have to|let you know)\b', task, re.IGNORECASE):
+                continue
             
             commitments.append({
                 "task": task,
