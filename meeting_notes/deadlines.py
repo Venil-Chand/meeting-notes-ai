@@ -63,6 +63,47 @@ def resolve_deadline(deadline: str, transcript: str) -> str:
     return deadline
 
 
+def split_deadline(task: str) -> tuple[str, str | None]:
+    """Split a task that ends with a deadline into (task_without_deadline, deadline)."""
+    # Pattern 1: weekday (next Monday, Friday, etc.)
+    pattern1 = r'\s+(?:by|on)\s+((?:next\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))\.?$'
+
+    m = re.search(pattern1, task, re.I)
+    if m:
+        rest = task[:m.start()]
+        last_word = rest.split()[-1] if rest else ""
+        stop_words = {'to', 'for', 'of', 'from', 'until', 'in', 'about', 'since'}
+        if last_word.lower() in stop_words:
+            return (task, None)
+        return (rest, normalize_deadline(m.group(1)))
+
+    # Pattern 2: tomorrow, end of week/month, day and month
+    pattern2 = r'\s+by\s+(?:the\s+)?(tomorrow|end of (?:the\s+)?\w+|\d{1,2}\s+\w+)\.?$'
+
+    m = re.search(pattern2, task, re.I)
+    if m:
+        rest = task[:m.start()]
+        last_word = rest.split()[-1] if rest else ""
+        stop_words = {'to', 'for', 'of', 'from', 'until', 'in', 'about', 'since'}
+        if last_word.lower() in stop_words:
+            return (task, None)
+        return (rest, normalize_deadline(m.group(1)))
+
+    # Pattern 3: today, tonight, tomorrow, this week, next week
+    pattern3 = r'\s+(today|tonight|tomorrow|this week|next week)\.?$'
+
+    m = re.search(pattern3, task, re.I)
+    if m:
+        rest = task[:m.start()]
+        last_word = rest.split()[-1] if rest else ""
+        stop_words = {'to', 'for', 'of', 'from', 'until', 'in', 'about', 'since'}
+        if last_word.lower() in stop_words:
+            return (task, None)
+        return (rest, normalize_deadline(m.group(1)))
+
+    return (task, None)
+
+
 def revised_deadline(deadline: str, transcript: str) -> str:
     """Return the new deadline if a 'make it', 'move it to', etc. phrase is found in the turn right after the last mention of the deadline."""
     from meeting_notes.speakers import split_turns
