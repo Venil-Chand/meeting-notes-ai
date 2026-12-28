@@ -1,3 +1,4 @@
+import re
 import sys
 from pathlib import Path
 
@@ -21,6 +22,14 @@ def main():
                     continue
                 if "==" not in stripped:
                     failures.append(f"Requirement {stripped} is not pinned with ==")
+
+    index_path = docs_path / "index.md"
+    if index_path.exists():
+        index_text = index_path.read_text(encoding="utf-8")
+        links = re.findall(r'\]\(([^)]+\.md)\)', index_text)
+        for link in links:
+            if not (docs_path / link).exists():
+                failures.append(f"Broken link in docs/index.md: {link}")
 
     for failure in failures:
         print(failure)
