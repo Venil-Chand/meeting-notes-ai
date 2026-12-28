@@ -95,3 +95,14 @@ def revised_deadline(deadline: str, transcript: str) -> str:
         return candidate
     
     return deadline
+
+
+def clean_deadlines(notes, transcript) -> "meeting_notes.models.MeetingNotes":
+    import meeting_notes.models as models
+    notes = notes.model_copy(deep=True)
+    for item in notes.action_items:
+        d = normalize_deadline(item.deadline)
+        r = revised_deadline(d, transcript)
+        res = resolve_deadline(r, transcript)
+        item.deadline = res
+    return notes
