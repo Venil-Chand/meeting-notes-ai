@@ -28,29 +28,35 @@ def find_commitments(transcript: str) -> List[Dict[str, str]]:
             m = re.match(r"(I'll|I will|I'm going to|I can(?= take))\s+(.*)", start, re.IGNORECASE)
             if not m:
                 continue
-            
+
             cue = m.group(1)
             task_part = m.group(2)
-            
+
+            # Skip questions and hedged commitments for the unsplit task (if any)
             task = task_part.rstrip('.!')
-            if not task:
-                continue
-            
-            task = task[0].upper() + task[1:]
-            
+
             # Skip questions
             if sentence.endswith('?'):
                 continue
-            
+
             # Skip hedged commitments (think, be, try, see, consider, not, never, have to, let you know)
             if re.match(r'(think|be|try|see|consider|not|never|have to|let you know)\b', task, re.IGNORECASE):
                 continue
-            
-            commitments.append({
-                "task": task,
-                "owner": speaker,
-                "quote": sentence.strip()
-            })
+
+            # Split on ' and ' followed by a verb from the allowed list
+            parts = re.split(r' and (?=(?:book|send|draft|check|update|write|call|email|share|prepare)\b)', task)
+
+            for part in parts:
+                if not part.strip():
+                    continue
+
+                part_task = part[0].upper() + part[1:]
+
+                commitments.append({
+                    "task": part_task,
+                    "owner": speaker,
+                    "quote": sentence.strip()
+                })
 
     return [c for c in commitments if not re.match(POINTS_BACK, c['task'], re.IGNORECASE)]
 
