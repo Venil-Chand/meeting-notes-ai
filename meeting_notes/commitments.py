@@ -96,6 +96,55 @@ def find_accepted_requests(transcript: str) -> List[Dict[str, str]]:
     return accepted_requests
 
 
+SHARED_VERBS = ("ask", "book", "buy", "call", "check", "contact", "draft", "email",
+                "finish", "invite", "order", "prepare", "print", "publish", "send",
+                "share", "tell", "update", "write")
+
+def find_shared_commitments(transcript: str) -> List[Dict[str, str]]:
+    """Find shared commitments (unassigned tasks) in a transcript.
+
+    Returns a list of dicts with keys 'task', 'owner' (always 'Unassigned'), and 'quote'.
+    Matches sentences starting with 'We'll', 'We will', 'Somebody should', 'Someone must',
+    'Someone has to', or 'Someone needs to', where the task starts with a clear action verb.
+    Skips questions, hedged verbs (think, be, try, see, consider), and non-action verbs.
+    """
+    if not transcript:
+        return []
+
+    commitments = []
+    for speaker, text in split_turns(transcript):
+        text = text.strip().strip('"')
+        sentences = re.split(r'(?<=[.!?])\s+', text)
+
+        for sentence in sentences:
+            # Skip questions
+            if sentence.endswith('?'):
+                continue
+
+            m = re.match(r"(We'll|We will|(?:Somebody|Someone) (?:should|must|has to|needs to))\s+(.+)", sentence)
+            if not m:
+                continue
+
+            task_part = m.group(2).rstrip('.!').strip()
+            if not task_part:
+                continue
+
+            # Check if the first word is a shared verb
+            first_word = task_part.split()[0].lower()
+            if first_word not in SHARED_VERBS:
+                continue
+
+            task = task_part[0].upper() + task_part[1:]
+
+            commitments.append({
+                "task": task,
+                "owner": "Unassigned",
+                "quote": sentence.strip()
+            })
+
+    return commitments
+
+
 def find_assignments(transcript: str) -> List[Dict[str, str]]:
     """Find tasks assigned directly to someone in a transcript.
     
