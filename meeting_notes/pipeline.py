@@ -8,6 +8,7 @@ from meeting_notes.prompts import build_messages
 from meeting_notes.decisions import filter_decisions, undecided_questions
 from meeting_notes.commitments import add_missing_commitments
 from meeting_notes.owners import clean_owners
+from meeting_notes.deadlines import clean_deadlines
 
 
 class GenerationError(Exception):
@@ -48,7 +49,6 @@ def generate_notes(transcript: str, client: FakeOllamaClient, model: str) -> Mee
     try:
         raw_notes = parse_notes(answer)
         notes = clean_notes(raw_notes, transcript)
-        notes = clean_owners(notes, transcript)
         return notes
     except ValueError as e:
         raise GenerationError("The model's answer could not be read as meeting notes. Try again or choose another model.") from e
@@ -82,4 +82,12 @@ def clean_notes(notes: MeetingNotes, transcript: str) -> MeetingNotes:
     notes.open_questions += filtered_undecided
     
     # Apply commitment finder on every generation
-    return add_missing_commitments(notes, transcript)
+    notes = add_missing_commitments(notes, transcript)
+    
+    # Clean owners on every generation
+    notes = clean_owners(notes, transcript)
+    
+    # Clean deadlines on every generation
+    notes = clean_deadlines(notes, transcript)
+    
+    return notes
