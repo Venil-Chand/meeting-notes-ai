@@ -13,6 +13,11 @@ VAGUE = {
 }
 
 
+def clean_task_text(task: str, owner: str) -> str:
+    text = re.sub(rf'^{re.escape(owner)}(?:\s+(?:to|will)\s+|\s*:\s*)', '', task, flags=re.IGNORECASE)
+    return text[:1].upper() + text[1:]
+
+
 def normalize_owner(name: str | None) -> str:
     if name is None:
         return "Unassigned"
