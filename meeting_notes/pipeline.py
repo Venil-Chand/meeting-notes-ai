@@ -16,7 +16,7 @@ from meeting_notes.questions import reconcile_questions
 from meeting_notes.models import ActionItem
 from meeting_notes.commitments import add_missing_commitments
 from meeting_notes.owners import clean_owners
-from meeting_notes.deadlines import clean_deadlines
+from meeting_notes.deadlines import clean_deadlines, split_deadline
 from meeting_notes.reconcile import reconcile_notes
 from meeting_notes.quotes import verify_evidence, quote_in_transcript
 
@@ -193,5 +193,11 @@ def clean_notes(notes: MeetingNotes, transcript: str) -> MeetingNotes:
 
     # Keep warnings in order and remove duplicates
     notes.warnings = list(dict.fromkeys(notes.warnings))
+
+    for item in notes.action_items:
+        task, found = split_deadline(item.task)
+        if found and (item.deadline == 'Not specified' or item.deadline.lower() == found.lower()):
+            item.task = task
+            item.deadline = found if item.deadline == 'Not specified' else item.deadline
 
     return notes
