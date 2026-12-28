@@ -1,6 +1,7 @@
 import streamlit as st
 from typing import Any
 
+from meeting_notes.decisions import missed_decisions
 from meeting_notes.render import count_label, format_action_item
 from meeting_notes.summary_checks import summary_warnings
 
@@ -50,3 +51,7 @@ def render_results(notes: Any, transcript: str = '') -> None:
                 st.markdown('- ' + item['text'])
             if item.get('quote'):
                 st.caption(f'"{item["quote"]}"')
+
+        if key == 'decisions' and transcript:
+            for sentence in missed_decisions(notes, transcript):
+                st.info(f'This sounds like a decision, but it is not in the list: \u201c{sentence}\u201d')
