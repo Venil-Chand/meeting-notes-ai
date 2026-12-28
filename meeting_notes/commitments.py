@@ -4,6 +4,8 @@ from typing import List, Dict
 from meeting_notes.models import MeetingNotes
 from meeting_notes.speakers import split_turns
 
+POINTS_BACK = r"(?:do|make|move|handle|sort|look into|take care of) (?:that|it|this)\b"
+
 
 def find_commitments(transcript: str) -> List[Dict[str, str]]:
     """Find first-person commitments in a transcript.
@@ -50,7 +52,7 @@ def find_commitments(transcript: str) -> List[Dict[str, str]]:
                 "quote": sentence.strip()
             })
 
-    return commitments
+    return [c for c in commitments if not re.match(POINTS_BACK, c['task'], re.IGNORECASE)]
 
 
 def find_accepted_requests(transcript: str) -> List[Dict[str, str]]:
@@ -95,7 +97,7 @@ def find_accepted_requests(transcript: str) -> List[Dict[str, str]]:
                         "quote": text.strip()
                     })
 
-    return accepted_requests
+    return [c for c in accepted_requests if not re.match(POINTS_BACK, c['task'], re.IGNORECASE)]
 
 
 SHARED_VERBS = ("ask", "book", "buy", "call", "check", "contact", "draft", "email",
