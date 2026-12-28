@@ -11,3 +11,4 @@
 - [Development](development.md): Instructions for maintainers on how the project is built, tested and released.
 - [Privacy](privacy.md): An explanation that transcripts stay on this computer and are not sent anywhere.
 - [FAQ](faq.md): Answers to frequent questions about using the app.
+- [Report a problem](reporting-problems.md): How to report an issue without sharing real meeting content.
