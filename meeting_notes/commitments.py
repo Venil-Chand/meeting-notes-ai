@@ -182,13 +182,19 @@ def add_missing_commitments(notes: MeetingNotes, transcript: str) -> MeetingNote
     """Add commitments found by rule-based search that were missed by the model.
 
     Appends items from all_commitments(transcript) as ActionItems with deadline 'Not specified' unless
-    an existing item has the same owner (case-insensitive) and contains more than half of the key words
-    of the rule-found task.
+    an existing item has the same quote (one contains the other), or when an item of another owner
+    contains all of its key words, or when an item of the same owner contains more than half of the
+    key words.
     """
     from meeting_notes.models import MeetingNotes, ActionItem
 
     notes_copy = notes.model_copy(deep=True)
     all_items = all_commitments(transcript)
+
+    def normalise_quote(q: str) -> str:
+        if not q:
+            return ''
+        return ' '.join(q.lower().rstrip('.,!?;:').split())
 
     for c in all_items:
         wanted = key_words(c['task'])
@@ -196,9 +202,23 @@ def add_missing_commitments(notes: MeetingNotes, transcript: str) -> MeetingNote
         # Check if an existing item covers this commitment
         covered = False
         for a in notes_copy.action_items:
+            # Rule a) both normalised quotes are not empty and one contains the other, whoever owns the item
+            norm_c = normalise_quote(c['quote'])
+            norm_a = normalise_quote(a.quote)
+            if norm_c and norm_a and (norm_c in norm_a or norm_a in norm_c):
+                covered = True
+                break
+
+            # Rule b) the item has the same owner and contains more than half of wanted, as now
             if a.owner.lower() == c['owner'].lower():
                 a_wanted = key_words(a.task)
                 if len(wanted & a_wanted) * 2 > len(wanted):
+                    covered = True
+                    break
+
+            # Rule c) the item has another owner and contains all of wanted, and wanted is not empty
+            elif a.owner.lower() != c['owner'].lower():
+                if wanted and wanted.issubset(a_wanted := key_words(a.task)):
                     covered = True
                     break
 
