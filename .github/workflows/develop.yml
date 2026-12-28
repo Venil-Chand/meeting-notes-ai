@@ -10,6 +10,8 @@ on:
     # anything outside 2027-01-20..02-14. 15 February only publishes the release if the last date could not.
     - cron: "17 0,3,6,8 20-31 1 *"
     - cron: "17 0,3,6,8 1-15 2 *"
+    # Temporary, 28 December 2026 only: shows that GitHub starts this workflow by the clock. The gate stops these runs.
+    - cron: "7,17,27,37,47,57 0-6 28 12 *"
   workflow_dispatch:
     inputs:
       backlog:
