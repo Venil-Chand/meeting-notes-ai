@@ -36,12 +36,13 @@ def find_commitments(transcript: str) -> List[Dict[str, str]]:
 
         # Split into sentences at punctuation followed by whitespace
         sentences = re.split(r'(?<=[.!?])\s+', clean_text)
+        pairs = [(s.strip(), clause) for s in sentences for clause in re.split(r",\s+(?:but|and|so)\s+(?=(?:I'll|I will|I'm going to|I can take)\b)", s.strip(), flags=re.IGNORECASE)]
 
-        for sentence in sentences:
-            if not sentence.strip():
+        for sentence, clause in pairs:
+            if not clause.strip():
                 continue
 
-            m = re.match(r"(I'll|I will|I'm going to|I can(?= take))\s+(.*)", sentence)
+            m = re.match(r"(I'll|I will|I'm going to|I can(?= take))\s+(.*)", clause)
             if m:
                 task_raw = m.group(2)
                 # Remove trailing punctuation (periods, exclamation marks)
