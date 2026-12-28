@@ -1289,7 +1289,9 @@ def commit(task, files, stats, model, run_url):
               if stats.get("rechecked") else "")
            + f"Tests: {stats.get('tests', 'not run')}\n\n"
            f"Task-ID: {task['id']}\nModel: {model} (Ollama, local CPU inference)\nAutomated-by: {run_url}\n")
-    env = {**os.environ, "GIT_AUTHOR_NAME": ops.AUTHOR[0], "GIT_AUTHOR_EMAIL": ops.AUTHOR[1],
+    now = dt.datetime.now(ops.TZ).isoformat(timespec="seconds")  # GitHub counts a commit for the date in its own time zone
+    env = {**os.environ, "GIT_AUTHOR_DATE": now, "GIT_COMMITTER_DATE": now,
+           "GIT_AUTHOR_NAME": ops.AUTHOR[0], "GIT_AUTHOR_EMAIL": ops.AUTHOR[1],
            "GIT_COMMITTER_NAME": ops.BOT[0], "GIT_COMMITTER_EMAIL": ops.BOT[1]}
     subprocess.run(["git", "commit", "-q", "-F", "-"], cwd=ROOT, input=msg, text=True, encoding="utf-8",
                    env=env, check=True)

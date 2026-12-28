@@ -171,9 +171,10 @@ def cmd_gate(a):
     on_branch = len(qualifying(start, day, known))
     # Seven or more already on the branch: skip the model; the verify step still runs the suite before any merge.
     if a.mode == "schedule":
-        windows = day >= WINDOW[1] - dt.timedelta(days=1)  # Windows verification on the last two dates
-        last_run = dt.datetime.now(dt.timezone.utc).hour >= 8  # the 21:17 Auckland run
-        final = day == WINDOW[1] and (closing or last_run or landed >= TARGET)
+        released = bool(git("tag", "-l", "v1.0.0", "final-report-*"))
+        windows = day >= WINDOW[1] - dt.timedelta(days=1) and not released  # Windows verification on the last two dates
+        evening = dt.datetime.now(TZ).hour >= 21  # too late for another run on this date
+        final = day == WINDOW[1] and not released and (closing or evening or landed >= TARGET)
     else:
         windows, final = a.windows == "true", a.final == "true"
     cap = day_cap(day)

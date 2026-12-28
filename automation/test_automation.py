@@ -86,6 +86,28 @@ def test_gate_in_schedule_mode(repo, monkeypatch, tmp_path_factory):
     assert gate(dt.date(2027, 2, 15), closed="true") == {"go": "false"}
     git(repo, "tag", "v1.0.0")
     assert gate(dt.date(2027, 2, 15)) == {"go": "false"}
+    g = gate(dt.date(2027, 2, 14))  # later starts on the last date do not publish it again
+    assert (g["final"], g["windows"]) == ("false", "false")
+
+
+@pytest.mark.parametrize("hour, final", [(0, "false"), (9, "false"), (21, "true")])
+def test_the_last_date_is_not_closed_before_its_evening(repo, monkeypatch, tmp_path_factory, hour, final):
+    import argparse, pathlib, shutil
+    (repo / "backlog").mkdir()
+    shutil.copy(pathlib.Path(__file__).parent.parent / "backlog" / "2027-02-14.toml", repo / "backlog")
+    git(repo, "update-ref", "refs/remotes/origin/main", "HEAD")
+    out = tmp_path_factory.mktemp("gh") / "out.txt"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(out))
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+
+    class Clock(dt.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2027, 2, 14, hour, 30, tzinfo=ops.TZ).astimezone(tz)
+
+    monkeypatch.setattr(ops.dt, "datetime", Clock)
+    ops.cmd_gate(argparse.Namespace(mode="schedule", backlog="", branch="", windows="false", final="false", closed="false"))
+    assert f"final={final}" in out.read_text().splitlines()
 
 
 def test_seven_is_a_floor_except_on_the_release_date():
@@ -158,6 +180,8 @@ def test_develop_commits_only_after_red_green(repo, monkeypatch):
     assert "does not detect the missing behaviour" in stats["log"][0]
     assert stats["red_green"].startswith("new test fails on the old code")
     sha = agent.commit(TASK, files, stats, "fake", "local run")
+    stamp = dt.datetime.fromisoformat(ops.git("log", "-1", "--format=%aI", sha))
+    assert stamp.utcoffset() == dt.datetime.now(ops.TZ).utcoffset()  # GitHub counts it for the Auckland date
     body = subprocess.run(["git", "log", "-1", "--format=%an|%ce|%B", sha], cwd=repo, capture_output=True, text=True).stdout
     assert body.startswith(f"{ops.AUTHOR[0]}|{ops.BOT[1]}|R-99: Add double") and "Task-ID: R-99" in body
 

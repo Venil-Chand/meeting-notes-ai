@@ -5,13 +5,11 @@ name: Automated development
 # Scheduled runs work on the date's backlog; manual runs are rehearsals on rehearsal/* branches only.
 on:
   schedule:
-    # 13:17, 16:17, 19:17 and 21:17 Auckland time (NZDT, UTC+13) from 20 January to 14 February, when the UTC
-    # and Auckland dates agree. The gate also checks the year and the Auckland date and stops before downloading
-    # anything outside 2027-01-20..02-14. 15 February only publishes the release if the last date could not.
-    - cron: "17 0,3,6,8 20-31 1 *"
-    - cron: "17 0,3,6,8 1-15 2 *"
-    # Temporary, 28 December 2026 only: shows that GitHub starts this workflow by the clock. The gate stops these runs.
-    - cron: "7,17,27,37,47,57 0-6 28 12 *"
+    # Twice an hour, all day. GitHub starts only some scheduled runs, often hours late, and one early start is enough
+    # for a date's seven tasks. One run works at a time and at most one waits. The gate checks the year and the
+    # Auckland date: outside 2027-01-20..02-14 it stops before downloading anything, so the starts before the window
+    # only show that the schedule works. 15 February only publishes the release if the last date could not.
+    - cron: "17,47 * * 1,2,12 *"
   workflow_dispatch:
     inputs:
       backlog:
@@ -266,6 +264,7 @@ jobs:
       - name: Write the report and publish it with the release
         env:
           GH_TOKEN: ${{ github.token }}
+          TZ: Pacific/Auckland # the release commit counts for the Auckland date
           SUITE: ${{ needs.round-7.outputs.suite || needs.round-6.outputs.suite || needs.round-5.outputs.suite || needs.round-4.outputs.suite || needs.round-3.outputs.suite || needs.round-2.outputs.suite || needs.round-1.outputs.suite }}
           WINDOWS_RESULT: ${{ needs.windows.outputs.result || needs.windows.result }}
           CHECKS: ${{ needs.release-checks.outputs.results }}
