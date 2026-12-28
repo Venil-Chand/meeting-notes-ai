@@ -145,6 +145,31 @@ def find_shared_commitments(transcript: str) -> List[Dict[str, str]]:
     return commitments
 
 
+def all_commitments(transcript: str) -> List[Dict[str, str]]:
+    """Merge all commitment sources, deduplicate by (owner, lower-case task), and sort by quote position.
+
+    Combines results from find_commitments, find_accepted_requests, find_assignments, and find_shared_commitments.
+    Removes duplicates using a set of (owner, lowercase_task) pairs.
+    Sorts the final list by the index where each quote appears in the transcript.
+    """
+    items = (
+        find_commitments(transcript) +
+        find_accepted_requests(transcript) +
+        find_assignments(transcript) +
+        find_shared_commitments(transcript)
+    )
+
+    seen = set()
+    unique_items = []
+    for item in items:
+        key = (item["owner"], item["task"].lower())
+        if key not in seen:
+            seen.add(key)
+            unique_items.append(item)
+
+    return sorted(unique_items, key=lambda c: transcript.find(c["quote"]))
+
+
 def find_assignments(transcript: str) -> List[Dict[str, str]]:
     """Find tasks assigned directly to someone in a transcript.
     
