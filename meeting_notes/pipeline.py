@@ -17,6 +17,7 @@ from meeting_notes.models import ActionItem
 from meeting_notes.commitments import add_missing_commitments
 from meeting_notes.owners import clean_owners
 from meeting_notes.deadlines import clean_deadlines, split_deadline
+from meeting_notes.owners import clean_task_text
 from meeting_notes.reconcile import reconcile_notes
 from meeting_notes.quotes import verify_evidence, quote_in_transcript
 
@@ -199,5 +200,9 @@ def clean_notes(notes: MeetingNotes, transcript: str) -> MeetingNotes:
         if found and (item.deadline == 'Not specified' or item.deadline.lower() == found.lower()):
             item.task = task
             item.deadline = found if item.deadline == 'Not specified' else item.deadline
+
+    # Clean owner prefixes from task text
+    for item in notes.action_items:
+        item.task = clean_task_text(item.task, item.owner)
 
     return notes
