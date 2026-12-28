@@ -91,3 +91,32 @@ def filter_decisions(decisions) -> tuple[list, list]:
 def undecided_questions(removed) -> list:
     from meeting_notes.models import OpenQuestion
     return [OpenQuestion(text=f'Undecided: {d.text}', quote=d.quote) for d in removed if classify_statement(d.quote or d.text) in ('suggestion', 'deferred')]
+
+
+GROUP = r"(?:^|, |and |so )we(?:'ve| have)? (?:all )?(?:agreed|decided) (?:to|that|on|against)\b|\bapproved by\b|\bdecision:"
+COMMON = {'agreed', 'decided', 'approved', 'decision', 'settled', 'final', 'stick', 'stay', 'keep', 'going', 'with', 'that', 'this', 'then', 'good', 'okay', 'have', 'will', 'from', 'right', 'fine', 'need', 'them', 'they'}
+
+
+def missed_decisions(notes: object, transcript: str) -> list[str]:
+    from meeting_notes.speakers import split_turns
+    listed = ' '.join(d.text + ' ' + d.quote for d in notes.decisions).lower() if notes.decisions else ''
+    found = []
+    
+    for speaker, text in split_turns(transcript):
+        for sentence in re.split(r'(?<=[.!?])\s+', text.strip()):
+            low = sentence.lower().replace('\u2019', "'")
+            
+            if classify_statement(sentence) != 'decision':
+                continue
+            
+            if not any(re.search(p, low) for p in (*SETTLED, GROUP)):
+                continue
+            
+            words = [w for w in re.findall(r'[a-z0-9]{4,}', low) if w not in COMMON]
+            
+            if not words or any(w in listed for w in words):
+                continue
+            
+            found.append(sentence)
+    
+    return found[:3]
