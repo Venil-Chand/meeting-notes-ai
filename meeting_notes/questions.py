@@ -284,6 +284,7 @@ def reconcile_questions(notes: 'MeetingNotes', transcript: str) -> 'MeetingNotes
     questions = filtered
 
     # Add found open questions that are not covered and have at least 3 words
+    turns = split_turns(transcript)
     for found in open_questions_in(transcript):
         text_to_check = found.text
         # Skip if fewer than 3 words
@@ -295,8 +296,34 @@ def reconcile_questions(notes: 'MeetingNotes', transcript: str) -> 'MeetingNotes
         # Skip postponed topics that are already listed
         if not text_to_check.endswith('?') and same_topic(found, questions):
             continue
-        if not is_listed(found, questions):
-            questions.append(found)
+
+        # Check if the found question is a reply to an already listed question
+        # Skip when the normalised quote of any question already listed is not empty
+        # and is contained in the turn directly after the found question
+        found_norm = norm(text_to_check)
+        for q in questions:
+            if q.quote:
+                q_quote_norm = norm(q.quote)
+                if not q_quote_norm:
+                    continue
+
+                # Find the first turn whose normalised text contains the normalised found question
+                i = None
+                for idx, (speaker, text) in enumerate(turns):
+                    if found_norm in norm(text):
+                        i = idx
+                        break
+
+                if i is not None and i + 1 < len(turns):
+                    reply_turn = turns[i + 1]
+                    reply_norm = norm(reply_turn[1])
+                    # Skip the found question when the normalised quote of any listed question
+                    # is contained in the reply turn (which is the reply to the same question)
+                    if q_quote_norm in reply_norm:
+                        break
+        else:
+            if not is_listed(found, questions):
+                questions.append(found)
 
     return notes.model_copy(update={'open_questions': questions})
 
