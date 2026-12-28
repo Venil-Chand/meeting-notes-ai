@@ -22,7 +22,8 @@ def find_commitments(transcript: str) -> List[Dict[str, str]]:
         sentences = re.split(r'(?<=[.!?])\s+', text)
         
         for sentence in sentences:
-            m = re.match(r"(I'll|I will|I'm going to|I can(?= take))\s+(.*)", sentence, re.IGNORECASE)
+            start = re.sub(r"^(?:(?:ok|okay|yes|yeah|sure|right|fine|alright|great|no problem|of course),\s+)?(?:(?:then|so|and|but)\s+(?=I))?", '', sentence, flags=re.IGNORECASE)
+            m = re.match(r"(I'll|I will|I'm going to|I can(?= take))\s+(.*)", start, re.IGNORECASE)
             if not m:
                 continue
             
