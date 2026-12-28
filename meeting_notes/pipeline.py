@@ -6,6 +6,7 @@ from meeting_notes.models import MeetingNotes
 from meeting_notes.parsing import parse_notes, answer_schema
 from meeting_notes.prompts import build_messages
 from meeting_notes.decisions import filter_decisions, undecided_questions
+from meeting_notes.commitments import add_missing_commitments
 
 
 class GenerationError(Exception):
@@ -76,4 +77,6 @@ def clean_notes(notes: MeetingNotes, transcript: str) -> MeetingNotes:
             filtered_undecided.append(q)
     
     notes.open_questions += filtered_undecided
-    return notes
+    
+    # Apply commitment finder on every generation
+    return add_missing_commitments(notes, transcript)
