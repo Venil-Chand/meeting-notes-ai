@@ -287,6 +287,14 @@ def _normalize_quote(quote: str) -> str:
     return q
 
 
+
+
+
+def trim_task(task: str, names: Set[str]) -> str:
+    words = [re.escape(name) for name in names] + ['you', 'so', 'since', 'because']
+    return re.split(r',\s+(?:' + '|'.join(words) + r')\b', task, maxsplit=1, flags=re.IGNORECASE)[0].strip()
+
+
 def add_missing_commitments(notes: "MeetingNotes", transcript: str) -> "MeetingNotes":
     """Add rule-found commitments that the model missed.
 
@@ -298,7 +306,10 @@ def add_missing_commitments(notes: "MeetingNotes", transcript: str) -> "MeetingN
     """
     from meeting_notes.models import MeetingNotes, ActionItem
 
+    names = {speaker for speaker, _ in split_turns(transcript)}
     wanted_items = all_commitments(transcript)
+    for c in wanted_items:
+        c['task'] = trim_task(c['task'], names)
     notes_copy = notes.model_copy(deep=True)
 
     for c in wanted_items:
