@@ -6,7 +6,7 @@ from typing import Callable, List, Optional, Tuple
 from meeting_notes.chunking import chunk_turns, format_turns, merge_notes, drop_repeated
 from meeting_notes.fake_client import FakeOllamaClient
 from meeting_notes.ollama_client import OllamaError
-from meeting_notes.models import MeetingNotes
+from meeting_notes.models import MeetingNotes, OpenQuestion
 from meeting_notes.parsing import parse_notes, answer_schema
 from meeting_notes.prompts import build_messages
 from meeting_notes.decisions import filter_decisions, undecided_questions, is_unclear
@@ -154,6 +154,9 @@ def clean_notes(notes: MeetingNotes, transcript: str) -> MeetingNotes:
 
     removed = [d for d in removed if d not in promises]
 
+    questions = [d for d in notes.decisions if d.text.rstrip().endswith('?')]
+    notes.decisions = [d for d in notes.decisions if d not in questions]
+    notes.open_questions = notes.open_questions + [OpenQuestion(text=d.text, quote=d.quote) for d in questions]
     notes.decisions = kept
     notes.not_decided += removed
 
