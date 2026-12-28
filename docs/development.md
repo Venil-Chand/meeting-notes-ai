@@ -52,7 +52,7 @@ python -m pytest automation/test_automation.py
 
 ## Automated development workflow
 
-[`develop.yml`](../.github/workflows/develop.yml) runs on a date-guarded schedule, four times a day within a fixed development window (`WINDOW` in [`automation/ops.py`](../automation/ops.py)). Outside the window the gate stops before anything is downloaded or changed. Manual runs (`workflow_dispatch`) are rehearsals; see [Rehearsals](#rehearsals).
+[`develop.yml`](../.github/workflows/develop.yml) is offered to GitHub twice an hour, because GitHub starts only some scheduled runs and often late. A date guard limits the work to a fixed development window (`WINDOW` in [`automation/ops.py`](../automation/ops.py)). Outside the window the gate stops before anything is downloaded or changed. Manual runs (`workflow_dispatch`) are rehearsals; see [Rehearsals](#rehearsals).
 
 Each run chains up to seven rounds ([`round.yml`](../.github/workflows/round.yml)), and each round makes at most one commit:
 
