@@ -1,6 +1,7 @@
 import re
 from typing import List, Dict
 
+from meeting_notes.models import MeetingNotes
 from meeting_notes.speakers import split_turns
 
 
@@ -145,6 +146,13 @@ def find_shared_commitments(transcript: str) -> List[Dict[str, str]]:
     return commitments
 
 
+def key_words(text: str) -> set[str]:
+    """Return the set of important lower-case words in text, excluding small and time words."""
+    words = set(re.findall(r"[a-z0-9']+", text.lower()))
+    stop_words = {'the', 'a', 'an', 'to', 'for', 'by', 'of', 'and', 'on', 'in', 'at', 'with', 'it', 'them', 'you', 'my', 'next', 'this', 'week', 'month', 'today', 'tomorrow', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'}
+    return words - stop_words
+
+
 def all_commitments(transcript: str) -> List[Dict[str, str]]:
     """Merge all commitment sources, deduplicate by (owner, lower-case task), and sort by quote position.
 
@@ -168,6 +176,41 @@ def all_commitments(transcript: str) -> List[Dict[str, str]]:
             unique_items.append(item)
 
     return sorted(unique_items, key=lambda c: transcript.find(c["quote"]))
+
+
+def add_missing_commitments(notes: MeetingNotes, transcript: str) -> MeetingNotes:
+    """Add commitments found by rule-based search that were missed by the model.
+
+    Appends items from all_commitments(transcript) as ActionItems with deadline 'Not specified' unless
+    an existing item has the same owner (case-insensitive) and contains more than half of the key words
+    of the rule-found task.
+    """
+    from meeting_notes.models import MeetingNotes, ActionItem
+
+    notes_copy = notes.model_copy(deep=True)
+    all_items = all_commitments(transcript)
+
+    for c in all_items:
+        wanted = key_words(c['task'])
+
+        # Check if an existing item covers this commitment
+        covered = False
+        for a in notes_copy.action_items:
+            if a.owner.lower() == c['owner'].lower():
+                a_wanted = key_words(a.task)
+                if len(wanted & a_wanted) * 2 > len(wanted):
+                    covered = True
+                    break
+
+        if not covered:
+            notes_copy.action_items.append(ActionItem(
+                task=c['task'],
+                owner=c['owner'],
+                deadline='Not specified',
+                quote=c['quote']
+            ))
+
+    return notes_copy
 
 
 def find_assignments(transcript: str) -> List[Dict[str, str]]:
