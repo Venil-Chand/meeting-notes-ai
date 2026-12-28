@@ -41,5 +41,9 @@ def main():
         sys.exit(0)
 
 
+def requirement_lines():
+    return [l.strip() for l in Path('requirements.txt').read_text(encoding='utf-8').splitlines() if l.strip() and not l.startswith('#')]
+
+
 if __name__ == "__main__":
     main()
