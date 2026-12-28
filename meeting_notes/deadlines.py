@@ -7,12 +7,23 @@ NAMES = {
 }
 
 
+NO_DEADLINE = {
+    'none', 'n/a', 'na', 'null', 'tbd', 'tbc', 'unknown', 'unspecified',
+    'not specified', 'not mentioned', 'not stated', 'not given', 'not set',
+    'no deadline', 'no date', '-', '?'
+}
+
+
 def normalize_deadline(text: str | None) -> str:
     if text is None or not text.strip():
         return "Not specified"
-    
+
     t = ' '.join(text.split()).rstrip('.')
     t = re.sub(r'^by\s+', '', t, flags=re.I)
+    t = re.sub(r'\s*\((?:implied|inferred|assumed|tentative|likely|unclear)\)$', '', t, flags=re.IGNORECASE)
+
+    if t.lower() in NO_DEADLINE or not t:
+        return "Not specified"
     
     words = t.split()
     result = []
