@@ -2,6 +2,7 @@ import streamlit as st
 from meeting_notes.errors import friendly_error
 
 from meeting_notes.model_choice import choose_model, no_models_message
+import meeting_notes
 
 
 def help_links() -> str:
@@ -46,21 +47,26 @@ def render_sidebar(client):
             value=300,
             help='Set the maximum time in seconds to wait for a response from the Ollama server'
         )
-        return {'model': None, 'timeout': 300}
+        chosen = None
+    else:
+        index = models.index(selected_model)
+        model_select = st.sidebar.selectbox(
+            'Ollama model',
+            options=models,
+            index=index,
+            help='Select the Ollama model to use for processing'
+        )
+        timeout = st.sidebar.number_input(
+            'Timeout (seconds)',
+            min_value=10,
+            max_value=900,
+            value=300,
+            help='Set the maximum time in seconds to wait for a response from the Ollama server'
+        )
+        st.sidebar.markdown(help_links())
+        chosen = model_select
 
-    index = models.index(selected_model)
-    model_select = st.sidebar.selectbox(
-        'Ollama model',
-        options=models,
-        index=index,
-        help='Select the Ollama model to use for processing'
-    )
-    timeout = st.sidebar.number_input(
-        'Timeout (seconds)',
-        min_value=10,
-        max_value=900,
-        value=300,
-        help='Set the maximum time in seconds to wait for a response from the Ollama server'
-    )
-    st.sidebar.markdown(help_links())
-    return {'model': model_select, 'timeout': timeout}
+    with st.sidebar.expander('About'):
+        st.markdown(f'- Version {meeting_notes.__version__}\n- Model: {chosen or "none selected"}\n- Transcripts stay on this computer.')
+
+    return {'model': chosen, 'timeout': 300 if not models else timeout}
